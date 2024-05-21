@@ -666,6 +666,7 @@ function _runbest(
                 mach_scaler = machine(scaler, X)
                 MLJ.fit!(mach_scaler)
                 X = MLJ.transform(mach_scaler, X)
+                X_test = MLJ.transform(mach_scaler, X_test)
 
                 @info "Fitting best configuration of $(override.label) for " *
                       "task $(string(hash_task; base=16)) …"
