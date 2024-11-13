@@ -1,0 +1,72 @@
+using CairoMakie
+using AlgebraOfGraphics: AlgebraOfGraphics
+const AOG = AlgebraOfGraphics
+
+prettydict = Dict(
+    :DX => raw"\mathcal{D}_\mathcal{X}",
+    :rate_coverage_min => raw"r_{\text{cov min}}",
+    :K => raw"K",
+    :spread_min => raw"s_{\text{min}}",
+    :mean_beta => raw"\mu_s",
+    :rate_var_beta => raw"\rho_s",
+    :rate_overlap => raw"r_{\text{over}}",
+    :a => raw"\alpha_s",
+    :b => raw"\beta_s",
+    :mean_spread => raw"s_{\text{min}} + \mu_s",
+    :volume_mean => raw"\overline{V}",
+    :rate_coverage => raw"r_{\text{cov}}",
+)
+pretty(var) = L"%$(prettydict[var])"
+prettyval(var, val) = L"%$(prettydict[var]) = %$val"
+prettyval(var) = val -> L"%$(prettydict[var]) = %$val"
+
+"""
+Returns grid indices such that the left corner is left free and there are 3 columns.
+"""
+function gridindices(nelements; ncolumns=3)
+    indices = []
+    # Calculate the number of full rows and the remaining elements.
+    nrows_full, rem_elements = divrem(nelements, ncolumns)
+
+    # Fill full rows first.
+    for row in 1:nrows_full
+        for col in 1:ncolumns
+            push!(indices, (row, col))
+        end
+    end
+
+    # Fill last row with remaining elements.
+    row_last = nrows_full + 1
+    for col in (1 + max(0, ncolumns - rem_elements)):ncolumns
+        push!(indices, (row_last, col))
+    end
+
+    return indices
+end
+
+function set_mytheme!()
+    # https://github.com/MakieOrg/AlgebraOfGraphics.jl/issues/245
+    AOG.set_aog_theme!()
+    update_theme!(theme_latexfonts())
+    update_theme!(
+        Theme(;
+            Axis=(;
+                xticklabelfont=:regular,
+                yticklabelfont=:regular,
+                titlefont=:bold,
+                xlabelfont=:bold,
+                ylabelfont=:bold,
+            ),
+            Legend=(; labelfont=:regular, titlefont=:bold),
+            Colorbar=(; labelfont=:regular, ticklabelfont=:regular),
+        ),
+    )
+    return update_theme!(;
+        size=(600, 400),
+        figure_padding=0,
+        # palette=(; colors=:seaborn_colorblind),
+        # https://docs.makie.org/stable/explanations/figure#Matching-figure-and-font-sizes-to-documents
+        pt_per_unit=1,
+        fontsize=12,
+    )
+end
