@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 #SBATCH --partition=cpu-prio
-#SBATCH --exclude=oc-compute03
 #SBATCH --mem-per-cpu=14G
 #SBATCH --cpus-per-task=8
 #SBATCH --time=2-00:00:00
@@ -46,6 +45,6 @@ rcm=${rcms[$idx_rcm]}
 echo DX=$DX rcm=$rcm
 
 
-srun nix develop --impure .#noninteractive --command bash -c "
+srun nix develop --impure --command bash -c "
     just gencondsets $DX $rcm ${SLURM_ARRAY_JOB_ID}
 "
