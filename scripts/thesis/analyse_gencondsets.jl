@@ -15,7 +15,8 @@ using Tables
 
 # Required for deserialization.
 using RSLModels.Intervals
-using RSLModels.Experiments
+
+using RunRSLBench.Experiments
 
 include("plots.jl")
 include("gencondsetscriterion.jl")
@@ -240,6 +241,8 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
     set_mytheme!()
     rng = Random.Xoshiro(seed)
 
+    @show jobids
+    @show path_gencondsets.(jobids)
     dfs =
         readgencondsets.(
             path_gencondsets.(jobids);
@@ -583,10 +586,10 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
           "to $fpath ."
 
     @info "Testing whether condsets can be read from disk …"
-    cs_ = condsets(jobids, seed, git).condset
+    cs_ = condsets(jobids; seed=seed, git=git).condset
     @info "Works."
 
-    return nothing
+    return git
 end
 
 function analyse_condsets(df)

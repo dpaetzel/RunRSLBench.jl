@@ -48,13 +48,16 @@ function path_gencondsets(jobid)
     return datadir("sims", savename("gencondsets", Dict(:jobid => jobid)))
 end
 
+const dname_selection = "analyse_gencondsets"
+const fname_selection = "selection"
+
 # Where the metadata CSV denoting the selection of condsets produced by the
 # given parameters are stored.
 function fpath_selection(jobid::String, seed, git)
     return datadir(
         "sims_pro",
-        "analyse_gencondsets",
-        savename("df_sel_final", (@dict jobid seed git), "csv"),
+        dname_selection,
+        savename(fname_selection, (@dict jobid seed git), "csv"),
     )
 end
 
@@ -62,8 +65,8 @@ function fpath_selection(jobids::Vector{String}, seed, git)
     let jobids = join(jobids, ",")
         datadir(
             "sims_pro",
-            "analyse_gencondsets",
-            savename("df_sel_final", (@dict jobids seed git), "csv"),
+            dname_selection,
+            savename(fname_selection, (@dict jobids seed git), "csv"),
         )
     end
 end
@@ -72,7 +75,8 @@ end
 function fpath_tasks(jobid::String, seedcs, seed, git)
     return datadir(
         "sims_pro",
-        savename("gentasks", (@dict jobid seedcs seed git)),
+        "gentasks",
+        savename("dgps", (@dict jobid seedcs seed git)),
     )
 end
 
@@ -80,19 +84,35 @@ function fpath_tasks(jobids::Vector{String}, seedcs, seed, git)
     let jobids = join(jobids, ",")
         datadir(
             "sims_pro",
-            savename("gentasks", (@dict jobids seedcs seed git)),
+            "gentasks",
+            savename("dgps", (@dict jobids seedcs seed git)),
         )
     end
 end
 
 """
-Load the selected condsets for the given job ID, seed (used during selection)
-and `gitdescribe()` info.
+If `git==nothing`, return the most recent selection (without condsets or DGPs).
 """
-function condsets(jobids, seed, git)
+function selection(jobids, seed; git=nothing)
     # TODO Deduplicate this with code that saves it
+    fpath = if isnothing(git)
+        @warn "No Git commit specified, reading most recent condset selection"
+        sort(
+            # `join` prepends `$dname_selection` to each entry.
+            readdir(datadir("sims_pro", dname_selection); join=true);
+            by=x -> stat(x).mtime,
+            rev=true,
+        )[1]
+    else
+        fpath_selection(jobids, seed, git)
+    end
 
-    df = DataFrame(CSV.File(fpath_selection(jobids, seed, git)))
+    # Note that it holds that `parameters.seed == seed` and `parameters.jobids ≈
+    # join(jobids, ",")`. If `!isnothing(git)`, then this shouldn't do anything.
+    (_, parameters, _) = parse_savename(fpath)
+    git = parameters["git"]
+
+    df = DataFrame(CSV.File(fpath))
     # Fix types at least for the columns part of `csv_header_types_gencondsets`
     # (all other columns are not changed). Note that nicer things are probably
     # possible (e.g. using `CSV.File`'s `header` and `types` kwargs but ordering
@@ -101,12 +121,27 @@ function condsets(jobids, seed, git)
     for (key, val) in pairs(csv_header_types_gencondsets)
         @transform! df $key = val.($key)
     end
+    return (jobids, seed, git, df)
+end
+
+"""
+Load the selected condsets for the given job ID, seed (used during selection)
+and `gitdescribe()` info.
+"""
+function condsets(jobids; seed=1, git=nothing)
+    (_, _, git, df) = selection(jobids, seed; git=git)
 
     df[!, :condset] = @. deserialize(
         path_gencondsets(df.jobid) * "/condsets/" * df.sha * ".jls",
     )
 
     return df
+end
+
+function model(jobids, seedcs, seed, git, sha)
+function dgp(jobids, seedcs, seed, git, sha)
+    dpath = fpath_tasks(jobids, seedcs, seed, git)
+    return deserialize(dpath * "/" * sha * ".jls")
 end
 
 # TODO Sync with gencondsets/_gencondsets
