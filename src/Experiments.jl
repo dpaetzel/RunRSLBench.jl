@@ -75,7 +75,7 @@ end
 function fpath_tasks(jobid::String, seedcs, seed, git)
     return datadir(
         "sims_pro",
-        "gentasks",
+        "gendgps",
         savename("dgps", (@dict jobid seedcs seed git)),
     )
 end
@@ -84,7 +84,7 @@ function fpath_tasks(jobids::Vector{String}, seedcs, seed, git)
     let jobids = join(jobids, ",")
         datadir(
             "sims_pro",
-            "gentasks",
+            "gendgps",
             savename("dgps", (@dict jobids seedcs seed git)),
         )
     end

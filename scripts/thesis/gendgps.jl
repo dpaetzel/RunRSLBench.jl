@@ -1,7 +1,7 @@
 using Comonicon
 
 include("analyse_gencondsets.jl")
-include("_gentasks.jl")
+include("_gendgps.jl")
 
 """
 Generate DGPs from the given Slurm job IDs.
@@ -10,7 +10,7 @@ Generate DGPs from the given Slurm job IDs.
 
 - `jobids`: Comma-separated list of job IDs (e.g. "1234,3234").
 """
-@main function gentasks(jobids::String)
+@main function gendgps(jobids::String)
     Ks = [1, 2, 4, 9, 20]
     seedcs = 1
     seed = 2
@@ -19,7 +19,7 @@ Generate DGPs from the given Slurm job IDs.
     jobids = String.(split(jobids, ","))
 
     git = analyse_gencondsets(jobids, Ks; seed=seedcs, plots=plots)
-    _gentasks(jobids; (; seedcs, seed, git, plots)...)
+    _gendgps(jobids; (; seedcs, seed, git, plots)...)
 
     return nothing
 end

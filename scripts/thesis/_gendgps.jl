@@ -13,7 +13,7 @@ function DrWatson._wsave(filename, model::Model, args...; kwargs...)
 end
 
 # `seedcs` is short for `seed_condset`.
-function _gentasks(jobids; seedcs=1, seed=2, git=nothing, plots=true)
+function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
     set_mytheme!()
 
     if isnothing(git)
@@ -44,7 +44,7 @@ function _gentasks(jobids; seedcs=1, seed=2, git=nothing, plots=true)
 
             local fig = analyse_dgp(df_)
             safesave(
-                plotsdir("gentasks", savename("DGP", (@dict K rcm), "pdf")),
+                plotsdir("gendgps", savename("DGP", (@dict K rcm), "pdf")),
                 fig,
             )
             display(fig)
