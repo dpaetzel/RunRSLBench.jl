@@ -38,3 +38,13 @@ gencondsets DX rcm jobid="": setup
     procs=$((SLURM_CPUS_PER_TASK - 1))
     julia --procs=$procs --project=. \
         scripts/thesis/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
+
+
+# Fetch the latest simulation results.
+fetch:
+    @# Make sure that we don't mess up existing files.
+    chmod a-w -R data/sims
+    @# Abuse my own root access for faster transfers.
+    rsync -avh --rsync-path="sudo -u hoffmada rsync" ocadmin@oc222.informatik.uni-augsburg.de:/data/oc222/hoffmada/RunRSLBench.jl/data/sims/ data/sims
+    @# Make sure that we don't mess up existing files.
+    chmod a-w -R data/sims
