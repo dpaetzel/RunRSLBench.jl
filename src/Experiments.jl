@@ -138,7 +138,22 @@ function condsets(jobids; seed=1, git=nothing)
     return df
 end
 
-function model(jobids, seedcs, seed, git, sha)
+function dgps(jobids; seedcs=1, seed=2, git=nothing)
+    # TODO Allow loading most recent DGPs in this case (i.e. based on Git from
+    # DGPs and not on Git from condsets to avoid below error)
+    (_, _, git, df) = selection(jobids, seedcs; git=git)
+
+    try
+        df[!, :dgp] = dgp.(Ref(jobids), seedcs, seed, git, df.sha)
+    catch e
+        @error "`gendgps.jl` did probably not run to completion " *
+               "(condsets where selected not all DGPs created)"
+        rethrow()
+    end
+
+    return df, git
+end
+
 function dgp(jobids, seedcs, seed, git, sha)
     dpath = fpath_tasks(jobids, seedcs, seed, git)
     return deserialize(dpath * "/" * sha * ".jls")

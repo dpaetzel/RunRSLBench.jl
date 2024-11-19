@@ -1257,13 +1257,15 @@ version = "2024.2.0+0"
 
 [[deps.MLFlowClient]]
 deps = ["Dates", "FilePathsBase", "HTTP", "JSON", "ShowCases", "URIs", "UUIDs"]
-git-tree-sha1 = "9abb12b62debc27261c008daa13627255bf79967"
+git-tree-sha1 = "8fc0d101c9a33bacc010ddb8e8ade962c434e80c"
+repo-rev = "main"
+repo-url = "https://github.com/dpaetzel/MLFlowClient.jl#add-set-tag"
 uuid = "64a0f543-368b-4a9a-827a-e71edb2a0b83"
 version = "0.5.1"
 
 [[deps.MLFlowUtils]]
 deps = ["Base64", "CSV", "DataFrames", "Dates", "LibGit2", "MLFlowClient", "NPZ", "Reexport", "SHA", "Serialization", "TOML"]
-git-tree-sha1 = "c910e5c468125b572c3efaa20065746ccf1ec54c"
+git-tree-sha1 = "f8079ec79bc88fbf76b81d365fd0c0beb3744807"
 repo-rev = "main"
 repo-url = "https://github.com/dpaetzel/MLFlowUtils.jl"
 uuid = "89d7afda-f67c-49e5-a43c-f0b43a589cfe"
@@ -1777,8 +1779,8 @@ deps = ["InteractiveUtils", "Markdown", "Sockets", "Unicode"]
 uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
-deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "MLFlowUtils", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
-git-tree-sha1 = "c7877090b5ef450ba3e64955ee04d83bea78f845"
+deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
+git-tree-sha1 = "4839caf588ad51c83091f1c3e2a04eeb3893c0a3"
 repo-rev = "add-gendgps"
 repo-url = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"

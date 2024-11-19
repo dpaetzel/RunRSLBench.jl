@@ -15,11 +15,11 @@ repl:
 # | pv | tar --directory=data-new --extract --gzip --file=- data
 
 # Make sure this project's Julia environment is all set up.
-setup:
+setup name_run:
     #!/usr/bin/env fish
     # Threadsafe(r than the default). This may be run more than once in parallel
     # by Slurm.
-    set fpath_lock ~/JULIALOCK
+    set fpath_lock ~/JULIALOCK-{{name_run}}
     echo "Waiting for lock $fpath_lock …"
     while not mkdir $fpath_lock 2>/dev/null
         sleep 1
@@ -27,11 +27,11 @@ setup:
     echo "Acquired lock $fpath_lock."
     and julia --project=. --eval "using Pkg; Pkg.instantiate()"
     echo "Relinquishing lock $fpath_lock …"
-    rmdir ~/JULIALOCK
+    rmdir $fpath_lock
     echo "Relinquished lock $fpath_lock."
 
 
-gencondsets DX rcm jobid="": setup
+gencondsets DX rcm jobid="": (setup jobid)
     #!/usr/bin/env bash
     # Set to default value of 3 if not set (need at least 2 processes for
     # sampling and writing files).
@@ -39,6 +39,10 @@ gencondsets DX rcm jobid="": setup
     procs=$((SLURM_CPUS_PER_TASK - 1))
     julia --procs=$procs --project=. \
         scripts/thesis/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
+
+
+rundton idx name_run: (setup name_run)
+    julia --project=. scripts/thesis/rundton.jl --name-run={{name_run}} {{idx}}
 
 
 # Fetch the latest simulation results.
