@@ -45,6 +45,10 @@ rcm=${rcms[$idx_rcm]}
 echo DX=$DX rcm=$rcm
 
 
+# Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
+# Default mode of `srun` is to make all env vars available to the process so
+# this is made available to `nix develop`.
+export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
     just gencondsets $DX $rcm ${SLURM_ARRAY_JOB_ID}
 "
