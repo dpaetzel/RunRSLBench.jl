@@ -1,4 +1,5 @@
 now := `date +%s`
+remote_data_dir := "/data/oc222/hoffmada/RunRSLBench.jl/data"
 
 
 # Start a Julia REPL for this project.
@@ -45,6 +46,18 @@ fetch:
     @# Make sure that we don't mess up existing files.
     chmod a-w -R data/sims
     @# Abuse my own root access for faster transfers.
-    rsync -avh --rsync-path="sudo -u hoffmada rsync" ocadmin@oc222.informatik.uni-augsburg.de:/data/oc222/hoffmada/RunRSLBench.jl/data/sims/ data/sims
+    rsync -avh --rsync-path="sudo -u hoffmada rsync" ocadmin@oc222.informatik.uni-augsburg.de:{{remote_data_dir}}/sims/ data/sims
     @# Make sure that we don't mess up existing files.
     chmod a-w -R data/sims
+
+
+# Push locally processed data to Slurm cluster.
+push:
+    @# Create dir if it does not exist yet.
+    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada mkdir -p {{remote_data_dir}}/sims_pro/
+    @# Make sure that we don't mess up existing files.
+    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada chmod a-w -R {{remote_data_dir}}/sims_pro/
+    @# Abuse my own root access for faster transfers.
+    rsync -avh --rsync-path="sudo -u hoffmada rsync" data/sims_pro/ ocadmin@oc222.informatik.uni-augsburg.de:{{remote_data_dir}}/sims_pro/
+    @# Make sure that we don't mess up existing files.
+    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada chmod a-w -R {{remote_data_dir}}/sims_pro/
