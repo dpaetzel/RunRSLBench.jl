@@ -1078,7 +1078,7 @@ version = "1.4.0"
 
 [[deps.LandscapeSimple]]
 deps = ["QuasiMonteCarlo", "Random", "Sobol"]
-git-tree-sha1 = "cd96b109c36bc2236fca38a758e9d36c2149140a"
+git-tree-sha1 = "9a4acc1129769ff287170705ca98ca9b30c9de7b"
 repo-rev = "main"
 repo-url = "https://github.com/dpaetzel/LandscapeSimple.jl"
 uuid = "365723e2-627e-404a-a7ea-d71d766e41ab"

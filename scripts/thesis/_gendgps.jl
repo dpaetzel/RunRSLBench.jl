@@ -1,3 +1,4 @@
+using DataFramesMeta
 using KittyTerminalImages
 using Random
 using Serialization
@@ -22,18 +23,30 @@ function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
 
     @info "Loading selected condsets …"
     df = condsets(jobids; seed=seedcs, git=git)
+    @rename! df :shacondset = :sha
 
     rng = Random.Xoshiro(seed)
+    # Draw a seed for each condset.
+    seeds_dgp = rand(rng, 0:typemax(Int), nrow(df))
 
     dpath = fpath_tasks(jobids, seedcs, seed, git)
     @info "Completing DGPs and serializing to $dpath …"
-    for (cs, sha) in zip(df.condset, df.sha)
-        dgp = draw_model(rng, cs)
-        safesave(dpath * "/$sha.jls", dgp)
+    for (cs, shacondset, seeddgp) in zip(df.condset, df.shacondset, seeds_dgp)
+        dgp = draw_model(Random.Xoshiro(), cs)
+        # TODO Put this into Experiments to have storing and loading in one place
+        safesave(
+            dpath * "/" * savename(@dict shacondset seeddgp) * ".jls",
+            dgp,
+        )
     end
 
     @info "Reading created DGPs from disk …"
-    df[!, :dgp] = Experiments.dgp.(Ref(jobids), seedcs, seed, git, df.sha)
+    # Thanks, https://stackoverflow.com/a/53645744 .
+    unzip(a) = map(x -> getfield.(a, x), fieldnames(eltype(a)))
+    seeddgp, dgp =
+        unzip(Experiments.dgp.(Ref(jobids), seedcs, seed, git, df.shacondset))
+    df[!, :seeddgp] = seeddgp
+    df[!, :dgp] = dgp
 
     if plots
         @info "Showing examples of two-dimensional DGPs …"

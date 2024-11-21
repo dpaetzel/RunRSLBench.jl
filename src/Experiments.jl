@@ -71,6 +71,7 @@ function fpath_selection(jobids::Vector{String}, seed, git)
     end
 end
 
+# TODO Rename to fpath_dgps
 # `seedcs` is short for `seed_condset`.
 function fpath_tasks(jobid::String, seedcs, seed, git)
     return datadir(
@@ -154,9 +155,23 @@ function dgps(jobids; seedcs=1, seed=2, git=nothing)
     return df, git
 end
 
-function dgp(jobids, seedcs, seed, git, sha)
+function dgp(jobids, seedcs, seed, git, shacondset)
     dpath = fpath_tasks(jobids, seedcs, seed, git)
-    return deserialize(dpath * "/" * sha * ".jls")
+    # This is one of the most ugliest pieces of code ever written. It is
+    # necessary because we store the `dgpseed` alongside the `shacondset` in the
+    # file name and can thus not simply select the file to load by `shacondset`
+    # without explicitly ignoring `dgpseed`.
+    entries = parse_savename.(filter(readdir(dpath)) do fname
+        # `parse_savename` cannot deal with the backup files created by
+        # `safesave`.
+        return !occursin(r"_#[0-9]+.jls", fname)
+    end)
+    entry = filter(entries) do entry
+        return entry[2]["shacondset"] == shacondset
+    end
+    # There should only ever be a single entry by now.
+    entry = entry[1]
+    return entry[2]["seeddgp"], deserialize(dpath * "/" * savename(entry...))
 end
 
 # TODO Sync with gencondsets/_gencondsets
