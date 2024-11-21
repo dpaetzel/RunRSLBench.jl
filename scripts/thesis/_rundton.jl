@@ -23,66 +23,83 @@ function getdgps()
 end
 
 function doit(idx_dgp::Int=1; name_run::String="")
-    # Range of allowed number of rules.
-    K_min = 1
-    K_max = 48
-    max_depth_min = max(1, ceil(log2(K_min / 2)))
-    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max / 2)))
-
-    hps_fixed = (;
-        post_prune=true,
-        # # Always consider all features.
-        n_subfeatures=0,
-    )
-
-    hps_vary = (;
-        # TODO Would love to do mkscale_minmax but then it uses Floats and
-        # not Ints
-        max_depth=mkscale_discrete(max_depth_min:max_depth_max),
-        # TODO Choose sensible values for these
-        # min_samples_leaf => 5,
-        # min_samples_split=2,
-        # min_purity_increase => 0.0,
-        # # Always consider all features.
-        # n_subfeatures => 0,
-        # post_prune::Bool
-        merge_purity_threshold=mkscale_minmax(0.0f0, 1.0f0),
-        # feature_importance => :impurity,
-    )
-
-    # Generate `2^m` configurations deterministically.
-    m = 4
-    @warn "Still using m=4 when it should be m=7 in the end"
-    seedconfigs = 31
-    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
-
+    # Load the DGP.
     (; dgps, git_dgps) = getdgps()
     dgp = dgps.dgp[idx_dgp]
-    sha_dgp = dgps.sha[idx_dgp]
+    sha_condset = dgps.sha[idx_dgp]
+    seeddgp = dgps.seeddgp[idx_dgp]
     @info "Using DGPs from selection at Git commit $git_dgps."
-    @info "DGP with index $idx_dgp corresponds to DGP with SHA $sha_dgp."
+    @info "DGP with index $idx_dgp corresponds to condset with SHA $sha_condset."
 
-    # For each config, gen 3 training and 3 test sets (sizes N and 2N).
-    seeddata = 3
-    rngdata = Random.Xoshiro(seeddata)
-    # Split RNG for test data.
-    seeddata_test = rand(rngdata, 0:typemax(Int))
-    rngdata_test = Random.Xoshiro(seeddata_test)
     N = 2^dimensions(dgp) * 100
     ntrain = 3
     ntest = 3
     nreps = 3
+    # For each config, gen 3 training and 3 test sets (sizes N and 2N).
+    seeddata_start = 100
+    seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
+    # Make sure used seeds do not overlap.
+    seeddata_test_start = seeddatas[end] + 1000
+    seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
     @info "ntrain=$ntrain, $ntest=ntest, $nreps=nreps"
-    datas = [draw_data(rngdata, dgp, N) for _ in 1:ntrain]
-    datas_test = [draw_data(rngdata_test, dgp, 2 * N) for _ in 1:ntest]
+    datas = [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
+    datas_test =
+        [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas_test]
 
-    urlmlf = if gethostname == "anaxagoras"
+    # Range of allowed number of rules.
+    K_min = 1
+    # DTs are typically grown and then pruned, thus give a little bit more
+    # leeway wrt to rule count.
+    #
+    # Note that the scikit-learn docs say “the tree construction algorithm
+    # attempts to generate balanced trees, they will not always be balanced.”
+    # (and DecisionTree.jl seems to be a reimplementation of that?).
+    K_max = 256
+    max_depth_min = max(1, ceil(log2(K_min / 2)))
+    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max / 2)))
+
+    hps_fixed = (;
+        # DecisionTree.jl's pruning may not be sensible for regression trees.
+        post_prune=false,
+        # Always consider all features.
+        # n_subfeatures::Int = 0::(_ ≥ -1)
+        n_subfeatures=0,
+    )
+
+    hps_vary = (;
+        # Would love to do mkscale_minmax but then it uses Floats and not Ints.
+        max_depth=mkscale_discrete(max_depth_min:max_depth_max),
+        # min_samples_leaf::Int = 5::(_ ≥ 0)
+        min_samples_leaf=Int ∘ round ∘ mkscale_geo(2, round(Int, 0.05 * N)),
+        # min_samples_split::Int = 2::(_ ≥ 2)
+        min_samples_split=Int ∘ round ∘ mkscale_geo(2, round(Int, 0.05 * N)),
+        # The minimum amount of impurity a node has to have to possibly split
+        # it?
+        # min_purity_increase::Float64 = 0.0::(_ ≥ 0)
+        min_purity_increase=mkscale_geo(0.0f0, 2.0f0),
+        # Used as 2nd argument to `prune_tree`. Merge leaves having combined
+        # purity `>= merge_purity_threshold`.
+        # merge_purity_threshold::Float64 = 1.0::(0 ≤ _ ≤ 1)
+        merge_purity_threshold=mkscale_geo(0.0f0, 1.0f0),
+        # feature_importance::Symbol = :impurity::(_ ∈ (:impurity, :split))
+        # feature_importance => :impurity,
+    )
+    if hps_fixed.post_prune
+        @warn "`post_prune` activated, have to consider a sensible value for merge_purity_threshold"
+    end
+
+    # Generate `2^m` configurations deterministically.
+    m = 7
+    seedconfigs = 31
+    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
+
+    urlmlf = if gethostname() == "anaxagoras"
         "http://localhost:5001/api"
     else
         "http://localhost:5000/api"
     end
     mlf = getmlf(; url=urlmlf)
-    name_exp = "test_mljdt"
+    name_exp = "rundton"
     @info "urlmlf=$urlmlf, name_exp=$name_exp"
     for config in configs
         runmlf(
@@ -90,18 +107,30 @@ function doit(idx_dgp::Int=1; name_run::String="")
             name_exp;
             check_gitdirty=false,
             rerun=true,
-            (; sha_dgp, git_dgps)...,
+            (;
+                sha_condset,
+                git_dgps,
+                m,
+                seedconfigs,
+                seeddata_start,
+                seeddata_test_start,
+                ntrain,
+                ntest,
+                nreps,
+                K_min,
+                K_max,
+            )...,
             hps_fixed...,
             config...,
         ) do mlf, mlfrun, params_parent
             logparam(mlf, mlfrun, "name_run", name_run)
             # Fit `nreps` times on each training set.
-            for (idx_train, (X, y, _)) in enumerate(datas)
+            for (seedtrain, (X, y, _)) in datas
                 X = MLJ.table(X')
                 for idx_rep in 1:nreps
                     runmlf(
                         mlf,
-                        "test_mljdt";
+                        name_exp;
                         # Note that we must not do `NamedTuple(params_parent)`
                         # before giving this to `runmlf(; params_parent=…)`
                         # because the the hashes do not match (`NamedTuple`
@@ -110,7 +139,8 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         params_parent=params_parent,
                         check_gitdirty=false,
                         rerun=true,
-                        idx_train=idx_train,
+                        params_parent...,
+                        seedtrain=seedtrain,
                         idx_rep=idx_rep,
                     ) do mlf, mlfrun, params
                         # Configure.
@@ -132,8 +162,9 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         fit!(mach; verbosity=0)
 
                         # Evaluate.
-                        for (idx_test, (X_test, y_test, _)) in
-                            enumerate(datas_test)
+                        for (seedtest, (X_test, y_test, _)) in datas_test
+                            # TODO Right now we do not explicitly store the
+                            # `seedtest`.
                             X_test = MLJ.table(X_test')
                             y_test_pred = predict(mach, X_test)
                             logmetric(
@@ -141,14 +172,12 @@ function doit(idx_dgp::Int=1; name_run::String="")
                                 mlfrun,
                                 "mae",
                                 mae(y_test_pred, y_test);
-                                step=idx_test,
                             )
                             logmetric(
                                 mlf,
                                 mlfrun,
                                 "rmse",
                                 rmse(y_test_pred, y_test);
-                                step=idx_test,
                             )
                         end
                     end
@@ -160,15 +189,4 @@ function doit(idx_dgp::Int=1; name_run::String="")
     end
 
     return nothing
-
-    # max_depth::Int                       = (-)(1)::(_ ≥ -1)
-    # min_samples_leaf::Int                = 5::(_ ≥ 0)
-    # min_samples_split::Int               = 2::(_ ≥ 2)
-    # min_purity_increase::Float64         = 0.0::(_ ≥ 0)
-    # n_subfeatures::Int                   = 0::(_ ≥ -1)
-    # post_prune::Bool                     = false
-    # merge_purity_threshold::Float64 = 1.0::(0 ≤ _ ≤ 1)
-    # feature_importance::Symbol = :impurity::(_ ∈ (:impurity, :split))
-    # rng::Union{AbstractRNG,Integer} = GLOBAL_RNG
-
 end

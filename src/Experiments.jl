@@ -13,14 +13,16 @@ using Reexport
 
 using AlgebraOfGraphics: AlgebraOfGraphics
 using CSV: CSV
+using Random
 using Serialization
 
-using RSLModels.Models: Model
+using RSLModels.Models: Model, draw_data
 
 export AOG,
     path_gencondsets,
     fpath_selection,
     fpath_tasks,
+    getordraw_data,
     condsets,
     csv_header_types_gencondsets
 
@@ -91,6 +93,18 @@ function fpath_tasks(jobids::Vector{String}, seedcs, seed, git)
     end
 end
 
+# function getordraw_data(seed, dgp, N)
+#     produce_or_load(
+#         (@dict dgp seed N),
+#         datadir("sims_pro", "datasets");
+#         prefix="dataset",
+#         suffix="jls",
+#     ) do _
+#         rng = Random.Xoshiro(seed)
+#         return
+#     end
+# end
+
 """
 If `git==nothing`, return the most recent selection (without condsets or DGPs).
 """
@@ -145,7 +159,11 @@ function dgps(jobids; seedcs=1, seed=2, git=nothing)
     (_, _, git, df) = selection(jobids, seedcs; git=git)
 
     try
-        df[!, :dgp] = dgp.(Ref(jobids), seedcs, seed, git, df.sha)
+        # Thanks, https://stackoverflow.com/a/53645744 .
+        unzip(a) = map(x -> getfield.(a, x), fieldnames(eltype(a)))
+        seeddgp, dgp_ = unzip(dgp.(Ref(jobids), seedcs, seed, git, df.sha))
+        df[!, :seeddgp] = seeddgp
+        df[!, :dgp] = dgp_
     catch e
         @error "`gendgps.jl` did probably not run to completion " *
                "(condsets where selected not all DGPs created)"
