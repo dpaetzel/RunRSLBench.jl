@@ -2,7 +2,7 @@ module RuleSupport
 
 using JSON
 using RunRSLBench.XCSF
-using RSLModels.GARegressors
+# using RSLModels.GARegressors
 using RSLModels.Intervals
 using DecisionTree
 using MLJ
@@ -152,13 +152,26 @@ function rules(::Type{DT}, fitresult)
     tree = fitresult.tree
     feature_names = tree.info.featurenames
     out = Intervals.Interval[]
-    addrules!(out, tree.node, [], [], [], length(feature_names))
+    # Check if tree is singular (i.e. consist of only a single leaf).
+    if depth(fitresult.raw_tree) == 0
+        addrules!(out, tree, [], [], [], length(feature_names))
+    else
+        # TODO Is this really the only other case to consider here?
+        addrules!(out, tree.node, [], [], [], length(feature_names))
+    end
+    # Sanity check because I don't trust myself.
+    if length(out) != length(fitresult.raw_tree)
+        error(
+            "Unexpected Mismatch between rule count $(length(out)) and " *
+            "number of leaves $(length(fitresult.raw_tree))",
+        )
+    end
     # TODO Consider to also export predictions
     return (; intervals=out)
 end
 
-function rules(::Type{GARegressor}, fitted_params)
-    return (; intervals=fitted_params.fitresult.best.phenotype.conditions)
-end
+# function rules(::Type{GARegressor}, fitted_params)
+#     return (; intervals=fitted_params.fitresult.best.phenotype.conditions)
+# end
 
 end

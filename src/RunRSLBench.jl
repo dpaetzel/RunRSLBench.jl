@@ -2,7 +2,7 @@ module RunRSLBench
 
 include("Experiments.jl")
 
-# include("XCSF.jl")
-# include("RuleSupport.jl")
+include("XCSF.jl")
+include("RuleSupport.jl")
 
 end

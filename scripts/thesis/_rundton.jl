@@ -6,6 +6,7 @@ using LandscapeSimple
 
 using RSLModels.Models
 using RunRSLBench.Experiments
+using RunRSLBench.RuleSupport
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree
 
@@ -160,6 +161,23 @@ function doit(idx_dgp::Int=1; name_run::String="")
                             y,
                         )
                         fit!(mach; verbosity=0)
+                        condset =
+                            rules(DT, fitted_params(mach).model).intervals
+                        logmetric(mlf, mlfrun, "nrules", length(condset))
+                        if gethostname() != "anaxagoras"
+                            mktempdir() do path
+                                serialize(
+                                    path * "/model.jls",
+                                    fitted_params(mach).model,
+                                )
+                                logartifact(mlf, mlfrun, fpath)
+                                serialize(path * "/condset.jls", condset)
+                                logartifact(mlf, mlfrun, fpath)
+                                return nothing
+                            end
+                        else
+                            @warn "Skipping storing model and condset on anaxagoras …"
+                        end
 
                         # Evaluate.
                         for (seedtest, (X_test, y_test, _)) in datas_test
