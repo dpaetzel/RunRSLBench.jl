@@ -167,12 +167,11 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         logmetric(mlf, mlfrun, "nrules", length(condset))
                         if gethostname() != "anaxagoras"
                             mktempdir() do path
-                                serialize(
-                                    path * "/model.jls",
-                                    fitted_params(mach).model,
-                                )
+                                fpath = path * "/model.jls"
+                                serialize(fpath, fitted_params(mach).model)
                                 logartifact(mlf, mlfrun, fpath)
-                                serialize(path * "/condset.jls", condset)
+                                fpath = path * "/condset.jls"
+                                serialize(fpath, condset)
                                 logartifact(mlf, mlfrun, fpath)
                                 return nothing
                             end
