@@ -26,6 +26,7 @@ setup name_run:
     end
     echo "Acquired lock $fpath_lock."
     and julia --project=. --eval "using Pkg; Pkg.instantiate()"
+    and julia --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
     echo "Relinquishing lock $fpath_lock …"
     rmdir $fpath_lock
     echo "Relinquished lock $fpath_lock."
