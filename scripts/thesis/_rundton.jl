@@ -91,7 +91,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
     end
 
     # Generate `2^m` configurations deterministically.
-    m = 7
+    m = 5
     seedconfigs = 31
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
