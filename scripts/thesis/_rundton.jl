@@ -107,6 +107,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
         runmlf(
             mlf,
             name_exp;
+            name_run=name_run,
             check_gitdirty=false,
             rerun=true,
             (;
@@ -125,7 +126,6 @@ function doit(idx_dgp::Int=1; name_run::String="")
             hps_fixed...,
             config...,
         ) do mlf, mlfrun, params_parent
-            logparam(mlf, mlfrun, "name_run", name_run)
             # Fit `nreps` times on each training set.
             for (seedtrain, (X, y, _)) in datas
                 X = MLJ.table(X')
@@ -133,6 +133,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
                     runmlf(
                         mlf,
                         name_exp;
+                        name_run="$(name_run)_$seedtrain_$idx_rep",
                         # Note that we must not do `NamedTuple(params_parent)`
                         # before giving this to `runmlf(; params_parent=…)`
                         # because the the hashes do not match (`NamedTuple`
