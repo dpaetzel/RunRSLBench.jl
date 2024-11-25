@@ -110,6 +110,9 @@ function doit(idx_dgp::Int=1; name_run::String="")
             name_run=name_run,
             check_gitdirty=false,
             rerun=true,
+            # MLflow's `searchruns` does not keep the parent info so we add it
+            # ourselves.
+            isparent=true,
             (;
                 sha_condset,
                 git_dgps,
@@ -139,7 +142,11 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         # because the the hashes do not match (`NamedTuple`
                         # hashes differ from `NTuple` hashes which is what
                         # `params_parent...` creates).
-                        params_parent=params_parent,
+                        #
+                        # Further, we have to delete the `isparent` thing we
+                        # added because MLflow does not return the parentness
+                        # information when calling `searchruns`.
+                        params_parent=(@delete params_parent.isparent),
                         check_gitdirty=false,
                         rerun=true,
                         params_parent...,
