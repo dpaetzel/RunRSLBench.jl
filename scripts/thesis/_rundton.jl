@@ -104,108 +104,85 @@ function doit(idx_dgp::Int=1; name_run::String="")
     name_exp = "rundton"
     @info "urlmlf=$urlmlf, name_exp=$name_exp"
     for config in configs
-        runmlf(
-            mlf,
-            name_exp;
-            name_run=name_run,
-            check_gitdirty=false,
-            rerun=true,
-            # MLflow's `searchruns` does not keep the parent info so we add it
-            # ourselves.
-            isparent=true,
-            (;
-                sha_condset,
-                git_dgps,
-                m,
-                seedconfigs,
-                seeddata_start,
-                seeddata_test_start,
-                ntrain,
-                ntest,
-                nreps,
-                K_min,
-                K_max,
-            )...,
-            hps_fixed...,
-            config...,
-        ) do mlf, mlfrun, params_parent
-            # Fit `nreps` times on each training set.
-            for (seedtrain, (X, y, _)) in datas
-                X = MLJ.table(X')
-                for idx_rep in 1:nreps
-                    runmlf(
-                        mlf,
-                        name_exp;
-                        name_run="$(name_run)_$seedtrain_$idx_rep",
-                        # Note that we must not do `NamedTuple(params_parent)`
-                        # before giving this to `runmlf(; params_parent=…)`
-                        # because the the hashes do not match (`NamedTuple`
-                        # hashes differ from `NTuple` hashes which is what
-                        # `params_parent...` creates).
-                        #
-                        # Further, we have to delete the `isparent` thing we
-                        # added because MLflow does not return the parentness
-                        # information when calling `searchruns`.
-                        params_parent=(@delete params_parent.isparent),
-                        check_gitdirty=false,
-                        rerun=true,
-                        params_parent...,
-                        seedtrain=seedtrain,
-                        idx_rep=idx_rep,
-                    ) do mlf, mlfrun, params
-                        # Configure.
-                        model =
-                            DT(; rng=100 + idx_rep, hps_fixed..., config...)
+        # Fit `nreps` times on each training set.
+        for (seedtrain, (X, y, _)) in datas
+            X = MLJ.table(X')
+            for idx_rep in 1:nreps
+                runmlf(
+                    mlf,
+                    name_exp;
+                    name_run=name_run,
+                    check_gitdirty=false,
+                    rerun=true,
+                    (;
+                        sha_condset,
+                        seeddgp,
+                        git_dgps,
+                        m,
+                        seedconfigs,
+                        seeddata_start,
+                        seeddata_test_start,
+                        ntrain,
+                        ntest,
+                        nreps,
+                        K_min,
+                        K_max,
+                        seedtrain,
+                        idx_rep,
+                    )...,
+                    hps_fixed...,
+                    config...,
+                ) do mlf, mlfrun, params
+                    # Configure.
+                    model = DT(; rng=100 + idx_rep, hps_fixed..., config...)
 
-                        # Fit.
-                        mach = machine(
-                            TransformedTargetModel(
-                                model;
-                                # Be careful here, probabilistic models are not
-                                # supported (sample space transforms differ from
-                                # deterministic transforms).
-                                transformer=Standardizer(),
-                            ),
-                            X,
-                            y,
+                    # Fit.
+                    mach = machine(
+                        TransformedTargetModel(
+                            model;
+                            # Be careful here, probabilistic models are not
+                            # supported (sample space transforms differ from
+                            # deterministic transforms).
+                            transformer=Standardizer(),
+                        ),
+                        X,
+                        y,
+                    )
+                    fit!(mach; verbosity=0)
+                    condset = rules(DT, fitted_params(mach).model).intervals
+                    logmetric(mlf, mlfrun, "nrules", length(condset))
+                    if gethostname() != "anaxagoras"
+                        mktempdir() do path
+                            fpath = path * "/model.jls"
+                            serialize(fpath, fitted_params(mach).model)
+                            logartifact(mlf, mlfrun, fpath)
+                            fpath = path * "/condset.jls"
+                            serialize(fpath, condset)
+                            logartifact(mlf, mlfrun, fpath)
+                            return nothing
+                        end
+                    else
+                        @warn "Skipping storing model and condset on anaxagoras …"
+                    end
+
+                    # Evaluate.
+                    for (seedtest, (X_test, y_test, _)) in datas_test
+                        # TODO Right now we do not explicitly store the
+                        # `seedtest`.
+                        X_test = MLJ.table(X_test')
+                        y_test_pred = predict(mach, X_test)
+                        logmetric(
+                            mlf,
+                            mlfrun,
+                            "mae",
+                            mae(y_test_pred, y_test);
                         )
-                        fit!(mach; verbosity=0)
-                        condset =
-                            rules(DT, fitted_params(mach).model).intervals
-                        logmetric(mlf, mlfrun, "nrules", length(condset))
-                        if gethostname() != "anaxagoras"
-                            mktempdir() do path
-                                fpath = path * "/model.jls"
-                                serialize(fpath, fitted_params(mach).model)
-                                logartifact(mlf, mlfrun, fpath)
-                                fpath = path * "/condset.jls"
-                                serialize(fpath, condset)
-                                logartifact(mlf, mlfrun, fpath)
-                                return nothing
-                            end
-                        else
-                            @warn "Skipping storing model and condset on anaxagoras …"
-                        end
-
-                        # Evaluate.
-                        for (seedtest, (X_test, y_test, _)) in datas_test
-                            # TODO Right now we do not explicitly store the
-                            # `seedtest`.
-                            X_test = MLJ.table(X_test')
-                            y_test_pred = predict(mach, X_test)
-                            logmetric(
-                                mlf,
-                                mlfrun,
-                                "mae",
-                                mae(y_test_pred, y_test);
-                            )
-                            logmetric(
-                                mlf,
-                                mlfrun,
-                                "rmse",
-                                rmse(y_test_pred, y_test);
-                            )
-                        end
+                        logmetric(
+                            mlf,
+                            mlfrun,
+                            "rmse",
+                            rmse(y_test_pred, y_test);
+                        )
                     end
                 end
             end
