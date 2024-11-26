@@ -43,7 +43,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
     # Make sure used seeds do not overlap.
     seeddata_test_start = seeddatas[end] + 1000
     seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
-    @info "ntrain=$ntrain, $ntest=ntest, $nreps=nreps"
+    @info "ntrain=$ntrain, ntest=$ntest, nreps=$nreps"
     datas = [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
     datas_test =
         [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas_test]
@@ -186,8 +186,6 @@ function doit(idx_dgp::Int=1; name_run::String="")
                     end
                 end
             end
-
-            return nothing
         end
     end
 
