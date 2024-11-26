@@ -9,7 +9,7 @@ using RSLModels.Models
 using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
-DT = @load DecisionTreeRegressor pkg = DecisionTree
+DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
 function getdgps()
     # 642460 was run on 2024-11-13T17:19 and is the most recent gendgps.jl run
@@ -91,7 +91,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
     end
 
     # Generate `2^m` configurations deterministically.
-    m = 5
+    m = 7
     seedconfigs = 31
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
