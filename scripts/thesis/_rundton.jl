@@ -11,6 +11,10 @@ using RunRSLBench.RuleSupport
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree
 
+function prefixnt(nt, prefix)
+    return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
+end
+
 function getdgps()
     # 642460 was run on 2024-11-13T17:19 and is the most recent gendgps.jl run
     # as of 2024-11-18.
@@ -27,11 +31,19 @@ end
 function doit(idx_dgp::Int=1; name_run::String="")
     # Load the DGP.
     (; dgps, git_dgps) = getdgps()
-    dgp = dgps.dgp[idx_dgp]
-    sha_condset = dgps.sha[idx_dgp]
-    seeddgp = dgps.seeddgp[idx_dgp]
+    row_dgp = dgps[idx_dgp, :]
+    dgp = row_dgp.dgp
+
+    # Brace yourself for some ugly code.
+    dgpmeta = Dict(pairs(row_dgp))
+    delete!(dgpmeta, :dgp)
+    dgpmeta[:sha_condset] = dgpmeta[:sha]
+    delete!(dgpmeta, :sha)
+    dgpmeta[:git] = git_dgps
+    dgpmeta = NamedTuple(dgpmeta)
+
     @info "Using DGPs from selection at Git commit $git_dgps."
-    @info "DGP with index $idx_dgp corresponds to condset with SHA $sha_condset."
+    @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
 
     N = 2^dimensions(dgp) * 100
     ntrain = 3
@@ -47,6 +59,15 @@ function doit(idx_dgp::Int=1; name_run::String="")
     datas = [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
     datas_test =
         [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas_test]
+
+    # Compute DGP's own performance on the test data.
+    maes_dgp = Dict()
+    rmses_dgp = Dict()
+    for (seedtest, (X_test, y_test, _)) in datas_test
+        y_test_pred_dgp = output_mean(dgp, X_test)
+        maes_dgp[seedtest] = mae(y_test_pred_dgp, y_test)
+        rmses_dgp[seedtest] = rmse(y_test_pred_dgp, y_test)
+    end
 
     # Range of allowed number of rules.
     K_min = 1
@@ -114,24 +135,27 @@ function doit(idx_dgp::Int=1; name_run::String="")
                     name_run=name_run,
                     check_gitdirty=false,
                     rerun=true,
-                    (;
-                        sha_condset,
-                        seeddgp,
-                        git_dgps,
-                        m,
-                        seedconfigs,
-                        seeddata_start,
-                        seeddata_test_start,
-                        ntrain,
-                        ntest,
-                        nreps,
-                        K_min,
-                        K_max,
-                        seedtrain,
-                        idx_rep,
+                    # Log DGP metadata.
+                    prefixnt(dgpmeta, "dgp.")...,
+                    # Log study parameters.
+                    prefixnt(
+                        (;
+                            m,
+                            seedconfigs,
+                            seeddata_start,
+                            seeddata_test_start,
+                            ntrain,
+                            ntest,
+                            nreps,
+                            seedtrain,
+                            idx_rep,
+                        ),
+                        "study.",
                     )...,
+                    # Now all the fixed and tuned parameters.
                     hps_fixed...,
                     config...,
+                    (; K_min, K_max)...,
                 ) do mlf, mlfrun, params
                     # Configure.
                     model = DT(; rng=100 + idx_rep, hps_fixed..., config...)
@@ -183,6 +207,10 @@ function doit(idx_dgp::Int=1; name_run::String="")
                             "rmse",
                             rmse(y_test_pred, y_test);
                         )
+                        # While there is no need to store this in each and every
+                        # run, it makes later processing much more convenient.
+                        logmetric(mlf, mlfrun, "dgp.mae", maes_dgp[seedtest])
+                        logmetric(mlf, mlfrun, "dgp.rmse", rmses_dgp[seedtest])
                     end
                 end
             end
