@@ -10,6 +10,7 @@ using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
 include("configdt.jl")
+include("configxcsf.jl")
 
 function prefixnt(nt, prefix)
     return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
@@ -71,6 +72,8 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
 
     type_model = if alg == "DT"
         DT
+    elseif alg == "XCSF"
+        XCSF
     end
     hps_fixed = hpsfixed(type_model, N)
     (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)
@@ -159,6 +162,23 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
                         end
                     else
                         @warn "Skipping storing model and condset on anaxagoras …"
+                    end
+
+                    # Log XCSF internal performance measurements.
+                    if alg == "XCSF"
+                        train =
+                            fitted_params(mach).model.fitresult.get_metrics()["train"]
+                        broadcast(
+                            (metric, step) -> logmetric(
+                                mlf,
+                                mlfrun,
+                                "alg.train",
+                                metric;
+                                step=step,
+                            ),
+                            train,
+                            1:length(train),
+                        )
                     end
 
                     # Evaluate.

@@ -1,6 +1,6 @@
-DT = @load DecisionTreeRegressor pkg = DecisionTree
+DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
-hpsfixed(::Type{DT}, N) = (;
+hpsfixed(::Type{DT}, N; testonly=false) = (;
     # DecisionTree.jl's pruning may not be sensible for regression trees.
     post_prune=false,
     # Always consider all features.
