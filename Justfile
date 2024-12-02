@@ -19,7 +19,10 @@ setup name_run:
     #!/usr/bin/env fish
     # Threadsafe(r than the default). This may be run more than once in parallel
     # by Slurm.
-    set fpath_lock ~/JULIALOCK-{{name_run}}
+    if not set -q SLURM_ARRAY_JOB_ID
+        set SLURM_ARRAY_JOB_ID noslurm
+    end
+    set fpath_lock ~/JULIALOCK-$SLURM_ARRAY_JOB_ID
     echo "Waiting for lock $fpath_lock …"
     while not mkdir $fpath_lock 2>/dev/null
         sleep 1
