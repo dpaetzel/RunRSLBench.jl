@@ -45,8 +45,8 @@ gencondsets DX rcm jobid="": (setup jobid)
         scripts/thesis/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
 
 
-rundton idx name_run: (setup name_run)
-    julia --project=. scripts/thesis/rundton.jl --name-run={{name_run}} {{idx}}
+rundton alg idx name_run: (setup name_run)
+    julia --project=. scripts/thesis/rundton.jl --name-run={{name_run}} {{alg}} {{idx}}
 
 
 # Fetch the latest simulation results.

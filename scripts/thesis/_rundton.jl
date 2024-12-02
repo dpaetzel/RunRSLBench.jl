@@ -9,7 +9,7 @@ using RSLModels.Models
 using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
-DT = @load DecisionTreeRegressor pkg = DecisionTree
+include("configdt.jl")
 
 function prefixnt(nt, prefix)
     return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
@@ -28,7 +28,7 @@ function getdgps()
     return (; dgps, git_dgps)
 end
 
-function doit(idx_dgp::Int=1; name_run::String="")
+function doit(alg, idx_dgp::Int=1; name_run::String="")
     # Load the DGP.
     (; dgps, git_dgps) = getdgps()
     row_dgp = dgps[idx_dgp, :]
@@ -69,47 +69,11 @@ function doit(idx_dgp::Int=1; name_run::String="")
         rmses_dgp[seedtest] = rmse(y_test_pred_dgp, y_test)
     end
 
-    # Range of allowed number of rules.
-    K_min = 1
-    # DTs are typically grown and then pruned, thus give a little bit more
-    # leeway wrt to rule count.
-    #
-    # Note that the scikit-learn docs say “the tree construction algorithm
-    # attempts to generate balanced trees, they will not always be balanced.”
-    # (and DecisionTree.jl seems to be a reimplementation of that?).
-    K_max = 256
-    max_depth_min = max(1, ceil(log2(K_min / 2)))
-    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max / 2)))
-
-    hps_fixed = (;
-        # DecisionTree.jl's pruning may not be sensible for regression trees.
-        post_prune=false,
-        # Always consider all features.
-        # n_subfeatures::Int = 0::(_ ≥ -1)
-        n_subfeatures=0,
-    )
-
-    hps_vary = (;
-        # Would love to do mkscale_minmax but then it uses Floats and not Ints.
-        max_depth=mkscale_discrete(max_depth_min:max_depth_max),
-        # min_samples_leaf::Int = 5::(_ ≥ 0)
-        min_samples_leaf=Int ∘ round ∘ mkscale_geo(2, round(Int, 0.05 * N)),
-        # min_samples_split::Int = 2::(_ ≥ 2)
-        min_samples_split=Int ∘ round ∘ mkscale_geo(2, round(Int, 0.05 * N)),
-        # The minimum amount of impurity a node has to have to possibly split
-        # it?
-        # min_purity_increase::Float64 = 0.0::(_ ≥ 0)
-        min_purity_increase=mkscale_geo(0.0f0, 2.0f0),
-        # Used as 2nd argument to `prune_tree`. Merge leaves having combined
-        # purity `>= merge_purity_threshold`.
-        # merge_purity_threshold::Float64 = 1.0::(0 ≤ _ ≤ 1)
-        merge_purity_threshold=mkscale_geo(0.0f0, 1.0f0),
-        # feature_importance::Symbol = :impurity::(_ ∈ (:impurity, :split))
-        # feature_importance => :impurity,
-    )
-    if hps_fixed.post_prune
-        @warn "`post_prune` activated, have to consider a sensible value for merge_purity_threshold"
+    type_model = if alg == "DT"
+        DT
     end
+    hps_fixed = hpsfixed(type_model, N)
+    (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)
 
     # Generate `2^m` configurations deterministically.
     m = 7
@@ -152,15 +116,20 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         ),
                         "study.",
                     )...,
-                    # Now all the fixed and tuned parameters.
+                    # Now all the fixed and tunable parameters.
+                    algorithm=alg,
                     hps_fixed...,
                     config...,
-                    (; K_min, K_max)...,
+                    info...,
                     # Simplify grouping the results by config.
                     idxconfig=idxconfig,
                 ) do mlf, mlfrun, params
                     # Configure.
-                    model = DT(; rng=100 + idx_rep, hps_fixed..., config...)
+                    model = type_model(;
+                        rng=100 + idx_rep,
+                        hps_fixed...,
+                        config...,
+                    )
 
                     # Fit.
                     mach = machine(
@@ -175,7 +144,8 @@ function doit(idx_dgp::Int=1; name_run::String="")
                         y,
                     )
                     fit!(mach; verbosity=0)
-                    condset = rules(DT, fitted_params(mach).model).intervals
+                    condset =
+                        rules(type_model, fitted_params(mach).model).intervals
                     logmetric(mlf, mlfrun, "nrules", length(condset))
                     if gethostname() != "anaxagoras"
                         mktempdir() do path
