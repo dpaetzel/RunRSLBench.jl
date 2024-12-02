@@ -112,7 +112,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
     end
 
     # Generate `2^m` configurations deterministically.
-    m = 5
+    m = 7
     seedconfigs = 31
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
@@ -124,7 +124,7 @@ function doit(idx_dgp::Int=1; name_run::String="")
     mlf = getmlf(; url=urlmlf)
     name_exp = "rundton"
     @info "urlmlf=$urlmlf, name_exp=$name_exp"
-    for config in configs
+    for (idxconfig, config) in enumerate(configs)
         # Fit `nreps` times on each training set.
         for (seedtrain, (X, y, _)) in datas
             X = MLJ.table(X')
@@ -156,6 +156,8 @@ function doit(idx_dgp::Int=1; name_run::String="")
                     hps_fixed...,
                     config...,
                     (; K_min, K_max)...,
+                    # Simplify grouping the results by config.
+                    idxconfig=idxconfig,
                 ) do mlf, mlfrun, params
                     # Configure.
                     model = DT(; rng=100 + idx_rep, hps_fixed..., config...)
