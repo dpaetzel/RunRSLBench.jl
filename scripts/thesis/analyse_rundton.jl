@@ -20,7 +20,7 @@ function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
 
-function analyse()
+function analyse(; plots=true)
     urlmlf = if gethostname() == "anaxagoras"
         "http://localhost:5001/api"
     else
@@ -125,6 +125,7 @@ function analyse()
     # sha_condset = df.var"params.dgp.sha_condset"[1]
     # df_ = @subset df_statsoverreps $"params.dgp.sha_condset" .== sha_condset
 
+    df_hypervols = DataFrame()
     for DX in unique(df_statsoverreps.var"params.dgp.DX")
         for K in unique(df_statsoverreps.var"params.dgp.K")
             for rcm in
@@ -134,41 +135,44 @@ function analyse()
                                              $"params.dgp.K" .== K .&&
                                              $"params.dgp.rate_coverage_min" .==
                                              rcm
-                fig = Figure()
-                Label(
-                    fig[1, 1:3],
-                    LaTeXString(
-                        prettyval(:DX, DX) *
-                        ", " *
-                        prettyval(:K, K) *
-                        ", " *
-                        prettyval(:rate_coverage_min, rcm),
-                    ),
-                )
-                draw!(
-                    fig[2, 1:3],
-                    data(df_) *
-                    mapping(
-                        "stats.mean_mae",
-                        "stats.mean_nrules";
-                        marker="params.study.seedtrain",
-                        layout="params.dgp.sha_condset" => x -> first(x, 6),
-                        bestx="metrics.dgp.mae",
-                        besty="params.dgp.K",
-                    ) *
-                    visual(ParetoFront);
-                    facet=(; linkyaxes=:none, linkxaxes=:none),
-                )
-                display(fig)
-                println()
+                if plots
+                    fig = Figure()
+                    Label(
+                        fig[1, 1:3],
+                        LaTeXString(
+                            prettyval(:DX, DX) *
+                            ", " *
+                            prettyval(:K, K) *
+                            ", " *
+                            prettyval(:rate_coverage_min, rcm),
+                        ),
+                    )
+                    draw!(
+                        fig[2, 1:3],
+                        data(df_) *
+                        mapping(
+                            "stats.mean_mae",
+                            "stats.mean_nrules";
+                            marker="params.study.seedtrain",
+                            layout="params.dgp.sha_condset" =>
+                                x -> first(x, 6),
+                            bestx="metrics.dgp.mae",
+                            besty="params.dgp.K",
+                        ) *
+                        visual(ParetoFront);
+                        facet=(; linkyaxes=:none, linkxaxes=:none),
+                    )
+                    display(fig)
+                    println()
 
-                safesave(
-                    plotsdir(
-                        "analyse_rundton",
-                        savename("Pareto", (; DX, K, rcm), "pdf"),
-                    ),
-                    fig,
-                )
+                    safesave(
+                        plotsdir(
+                            "analyse_rundton",
+                            savename("Pareto", (; DX, K, rcm), "pdf"),
+                        ),
+                        fig,
+                    )
+                end # if plots
 
                 # How often each exact combination of `stats.mean_mae` and
                 # `stats.mean_nrules` occurs for each DGP.
@@ -186,7 +190,9 @@ function analyse()
                     @orderby :nrow
                 end
 
-                df_hypervols = @chain df_ begin
+                @info "Computing hypervolumes between mean DGP prediction " *
+                      "model and pareto front …"
+                df_hypervols_ = @chain df_ begin
                     @groupby ["params.dgp.sha_condset", "params.study.seedtrain"]
                     combine(_) do sdf
                         # Get all non-dominated pairs of mean MAE and mean
@@ -218,15 +224,52 @@ function analyse()
 
                         return (; hypervol, dgpnondomd)
                     end
+                    @transform :DX = DX
+                    @transform :K = K
+                    @transform :rate_coverage_min = rcm
                 end
-
-                @info "Look at hypervolumes between the DGP model and the pareto front:\n" *
-                      string(df_hypervols)
+                # Reorder columns.
+                df_hypervols_ = df_hypervols_[
+                    :,
+                    Cols(
+                        [:DX, :rate_coverage_min, :K],
+                        Not(:DX, :rate_coverage_min, :K),
+                    ),
+                ]
+                append!(df_hypervols, df_hypervols_)
+                # @info "Look at hypervolumes between the DGP model and the pareto front:\n" *
+                #       string(dfs_hypervols[(DX, K, rcm)])
             end
         end
     end
 
-    Main.@infiltrate
+    fig = Figure()
+    plt =
+        data(@subset df_hypervols :K .< 20) *
+        mapping(
+            :K,
+            :hypervol;
+            col=:DX => prettyval(:DX),
+            row=:rate_coverage_min => prettyval(:rate_coverage_min),
+            color="params.study.seedtrain",
+        ) *
+        (
+            # visual(BoxPlot) +
+            linear() + visual(Scatter; marker='+')
+        )
+    ag = draw!(fig[1, 1], plt)
+    legend!(fig[2, 1], ag; orientation=:horizontal)
+    display(fig)
+
+    df_cors = @chain df_hypervols begin
+        @groupby [:DX, :rate_coverage_min]
+        combine(_) do sdf
+            return (; var"cor.K.hypervol"=cor(sdf.K, sdf.hypervol))
+        end
+    end
+    @info "Pearson correlation between K and hypervolume for each combination " *
+          "of DX and rate_coverage_min:" *
+          string(sort(df_cors, [:rate_coverage_min, :DX]))
 
     return nothing
 end
