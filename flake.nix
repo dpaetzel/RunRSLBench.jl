@@ -67,7 +67,7 @@
                 };
 
                 # I somehow can't specify Python dependencies via
-                # `pkgs.python310.withPackages` rn.
+                # `mypython.withPackages` rn.
                 packages =
                   [
                     pkgs.parallel
@@ -79,6 +79,7 @@
                     matplotlib
                     mlflow
                     optuna
+                    scikit-learn
                     # setuptools is required by mlflow, it seems.
                     setuptools
                     xcsf
