@@ -98,12 +98,21 @@ mypretty(nothing) = ""
 function plotdt(graph)
     fig = Figure()
     ax = Axis(fig[1, 1])
-    graphplot!(
-        ax,
-        graph;
-        layout=Buchheim(),
-        nlabels=mypretty.(getindex.(Ref(graph), collect(labels(graph)))),
-    )
+    # Can't use Buchheim layout if there's only one vertex in the graph, it seems.
+    if nv(graph) > 1
+        graphplot!(
+            ax,
+            graph;
+            layout=Buchheim(),
+            nlabels=mypretty.(getindex.(Ref(graph), collect(labels(graph)))),
+        )
+    else
+        graphplot!(
+            ax,
+            graph;
+            nlabels=mypretty.(getindex.(Ref(graph), collect(labels(graph)))),
+        )
+    end
     hidedecorations!(ax)
     hidespines!(ax)
     return fig
