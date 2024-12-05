@@ -41,14 +41,21 @@ function doit()
     display(current_figure())
 
     K_max = 128
-    for doprune in [false, true]
+    for (doprune, usemaxdepth) in
+        Iterators.product([false, true], [false, true])
         if !doprune
             @info "Running without pruning …"
         else
             @info "Running with pruning …"
         end
+        if usemaxdepth
+            @info "Using max_depth …"
+        else
+            @info "Using max_leaf_nodes …"
+        end
         model = DTRegressor(;
-            max_depth=log2(K_max),
+            max_depth=usemaxdepth ? log2(K_max) : nothing,
+            max_leaf_nodes=!usemaxdepth ? K_max : nothing,
             rng=1,
             ccp_alpha=doprune ? 0.001 : 0.0,
         )

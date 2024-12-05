@@ -1,0 +1,52 @@
+using RunRSLBench.SklearnDT
+
+hpsfixed(::Type{DTRegressor}, N; testonly=false) = (;
+    # We use max_leaf_nodes instead of max_depth.
+    max_depth=nothing,
+    # Always consider all features.
+    max_features=nothing,
+    # Always use `"best"` splitter.
+    splitter="best",
+    # We don't use weights.
+    min_weight_fraction_leaf=0.0,
+)
+
+function hpsvary(::Type{DTRegressor}, hps_fixed, N)
+    # Range of allowed number of rules.
+    K_min = 1
+    # DTs are typically grown and then pruned, thus give a little bit more
+    # leeway wrt to rule count.
+    #
+    # Note that the scikit-learn docs say “the tree construction algorithm
+    # attempts to generate balanced trees, they will not always be balanced.”
+    # (and DecisionTree.jl seems to be a reimplementation of that?).
+    K_max = 128
+    max_depth_min = max(1, ceil(log2(K_min)))
+    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max)))
+
+    return (;
+        # Additional stuff that may be helpful to keep track of but isn't
+        # directly a model hyperparameter at the Julia level.
+        info=(; K_min, K_max),
+        # The actual hyperparameters.
+        hps_vary=(;
+            # min_samples_split::Int = 2::(_ ≥ 0)
+            min_samples_split=Int ∘ round ∘
+                              mkscale_geo(2, round(Int, 0.05 * N)),
+            # min_samples_leaf::Int = 1::(_ ≥ 0)
+            min_samples_leaf=Int ∘ round ∘
+                             mkscale_geo(2, round(Int, 0.05 * N)),
+            # Would love to do mkscale_minmax but then it uses Floats and not
+            # Ints.
+            max_leaf_nodes=mkscale_discrete(K_min:K_max),
+            # The minimum amount of impurity a node has to have to possibly split
+            # it?
+            # min_impurity_decrease::Float64 = 0.0::(_ ≥ 0)
+            min_impurity_decrease=mkscale_geo(0.0f0, 2.0f0),
+            # Pruning parameter. I checked a few trees using
+            # `fitresult.cost_complexity_pruning_path(Tables.matrix(X), y)` and
+            # values were typically rather low.
+            ccp_alpha=mkscale_geo(0.0f0, 0.2f0),
+        ),
+    )
+end

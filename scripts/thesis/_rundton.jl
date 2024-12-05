@@ -10,6 +10,7 @@ using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
 include("configdt.jl")
+include("configdtregressor.jl")
 include("configxcsf.jl")
 
 function prefixnt(nt, prefix)
@@ -70,10 +71,12 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
         rmses_dgp[seedtest] = rmse(y_test_pred_dgp, y_test)
     end
 
-    type_model = if alg == "DT"
+    type_model = if alg == "DTJulia"
         DT
     elseif alg == "XCSF"
         XCSF
+    elseif alg == "DT"
+        DTRegressor
     end
     hps_fixed = hpsfixed(type_model, N)
     (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)

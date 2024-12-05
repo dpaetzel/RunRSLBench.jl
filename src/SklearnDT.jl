@@ -83,6 +83,8 @@ end
 MMI.input_scitype(::Type{<:DTRegressor}) = MMI.Table(MMI.Continuous)
 MMI.target_scitype(::Type{<:DTRegressor}) = AbstractVector{MMI.Continuous}
 
+MMI.fitted_params(model::DTRegressor, fitresult) = fitresult
+
 # TODO If fully package, fill out remaining fields
 # MMI.load_path(::Type{<:XCSFRegressor}) = ""
 # MMI.package_name(::Type{<:XCSFRegressor}) = "Unknown"
@@ -90,9 +92,6 @@ MMI.target_scitype(::Type{<:DTRegressor}) = AbstractVector{MMI.Continuous}
 # MMI.package_url(::Type{<:XCSFRegressor}) = "unknown"
 # MMI.is_pure_julia(::Type{<:XCSFRegressor}) = false
 # MMI.package_license(::Type{<:XCSFRegressor}) = "unknown"
-
-# TODO Maybe return user-friendly form of fitted parameters
-# MMI.fitted_params(model::XCSFRegressor, fitresult) = fitresult
 
 # Optional, to avoid redundant calculations when re-fitting machines associated with a model:
 # MMI.update(model::XCSFRegressor, verbosity, old_fitresult, old_cache, X, y) =
