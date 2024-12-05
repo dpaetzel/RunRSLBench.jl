@@ -12,13 +12,31 @@
 
 using MLJ
 using RunRSLBench.SklearnDT
+using RunRSLBench.SklearnDT.Utils
+using RunRSLBench.RuleSupport
+using KittyTerminalImages
 
-N = 300
-X, y = MLJ.table(rand(300, 2)), randn(300)
+function doit()
+    N = 300
+    DX = 3
+    X, y = MLJ.table(rand(N, DX)), randn(N)
 
-model = DTRegressor(; max_depth=2)
-mach = machine(model, X, y)
-fit!(mach)
+    model = DTRegressor(; max_depth=3)
+    mach = machine(model, X, y)
+    fit!(mach)
 
-@show fitted_params(mach).fitresult
-display(predict(mach, MLJ.table(rand(10, 2))))
+    @show fitted_params(mach).fitresult
+    display(predict(mach, MLJ.table(rand(10, DX))))
+
+    fitresult = fitted_params(mach).fitresult
+
+    graph = Utils.tograph(fitresult)
+    display(Utils.plotdt(graph))
+    println()
+
+    rs = rules(DTRegressor, fitresult)
+    for (cond, pred) in zip(rs.intervals, rs.preds)
+        println("[$(cond.lbound), $(cond.ubound)] => $pred")
+    end
+    return nothing
+end

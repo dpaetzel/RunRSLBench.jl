@@ -1,5 +1,7 @@
 module SklearnDT
 
+include("SklearnDT/Utils.jl")
+
 using Accessors
 using MLJModelInterface: MLJModelInterface
 const MMI = MLJModelInterface
