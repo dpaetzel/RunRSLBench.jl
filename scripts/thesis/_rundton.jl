@@ -170,7 +170,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
                     # Log XCSF internal performance measurements.
                     if alg == "XCSF"
                         train =
-                            fitted_params(mach).model.fitresult.get_metrics()["train"]
+                            fitted_params(mach).model.get_metrics()["train"]
                         broadcast(
                             (metric, step) -> logmetric(
                                 mlf,

@@ -193,6 +193,8 @@ end
 MMI.input_scitype(::Type{<:XCSFRegressor}) = MMI.Table(MMI.Continuous)
 MMI.target_scitype(::Type{<:XCSFRegressor}) = AbstractVector{MMI.Continuous}
 
+MMI.fitted_params(model::XCSFRegressor, fitresult) = fitresult
+
 # TODO If fully package, fill out remaining fields
 # MMI.load_path(::Type{<:XCSFRegressor}) = ""
 # MMI.package_name(::Type{<:XCSFRegressor}) = "Unknown"
@@ -202,7 +204,6 @@ MMI.target_scitype(::Type{<:XCSFRegressor}) = AbstractVector{MMI.Continuous}
 # MMI.package_license(::Type{<:XCSFRegressor}) = "unknown"
 
 # TODO Maybe return user-friendly form of fitted parameters
-# MMI.fitted_params(model::XCSFRegressor, fitresult) = fitresult
 
 # Optional, to avoid redundant calculations when re-fitting machines associated with a model:
 # MMI.update(model::XCSFRegressor, verbosity, old_fitresult, old_cache, X, y) =
