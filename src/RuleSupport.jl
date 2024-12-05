@@ -3,9 +3,12 @@ module RuleSupport
 using JSON
 using RunRSLBench.XCSF
 # using RSLModels.GARegressors
-using RSLModels.Intervals
 using DecisionTree
 using MLJ
+using PyCall
+using RSLModels.Intervals
+using RunRSLBench.SklearnDT
+using RunRSLBench.SklearnDT.Utils
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
@@ -85,8 +88,9 @@ function rules(::Type{XCSFRegressor}, fitted_params)
     return (; intervals=intervals, predictions=preds)
 end
 
-_leq_threshold = "<="
-_gt_threshold = ">"
+# Symbols used to keep track of where we went in the tree.
+_leq_threshold = :<=
+_gt_threshold = :>
 
 function addrules!(out::Vector, node, featids, rels, thresholds, DX::Int)
     if node isa DecisionTree.Node
@@ -168,6 +172,130 @@ function rules(::Type{DT}, fitresult)
     end
     # TODO Consider to also export predictions
     return (; intervals=out)
+end
+
+function rules(::Type{DTRegressor}, fitresult)
+    # If feature names are not set in `fitresult`, use names with pattern
+    # `feature_*`.
+    feature_names = if :feature_names_in_ in propertynames(fitresult)
+        fitresult.feature_names_in
+    else
+        ["feature_$(i)" for i in 1:(fitresult.n_features_in_)]
+    end
+
+    # Input space dimensionality.
+    dx = length(feature_names)
+
+    # Aggregate rules here.
+    intervals = []
+    preds = []
+    exps = []
+
+    # Have to add 1 because while the Python Arrays (with start index 0) were
+    # transformed to Julia Arrays (start index 1), the contents of the Python
+    # Arrays still point to the wrong indices. But only for values >= 0 because
+    # values below zero have special meaning (e.g. TREE_UNDEFINED) and don't
+    # serve as indices.
+    #
+    # I seem to have to copy this because I cannot change the Python object in
+    # place.
+    feature = copy(fitresult.tree_.feature)
+    children_left = copy(fitresult.tree_.children_left)
+    children_right = copy(fitresult.tree_.children_right)
+    feature[feature .>= 0] .+= 1
+    children_left[children_left .>= 0] .+= 1
+    children_right[children_right .>= 0] .+= 1
+
+    # TODO Consider to check children_right and children_left for being -1
+    # as well for consistency
+    #
+    # Check if a node is a leaf.
+    is_leaf(node) = feature[node] == TREE_UNDEFINED
+
+    leaves = Int[]
+    function recurse(node, features, rels, thresholds, feature_names)
+        if !is_leaf(node)
+            features_ = vcat(features, feature_names[feature[node]])
+            thresholds_ = vcat(thresholds, fitresult.tree_.threshold[node])
+
+            recurse(
+                children_left[node],
+                features_,
+                vcat(rels, _leq_threshold),
+                thresholds_,
+                feature_names,
+            )
+            recurse(
+                children_right[node],
+                features_,
+                vcat(rels, _gt_threshold),
+                thresholds_,
+                feature_names,
+            )
+        else # is_leaf(node)
+            push!(leaves, node)
+            lowers = fill(-Inf, dx)
+            uppers = fill(Inf, dx)
+
+            # Go over all dimensions.
+            for idx in 1:dx
+                # Get feature name of current dimension.
+                feature_name = feature_names[idx]
+
+                # Get for the currently considered dimension from the path we
+                # traversed up to the current node (which is a leaf) the
+                # relations and thresholds involved.
+                idx_levels = findall(==(feature_name), features)
+                rels_ = rels[idx_levels]
+                thresholds_ = thresholds[idx_levels]
+
+                # Compute lower bounds.
+                if !any(==(_gt_threshold), rels_)
+                    # If no threshold below the data, set lower bound to
+                    # negative infinity.
+                    lowers[idx] = -Inf
+                else
+                    # Otherwise, lower bound is the maximum of the thresholds
+                    # that are associated with a `>` relation.
+                    lowers[idx] = maximum(thresholds_[rels_ .== _gt_threshold])
+                end
+
+                # Compute upper bounds.
+                if !any(==(_leq_threshold), rels_)
+                    # If no threshold above the data, set to upper bound to
+                    # positive infinity.
+                    uppers[idx] = Inf
+                else
+                    # Otherwise, upper bound is the minimum of the thresholds
+                    # that are associated with a `<=` relation.
+                    uppers[idx] =
+                        minimum(thresholds_[rels_ .== _leq_threshold])
+                end
+            end
+
+            push!(
+                intervals,
+                # Acc. to [the sklearn
+                # docs](https://scikit-learn.org/stable/auto_examples/tree/plot_unveil_tree_structure.html#understanding-the-decision-tree-structure),
+                # splits use `<=` (i.e. intervals are upper half-open).
+                Intervals.Interval(
+                    lowers,
+                    uppers;
+                    lopen=falses(dx),
+                    uopen=trues(dx),
+                ),
+            )
+            push!(preds, fitresult.tree_.value[node])
+            push!(exps, fitresult.tree_.n_node_samples[node])
+        end
+    end
+
+    recurse(1, [], [], [], feature_names)
+
+    # Just to make sure, I'm a suspicious person.
+    @assert length(leaves) == length(intervals)
+
+    return (; intervals, preds, exps)
 end
 
 # function rules(::Type{GARegressor}, fitted_params)
