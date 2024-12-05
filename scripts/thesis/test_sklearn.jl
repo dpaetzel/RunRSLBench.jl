@@ -15,28 +15,75 @@ using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
 using RunRSLBench.RuleSupport
 using KittyTerminalImages
+using Random
+using Serialization
+using RunRSLBench.Experiments
+using RSLModels.Models
 
 function doit()
+    @info "Loading DGP …"
+    dgp = Experiments.dgps(["642460"])[1][1, "dgp"]
+    DX = dimensions(dgp)
     N = 300
-    DX = 3
-    X, y = MLJ.table(rand(N, DX)), randn(N)
+    rng_data = Random.Xoshiro(1)
+    X, y = draw_data(rng_data, dgp, N)
+    X = MLJ.table(X')
+    X_test, y_test = draw_data(rng_data, dgp, 10)
+    X_test = MLJ.table(X_test')
 
-    model = DTRegressor(; max_depth=3)
-    mach = machine(model, X, y)
-    fit!(mach)
+    @info "Plotting DGP …"
+    poly(
+        dgp.conditions;
+        color=:transparent,
+        strokewidth=2,
+        cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
+    )
+    display(current_figure())
 
-    @show fitted_params(mach).fitresult
-    display(predict(mach, MLJ.table(rand(10, DX))))
+    K_max = 128
+    for doprune in [false, true]
+        if !doprune
+            @info "Running without pruning …"
+        else
+            @info "Running with pruning …"
+        end
+        model = DTRegressor(;
+            max_depth=log2(K_max),
+            rng=1,
+            ccp_alpha=doprune ? 0.001 : 0.0,
+        )
+        mach = machine(model, X, y)
+        fit!(mach)
 
-    fitresult = fitted_params(mach).fitresult
+        @show fitted_params(mach).fitresult
+        display(predict(mach, X_test))
 
-    graph = Utils.tograph(fitresult)
-    display(Utils.plotdt(graph))
-    println()
+        fitresult = fitted_params(mach).fitresult
 
-    rs = rules(DTRegressor, fitresult)
-    for (cond, pred) in zip(rs.intervals, rs.preds)
-        println("[$(cond.lbound), $(cond.ubound)] => $pred")
+        graph = Utils.tograph(fitresult)
+        display(Utils.plotdt(graph))
+        println()
+
+        rs = rules(DTRegressor, fitresult)
+        @info "Has $(length(rs.intervals)) rules."
+        # for (cond, pred) in zip(rs.intervals, rs.preds)
+        #     println("[$(cond.lbound), $(cond.ubound)] => $pred")
+        # end
+
+        # fig = Figure(; palette=(; linestyle=[:solid, :dash, :dot, :dashdot],))
+        local fig = Figure()
+        ax = Axis(fig[1, 1])
+        for cond in rs.intervals
+            poly!(
+                ax,
+                cond;
+                color=:transparent,
+                strokewidth=2,
+                cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
+            )
+        end
+        display(fig)
+        println()
     end
     return nothing
 end
