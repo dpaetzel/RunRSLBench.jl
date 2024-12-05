@@ -22,9 +22,9 @@ function hpsvary(::Type{DT}, hps_fixed, N)
     # Note that the scikit-learn docs say “the tree construction algorithm
     # attempts to generate balanced trees, they will not always be balanced.”
     # (and DecisionTree.jl seems to be a reimplementation of that?).
-    K_max = 256
-    max_depth_min = max(1, ceil(log2(K_min / 2)))
-    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max / 2)))
+    K_max = 128
+    max_depth_min = max(1, ceil(log2(K_min)))
+    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max)))
 
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
