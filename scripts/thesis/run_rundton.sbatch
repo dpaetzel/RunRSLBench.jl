@@ -3,7 +3,7 @@
 #SBATCH --mem-per-cpu=5G
 #SBATCH --cpus-per-task=1
 #SBATCH --time=4-00:00:00
-#SBATCH --array=1-200%50
+#SBATCH --array=1-200%30
 #SBATCH --output=output/%x-%A-%a.txt
 
 
@@ -24,5 +24,8 @@ echo hostname=$(hostname)
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just rundton $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just rundton DT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+"
+srun nix develop --impure --command bash -c "
+    just rundton XCSF $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "
