@@ -31,7 +31,8 @@ function analyse(; plots=true)
     expname = "rundton"
     # jobid = "644959" # too short, a single config per
     # jobid = "645566" # still running 2024-11-26 15:14
-    jobid = "645620"
+    # jobid = "645620"
+    jobid = "646832" # Sklearn DTs and XCSF and only 32 configs but some got OOM
 
     fpath = datadir(
         "sims_pro",
@@ -47,9 +48,9 @@ function analyse(; plots=true)
         mlfruns = searchruns(
             mlf,
             mlfexp;
-            filter="attributes.run_name LIKE \"$(config.jobid)_%\" AND attributes.status = \"FINISHED\"",
+            filter="attributes.run_name LIKE \"$(jobid)_%\" AND attributes.status = \"FINISHED\"",
         )
-        @info "Loaded $(length(mlfruns)) runs from JobID=$config.jobid."
+        @info "Loaded $(length(mlfruns)) runs from JobID=$jobid."
         df = runs2df(mlfruns)
         nt = (; mlfruns, df)
         safesave(fpath, nt)
@@ -96,10 +97,19 @@ function analyse(; plots=true)
     # For each condset and parametrization, compute the mean MAE over
     # repetitions. (Note how `params.study.idx_rep` is not part of `params`.)
     df_statsoverreps = @chain df begin
-        @groupby reduce(vcat, [["params.dgp.sha_condset"], params])
+        # @groupby reduce(vcat, [["params.dgp.sha_condset"], params])
+        @groupby [
+            "params.dgp.sha_condset",
+            "params.idxconfig",
+            "params.algorithm",
+            "params.study.seedtrain",
+        ]
         combine(_) do sdf
-            @assert nrow(sdf) == 3
+            if compl_total == 1
+                @assert nrow(sdf) == nrep
+            end
             return (;
+                var"stats.nruns"=nrow(sdf),
                 var"stats.mean_mae"=mean(sdf.var"metrics.mae"),
                 var"stats.std_mae"=std(sdf.var"metrics.mae"),
                 var"stats.mean_nrules"=mean(sdf.var"metrics.nrules"),
@@ -117,159 +127,182 @@ function analyse(; plots=true)
                 ),
             )
         end
+        # Only necessary if `compl_total < 1`.
+        @subset $"stats.nruns" .> 1
     end
 
-    @info "Look at the SDs of MAE and nrules (over repetitions):\n" *
-          string(describe(@select df_statsoverreps $(r"^stats\.std.*")))
-
-    # sha_condset = df.var"params.dgp.sha_condset"[1]
-    # df_ = @subset df_statsoverreps $"params.dgp.sha_condset" .== sha_condset
+    @chain df_statsoverreps begin
+        @groupby ["params.algorithm"]
+        combine(_) do sdf
+            @info "$(sdf.var"params.algorithm"[1]): Look at the SDs of MAE " *
+                  "and nrules (over repetitions):\n" *
+                  string(describe(@select sdf $(r"^stats\.std.*")))
+        end
+    end
 
     df_hypervols = DataFrame()
-    for DX in unique(df_statsoverreps.var"params.dgp.DX")
-        for K in unique(df_statsoverreps.var"params.dgp.K")
-            for rcm in
-                unique(df_statsoverreps.var"params.dgp.rate_coverage_min")
-                local df_ =
-                    @subset df_statsoverreps $"params.dgp.DX" .== DX .&&
-                                             $"params.dgp.K" .== K .&&
-                                             $"params.dgp.rate_coverage_min" .==
-                                             rcm
-                if plots
-                    fig = Figure()
-                    Label(
-                        fig[1, 1:3],
-                        LaTeXString(
-                            prettyval(:DX, DX) *
-                            ", " *
-                            prettyval(:K, K) *
-                            ", " *
-                            prettyval(:rate_coverage_min, rcm),
-                        ),
-                    )
-                    draw!(
-                        fig[2, 1:3],
-                        data(df_) *
-                        mapping(
-                            "stats.mean_mae",
-                            "stats.mean_nrules";
-                            marker="params.study.seedtrain",
-                            layout="params.dgp.sha_condset" =>
-                                x -> first(x, 6),
-                            bestx="metrics.dgp.mae",
-                            besty="params.dgp.K",
-                        ) *
-                        visual(ParetoFront);
-                        facet=(; linkyaxes=:none, linkxaxes=:none),
-                    )
-                    display(fig)
-                    println()
-
-                    safesave(
-                        plotsdir(
-                            "analyse_rundton",
-                            savename("Pareto", (; DX, K, rcm), "pdf"),
-                        ),
-                        fig,
-                    )
-                end # if plots
-
-                # How often each exact combination of `stats.mean_mae` and
-                # `stats.mean_nrules` occurs for each DGP.
-                @chain df_ begin
-                    @groupby "params.dgp.sha_condset"
-                    combine(_) do sdf
-                        return combine(
-                            groupby(
-                                sdf,
-                                ["stats.mean_mae", "stats.mean_nrules"],
+    for alg in unique(df_statsoverreps.var"params.algorithm")
+        for DX in unique(df_statsoverreps.var"params.dgp.DX")
+            for K in unique(df_statsoverreps.var"params.dgp.K")
+                for rcm in
+                    unique(df_statsoverreps.var"params.dgp.rate_coverage_min")
+                    local df_ =
+                        @subset df_statsoverreps $"params.algorithm" .==
+                                                 alg .&&
+                                                 $"params.dgp.DX" .== DX .&&
+                                                 $"params.dgp.K" .== K .&&
+                                                 $"params.dgp.rate_coverage_min" .==
+                                                 rcm
+                    if plots
+                        fig = Figure()
+                        Label(
+                            fig[1, 1:3],
+                            LaTeXString(
+                                alg *
+                                ", " *
+                                prettyval(:DX, DX) *
+                                ", " *
+                                prettyval(:K, K) *
+                                ", " *
+                                prettyval(:rate_coverage_min, rcm),
                             ),
-                            nrow,
                         )
+                        draw!(
+                            fig[2, 1:3],
+                            data(df_) *
+                            mapping(
+                                "stats.mean_mae",
+                                "stats.mean_nrules";
+                                marker="params.study.seedtrain",
+                                layout="params.dgp.sha_condset" =>
+                                    x -> first(x, 6),
+                                bestx="metrics.dgp.mae",
+                                besty="params.dgp.K",
+                            ) *
+                            visual(ParetoFront);
+                            facet=(; linkyaxes=:none, linkxaxes=:none),
+                        )
+                        display(fig)
+                        println()
+
+                        safesave(
+                            plotsdir(
+                                "analyse_rundton",
+                                savename("Pareto", (; DX, K, rcm), "pdf"),
+                            ),
+                            fig,
+                        )
+                    end # if plots
+
+                    # How often each exact combination of `stats.mean_mae` and
+                    # `stats.mean_nrules` occurs for each DGP.
+                    @chain df_ begin
+                        @groupby "params.dgp.sha_condset"
+                        combine(_) do sdf
+                            return combine(
+                                groupby(
+                                    sdf,
+                                    ["stats.mean_mae", "stats.mean_nrules"],
+                                ),
+                                nrow,
+                            )
+                        end
+                        @orderby :nrow
                     end
-                    @orderby :nrow
-                end
 
-                @info "Computing hypervolumes between mean DGP prediction " *
-                      "model and pareto front …"
-                df_hypervols_ = @chain df_ begin
-                    @groupby ["params.dgp.sha_condset", "params.study.seedtrain"]
-                    combine(_) do sdf
-                        # Get all non-dominated pairs of mean MAE and mean
-                        # nrules.
-                        xs = sdf.var"stats.mean_mae"
-                        ys = sdf.var"stats.mean_nrules"
-                        vs = collect(zip(xs, ys))
-                        domd = dominated(vs)
-                        xs = xs[.!domd]
-                        ys = ys[.!domd]
+                    @info "Computing hypervolumes between mean DGP prediction " *
+                          "model and pareto front …"
+                    df_hypervols_ = @chain df_ begin
+                        @groupby [
+                            "params.dgp.sha_condset",
+                            "params.study.seedtrain",
+                        ]
+                        combine(_) do sdf
+                            # Get all non-dominated pairs of mean MAE and mean
+                            # nrules.
+                            xs = sdf.var"stats.mean_mae"
+                            ys = sdf.var"stats.mean_nrules"
+                            vs = collect(zip(xs, ys))
+                            domd = dominated(vs)
+                            xs = xs[.!domd]
+                            ys = ys[.!domd]
 
-                        mae_dgp = sdf.var"metrics.dgp.mae"[1]
-                        nrules_dgp = sdf.var"params.dgp.K"[1]
+                            mae_dgp = sdf.var"metrics.dgp.mae"[1]
+                            nrules_dgp = sdf.var"params.dgp.K"[1]
 
-                        # Compute hypervolume between DGP and those pairs. Can
-                        # take first index because the these columns are the
-                        # same value repeated.
-                        hypervol =
-                            stepintegral(xs, ys; ref=(mae_dgp, nrules_dgp))
+                            # Compute hypervolume between DGP and those pairs. Can
+                            # take first index because the these columns are the
+                            # same value repeated.
+                            hypervol = stepintegral(
+                                xs,
+                                ys;
+                                ref=(mae_dgp, nrules_dgp),
+                            )
 
-                        # Next check whether the DGP dominates all (this is only
-                        # important if the hypervolume is 0 due to DGP and all
-                        # items lying on the same axis-parallel line).
-                        push!(xs, mae_dgp)
-                        push!(ys, nrules_dgp)
-                        vs = collect(zip(xs, ys))
-                        domd = dominated(vs)
-                        dgpnondomd = !domd[end]
+                            # Next check whether the DGP dominates all (this is only
+                            # important if the hypervolume is 0 due to DGP and all
+                            # items lying on the same axis-parallel line).
+                            push!(xs, mae_dgp)
+                            push!(ys, nrules_dgp)
+                            vs = collect(zip(xs, ys))
+                            domd = dominated(vs)
+                            dgpnondomd = !domd[end]
 
-                        return (; hypervol, dgpnondomd)
+                            return (; hypervol, dgpnondomd)
+                        end
+                        @transform :alg = alg
+                        @transform :DX = DX
+                        @transform :K = K
+                        @transform :rate_coverage_min = rcm
                     end
-                    @transform :DX = DX
-                    @transform :K = K
-                    @transform :rate_coverage_min = rcm
+                    # Reorder columns.
+                    df_hypervols_ = df_hypervols_[
+                        :,
+                        Cols(
+                            [:DX, :rate_coverage_min, :K, :alg],
+                            Not(:DX, :rate_coverage_min, :K),
+                        ),
+                    ]
+                    append!(df_hypervols, df_hypervols_)
+                    # @info "Look at hypervolumes between the DGP model and the pareto front:\n" *
+                    #       string(dfs_hypervols[(DX, K, rcm)])
                 end
-                # Reorder columns.
-                df_hypervols_ = df_hypervols_[
-                    :,
-                    Cols(
-                        [:DX, :rate_coverage_min, :K],
-                        Not(:DX, :rate_coverage_min, :K),
-                    ),
-                ]
-                append!(df_hypervols, df_hypervols_)
-                # @info "Look at hypervolumes between the DGP model and the pareto front:\n" *
-                #       string(dfs_hypervols[(DX, K, rcm)])
             end
         end
     end
 
-    fig = Figure()
-    plt =
-        data(@subset df_hypervols :K .< 20) *
-        mapping(
-            :K,
-            :hypervol;
-            col=:DX => prettyval(:DX),
-            row=:rate_coverage_min => prettyval(:rate_coverage_min),
-            color="params.study.seedtrain",
-        ) *
-        (
-            # visual(BoxPlot) +
-            linear() + visual(Scatter; marker='+')
-        )
-    ag = draw!(fig[1, 1], plt)
-    legend!(fig[2, 1], ag; orientation=:horizontal)
-    display(fig)
+    for alg in unique(df_hypervols.alg)
+        local fig = Figure()
+        Label(fig[1, 1], alg)
+        local plt =
+            data(@subset df_hypervols :K .< 20 .&& :alg .== alg) *
+            mapping(
+                :K,
+                :hypervol;
+                col=:DX => prettyval(:DX),
+                row=:rate_coverage_min => prettyval(:rate_coverage_min),
+                # color="params.study.seedtrain",
+            ) *
+            (
+                # visual(BoxPlot) +
+                linear() + visual(Scatter; marker='+')
+            )
+        subfig = fig[2:5, 1:3]
+        local ag = draw!(subfig, plt)
+        legend!(subfig, ag; orientation=:horizontal, tellheight=true)
+        display(fig)
+        println()
+    end
 
     df_cors = @chain df_hypervols begin
-        @groupby [:DX, :rate_coverage_min]
+        @groupby [:DX, :rate_coverage_min, :alg]
         combine(_) do sdf
             return (; var"cor.K.hypervol"=cor(sdf.K, sdf.hypervol))
         end
     end
     @info "Pearson correlation between K and hypervolume for each combination " *
-          "of DX and rate_coverage_min:" *
-          string(sort(df_cors, [:rate_coverage_min, :DX]))
+          "of DX and rate_coverage_min:\n" *
+          string(sort(df_cors, [:rate_coverage_min, :DX, :alg]))
 
     return nothing
 end
