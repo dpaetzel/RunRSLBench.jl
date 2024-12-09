@@ -15,6 +15,11 @@
       url = "github:dpaetzel/imodels/flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    suprbSrc = {
+      url = "github:heidmic/suprb";
+      flake = false;
+    };
   };
 
   nixConfig = {
@@ -29,6 +34,7 @@
       overlays,
       devenv,
       systems,
+      suprbSrc,
       imodelsFlake,
       ...
     }@inputs:
@@ -45,6 +51,43 @@
               overlays.overlays.mydefaults
               imodelsFlake.overlays.imodels
               overlays.overlays.xcsf
+              (final: prev: {
+                pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+                  (python-final: python-prev: {
+
+                    suprb = python-prev.buildPythonPackage rec {
+                      # enablePython = true;
+                      # pythonPackages = python;
+                      pyproject = true;
+                      build-system = with python-prev; [
+                        setuptools
+                        wheel
+                      ];
+
+                      pname = "suprb";
+                      version = "dev";
+                      src = suprbSrc;
+
+                      dependencies = with python-prev; [
+                        numpy # ~=1.21.4
+                        scipy # ~=1.7.1
+                        matplotlib # ~=3.4.3
+                        scikit-learn # ~=1.0.1
+                        # scikit-optimize is abandoned and because of that
+                        # marked as broken in nixpkgs.
+                        # scikit-optimize # ~=0.9
+                        pandas # ~=1.3.4
+                        mlflow # ~=1.21.0
+                        hypothesis # ~=6.24.2
+                        joblib # ~=1.1.0
+                        tqdm # ~=4.62.3
+                        pytest # ~=6.2.5
+                        protobuf # ~=3.20.0
+                      ];
+                    };
+                  })
+                ];
+              })
             ];
           };
         in
@@ -75,6 +118,7 @@
                     pkgs.just
                   ]
                   ++ (with pkgs.mypython.pkgs; [
+                    suprb
                     imodels
                     matplotlib
                     mlflow

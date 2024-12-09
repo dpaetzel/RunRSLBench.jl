@@ -389,7 +389,24 @@
         "imodelsFlake": "imodelsFlake",
         "nixpkgs": "nixpkgs_3",
         "overlays": "overlays_2",
+        "suprbSrc": "suprbSrc",
         "systems": "systems"
+      }
+    },
+    "suprbSrc": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1731938328,
+        "narHash": "sha256-ZwBGThAoNGOeCxrj+07nQYsK4hfOU4v9D2vrhJFV4DM=",
+        "owner": "heidmic",
+        "repo": "suprb",
+        "rev": "dc2274d891c1084da9429a80ae0b9472d8b8e5ea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "heidmic",
+        "repo": "suprb",
+        "type": "github"
       }
     },
     "systems": {
