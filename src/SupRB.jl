@@ -18,6 +18,7 @@ const PYBitFlips = PyNULL()
 const PYNPoint = PyNULL()
 const PYUniform = PyNULL()
 const PYRandomInit = PyNULL()
+const PYDummyRegressor = PyNULL()
 
 # See also https://github.com/heidmic/suprb/issues/167 .
 
@@ -50,6 +51,7 @@ function __init__()
         PYRandomInit,
         pyimport("suprb.solution.initialization")["RandomInit"],
     )
+    copy!(PYDummyRegressor, pyimport("sklearn.dummy")["DummyRegressor"])
     return nothing
 end
 
@@ -143,6 +145,7 @@ function MMI.fit(model::SupRBRegressor, verbosity, X, y)
             # - model=Ridge(alpha=0.01)
             # - matching_type: MatchingFunction =None
             init=PYMeanInit(;
+                model=PYDummyRegressor(; strategy="mean"),
                 fitness=PYVolumeWu(;
                     alpha=model.rule_generation__init__fitness__alpha,
                 ),

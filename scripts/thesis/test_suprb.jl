@@ -1,4 +1,3 @@
-using BenchmarkTools
 using RunRSLBench.SupRB
 using MLJ
 using Random
