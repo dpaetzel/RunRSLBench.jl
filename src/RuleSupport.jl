@@ -2,6 +2,7 @@ module RuleSupport
 
 using JSON
 using RunRSLBench.XCSF
+using RunRSLBench.SupRB
 # using RSLModels.GARegressors
 using DecisionTree
 using MLJ
@@ -39,7 +40,7 @@ for the rules' conditions.
 """
 function rules end
 
-function rules(::Type{XCSFRegressor}, fitresult)
+function rules(::Type{XCSFRegressor}, fitresult; xmin=0.0, xmax=1.0)
     pyxcsf = fitresult
     return_condition = true
     return_action = true
@@ -152,7 +153,10 @@ function addrules!(out::Vector, node, featids, rels, thresholds, DX::Int)
     end
 end
 
-function rules(::Type{DT}, fitresult)
+function rules(::Type{DT}, fitresult; xmin=nothing, xmax=nothing)
+    # Note that `xmin` and `xmax` are not needed because `DTRegressor` doesn't
+    # use an implicit default rule.
+
     tree = fitresult.tree
     feature_names = tree.info.featurenames
     out = Intervals.Interval[]
@@ -174,7 +178,10 @@ function rules(::Type{DT}, fitresult)
     return (; intervals=out)
 end
 
-function rules(::Type{DTRegressor}, fitresult)
+function rules(::Type{DTRegressor}, fitresult; xmin=nothing, xmax=nothing)
+    # Note that `xmin` and `xmax` are not needed because `DTRegressor` doesn't
+    # use an implicit default rule.
+
     # If feature names are not set in `fitresult`, use names with pattern
     # `feature_*`.
     feature_names = if :feature_names_in_ in propertynames(fitresult)
@@ -301,5 +308,49 @@ end
 # function rules(::Type{GARegressor}, fitted_params)
 #     return (; intervals=fitted_params.fitresult.best.phenotype.conditions)
 # end
+
+function rules(::Type{SupRBRegressor}, fitresult; xmin=0.0, xmax=1.0)
+    rules_suprb = fitresult.elitist_.pool[fitresult.elitist_.genome]
+    # Sanity check, we currenty only support `OrderedBound` here
+    if !startswith(string(rules_suprb[1].match), "PyObject OrderedBound(")
+        throw(
+            ArgumentError(
+                "Can only extract rules if SupRBRegressor uses " *
+                "`OrderedBound` conditions",
+            ),
+        )
+    end
+    DX = length(rules_suprb[1].match.bounds[:, 1])
+    # The bounds are stored in a single NumPy array whose semantics we can read
+    # off the implementation of `suprb.rule.matching.OrderedBound.volume_`.
+    intervals = [
+        Intervals.Interval(
+            r.match.bounds[:, 1],
+            r.match.bounds[:, 2];
+            # SupRB's `OrderedBound` uses fully closed intervals.
+            lopen=falses(DX),
+            uopen=falses(DX),
+        ) for r in rules_suprb
+    ]
+    # DummyRegressor stores its only output in the `constant_` field.
+    preds = [only(r.model.constant_) for r in rules_suprb]
+    exps = [r.experience_ for r in rules_suprb]
+
+    # Manually add SupRB's implicit default rule.
+    #
+    # Could use `fitresult.rule_generation_.init.bounds` but let's just hardcode
+    # the default rule to [0, 1].
+    push!(
+        intervals,
+        Intervals.Interval(
+            fill(xmin, DX),
+            fill(xmax, DX);
+            lopen=falses(DX),
+            uopen=falses(DX),
+        ),
+    )
+
+    return (; intervals, preds, exps)
+end
 
 end

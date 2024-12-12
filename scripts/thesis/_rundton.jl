@@ -5,6 +5,7 @@ using MLJ
 using Random
 using Serialization
 
+using RSLModels.Intervals
 using RSLModels.Models
 using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
@@ -168,6 +169,14 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
                         end
                     else
                         @warn "Skipping storing model and condset on anaxagoras …"
+                    end
+
+                    # XCSF and SupRB use Python under the hood and because of
+                    # that we have to convert the `Float64` intervals to
+                    # `Float32`.
+                    if alg == "XCSF" || alg == "SupRB"
+                        condset =
+                            convert.(Intervals.Interval{Float32}, condset)
                     end
 
                     # Log XCSF internal performance measurements.

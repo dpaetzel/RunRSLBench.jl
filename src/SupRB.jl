@@ -23,6 +23,7 @@ const PYDummyRegressor = PyNULL()
 # See also https://github.com/heidmic/suprb/issues/167 .
 
 function __init__()
+    # TODO Consider to use SupRBWrapper so I don't have to do all this?
     copy!(PYSupRB, pyimport("suprb")["SupRB"])
     copy!(PYES1xLambda, pyimport("suprb.optimizer.rule.es")["ES1xLambda"])
     copy!(
