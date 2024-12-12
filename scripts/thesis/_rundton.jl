@@ -12,6 +12,7 @@ using RunRSLBench.RuleSupport
 include("configdt.jl")
 include("configdtregressor.jl")
 include("configxcsf.jl")
+include("configsuprb.jl")
 
 function prefixnt(nt, prefix)
     return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
@@ -75,6 +76,8 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
         DT
     elseif alg == "XCSF"
         XCSF
+    elseif alg == "SupRB"
+        SupRB
     elseif alg == "DT"
         DTRegressor
     end

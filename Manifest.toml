@@ -1094,7 +1094,7 @@ version = "1.4.0"
 
 [[deps.LandscapeSimple]]
 deps = ["QuasiMonteCarlo", "Random", "Sobol"]
-git-tree-sha1 = "9a4acc1129769ff287170705ca98ca9b30c9de7b"
+git-tree-sha1 = "372d21624419afd4b5e01884de7537525d4536e2"
 repo-rev = "main"
 repo-url = "https://github.com/dpaetzel/LandscapeSimple.jl"
 uuid = "365723e2-627e-404a-a7ea-d71d766e41ab"
@@ -1823,7 +1823,7 @@ uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
 deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
-git-tree-sha1 = "e73fa6612b9e978e6e4a249fe86393288a0e21a3"
+git-tree-sha1 = "66c67107a2ae4352b6c3276c65904a737901adda"
 repo-rev = "add-gendgps"
 repo-url = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"
