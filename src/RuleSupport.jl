@@ -86,6 +86,21 @@ function rules(::Type{XCSFRegressor}, fitresult; xmin=0.0, xmax=1.0)
             uppers,
         ),
     )
+
+    # Manually add this XCSF implementation's implicit default rule.
+    #
+    # Note that similar to score(), if the match set is empty for a given
+    # sample, the prediction will be set to zeros.
+    push!(
+        intervals,
+        Intervals.Interval(
+            fill(xmin, DX),
+            fill(xmax, DX);
+            lopen=falses(DX),
+            uopen=falses(DX),
+        ),
+    )
+
     return (; intervals=intervals, predictions=preds)
 end
 

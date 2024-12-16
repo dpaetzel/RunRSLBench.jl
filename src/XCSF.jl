@@ -186,6 +186,8 @@ end
 function MMI.predict(model::XCSFRegressor, fitresult, Xnew)
     Xnewmat = Tables.matrix(Xnew)
     model_ = fitresult
+    # Note that similar to score(), if the match set is empty for a given
+    # sample, the prediction will be set to zeros.
     yhat = model_.predict(Xnewmat)
     return vec(yhat)
 end
