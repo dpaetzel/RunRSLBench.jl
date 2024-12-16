@@ -156,6 +156,11 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     )
 
                     # Fit.
+                    @info "Fitting model …"
+                    if testonly
+                        @warn "`testonly==true`, i.e. the model is likely not " *
+                              "fitted properly"
+                    end
                     mach = machine(
                         TransformedTargetModel(
                             model;
