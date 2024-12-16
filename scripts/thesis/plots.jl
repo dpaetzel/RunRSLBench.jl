@@ -2,6 +2,12 @@ using CairoMakie
 using AlgebraOfGraphics: AlgebraOfGraphics
 const AOG = AlgebraOfGraphics
 
+args_poly_condset = (;
+    color=:transparent,
+    strokewidth=2,
+    cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
+)
+
 prettydict = Dict(
     :DX => raw"\mathcal{D}_\mathcal{X}",
     :rate_coverage_min => raw"r_{\text{cov min}}",
