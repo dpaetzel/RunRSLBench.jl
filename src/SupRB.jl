@@ -19,6 +19,7 @@ const PYNPoint = PyNULL()
 const PYUniform = PyNULL()
 const PYRandomInit = PyNULL()
 const PYDummyRegressor = PyNULL()
+const PYDefaultLogger = PyNULL()
 
 # See also https://github.com/heidmic/suprb/issues/167 .
 
@@ -53,6 +54,7 @@ function __init__()
         pyimport("suprb.solution.initialization")["RandomInit"],
     )
     copy!(PYDummyRegressor, pyimport("sklearn.dummy")["DummyRegressor"])
+    copy!(PYDefaultLogger, pyimport("suprb.logging.default")["DefaultLogger"])
     return nothing
 end
 
@@ -116,6 +118,7 @@ function MMI.fit(model::SupRBRegressor, verbosity, X, y)
         # logger=model.logger,
         early_stopping_patience=model.early_stopping_patience,
         early_stopping_delta=model.early_stopping_delta,
+        logger=PYDefaultLogger(),
 
         # Parameters from heider2022e/heider2023c. See also
         # https://github.com/heidmic/suprb/issues/167 .
