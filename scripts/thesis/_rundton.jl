@@ -5,11 +5,16 @@ using MLJ
 using Random
 using Serialization
 
+using AlgebraOfGraphics
+using CairoMakie
+using KittyTerminalImages
+using LaTeXStrings
 using RSLModels.Intervals
 using RSLModels.Models
 using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
+include("plots.jl")
 include("configdt.jl")
 include("configdtregressor.jl")
 include("configxcsf.jl")
@@ -40,6 +45,8 @@ end
   through or to `infiltrate` somewhere to add features.
 """
 function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
+    set_mytheme!()
+
     # Load the DGP.
     (; dgps, git_dgps) = getdgps()
     row_dgp = dgps[idx_dgp, :]
