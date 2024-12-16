@@ -32,7 +32,14 @@ function getdgps()
     return (; dgps, git_dgps)
 end
 
-function doit(alg, idx_dgp::Int=1; name_run::String="")
+"""
+# Arguments
+
+- `testonly::Bool=false`: Set this to true to only fit expensive models (e.g.
+  SupRB, XCSF) for a few iterations. Useful to check whether the code runs
+  through or to `infiltrate` somewhere to add features.
+"""
+function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
     # Load the DGP.
     (; dgps, git_dgps) = getdgps()
     row_dgp = dgps[idx_dgp, :]
@@ -82,7 +89,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="")
     elseif alg == "DT"
         DTRegressor
     end
-    hps_fixed = hpsfixed(type_model, N)
+    hps_fixed = hpsfixed(type_model, N; testonly=testonly)
     (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)
 
     # Generate `2^m` configurations deterministically.

@@ -2,7 +2,7 @@ using RunRSLBench.SupRB: SupRBRegressor
 SupRB = SupRBRegressor
 
 hpsfixed(::Type{SupRB}, N; testonly=false) = (;
-    n_iter=16,
+    n_iter=testonly ? 2 : 32,
     n_initial_rules=0,
     n_rules=4,
     verbose=0,
