@@ -190,6 +190,30 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         @warn "Skipping storing model and condset on anaxagoras …"
                     end
 
+                    if dimensions(dgp) == 2
+                        fig = Figure(; size=(600, 300))
+                        ax = Axis(fig[1, 1])
+                        for cond in dgp.conditions
+                            poly!(ax, cond; args_poly_condset...)
+                        end
+                        ax = Axis(fig[1, 2])
+                        for cond in condset
+                            poly!(ax, cond; args_poly_condset...)
+                        end
+                        if gethostname() == "anaxagoras"
+                            display(current_figure())
+                            println()
+                            @warn "Skipping storing condset plot on anaxagoras …"
+                        else
+                            mktempdir() do path
+                                fpath = path * "/condset.pdf"
+                                CairoMakie.save(fpath, fig)
+                                logartifact(mlf, mlfrun, fpath)
+                                return nothing
+                            end
+                        end
+                    end
+
                     # XCSF and SupRB use Python under the hood and because of
                     # that we have to convert the `Float64` intervals to
                     # `Float32`.
