@@ -9,8 +9,10 @@ using AlgebraOfGraphics
 using CairoMakie
 using KittyTerminalImages
 using LaTeXStrings
+
 using RSLModels.Intervals
 using RSLModels.Models
+using RSLModels.ScoresLiterate
 using RunRSLBench.Experiments
 using RunRSLBench.RuleSupport
 
@@ -245,22 +247,24 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         # `seedtest`.
                         X_test = MLJ.table(X_test')
                         y_test_pred = predict(mach, X_test)
-                        logmetric(
-                            mlf,
-                            mlfrun,
-                            "mae",
-                            mae(y_test_pred, y_test);
-                        )
+                        logmetric(mlf, mlfrun, "mae", mae(y_test_pred, y_test))
                         logmetric(
                             mlf,
                             mlfrun,
                             "rmse",
-                            rmse(y_test_pred, y_test);
+                            rmse(y_test_pred, y_test),
                         )
                         # While there is no need to store this in each and every
                         # run, it makes later processing much more convenient.
                         logmetric(mlf, mlfrun, "dgp.mae", maes_dgp[seedtest])
                         logmetric(mlf, mlfrun, "dgp.rmse", rmses_dgp[seedtest])
+
+                        diss = ScoresLiterate.dissim(
+                            dgp.conditions,
+                            condset,
+                            Tables.matrix(X)',
+                        )
+                        logmetric(mlf, mlfrun, "dissimilarity", diss)
                     end
                 end
             end
