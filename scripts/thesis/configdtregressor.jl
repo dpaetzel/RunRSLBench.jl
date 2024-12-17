@@ -50,3 +50,5 @@ function hpsvary(::Type{DTRegressor}, hps_fixed, N)
         ),
     )
 end
+
+convergencescore(::DTRegressor, model; rate_iters::Real=nothing) = 1.0

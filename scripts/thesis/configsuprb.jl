@@ -2,7 +2,7 @@ using RunRSLBench.SupRB: SupRBRegressor
 SupRB = SupRBRegressor
 
 hpsfixed(::Type{SupRB}, N; testonly=false) = (;
-    n_iter=testonly ? 2 : 32,
+    n_iter=testonly ? 8 : 32,
     n_initial_rules=0,
     n_rules=4,
     verbose=0,
@@ -44,4 +44,86 @@ function hpsvary(::Type{SupRB}, hps_fixed, N)
             solution_composition__init__p=mkscale_minmax(0.3f0, 0.8f0),
         ),
     )
+end
+
+"""
+The rate of overall fitness progress that has been made during the last
+`rate_iters * n_iter` iterations.
+
+# Arguments
+
+- `rate_iters::Real=0.1`: Rate in [0, 1] of total iterations to consider
+  (rounded up and at least 1). `0.1` means that we consider the 10% last
+  iterations.
+"""
+function convergencescore(::SupRB, model; rate_iters::Real=0.1)
+    iterfitness = model.logger_.metrics_["elitist_fitness"]
+
+    # The Dict uses Python indexing which starts at 0. Transform to a vector
+    # sorted by keys.
+    iterfitness = get.(Ref(iterfitness), 0:(length(iterfitness) - 1), missing)
+
+    n_iter = length(iterfitness)
+
+    # TODO Reduce duplication with SupRB
+
+    # How many iterations to consider, at least 1.
+    niter = max(ceil(Int, rate_iters * n_iter), 1)
+
+    return (iterfitness[end] - iterfitness[end - niter]) /
+           # (maximum(iterfitness) - minimum(iterfitness) + nextfloat(0.0f0))
+           # Since SupRB is monotonous, we can spare a few cycles.
+           (iterfitness[end] - iterfitness[begin] + nextfloat(0.0f0))
+end
+
+function getmetrics(::SupRB, model)
+    metrics = model.logger_.metrics_
+
+    # Initialize an empty DataFrame
+    df = DataFrame(; iter=Int[])
+
+    # Merge all metrics by iter keys
+    for (metric, itervals) in metrics
+        # Create a temporary DataFrame for the current metric
+        df_ = DataFrame(;
+            iter=collect(keys(itervals)),
+            value=collect(values(itervals)),
+        )
+
+        # Rename value column to the metric name
+        rename!(df_, :value => metric)
+
+        # Perform outer join with the result DataFrame
+        if isempty(df)
+            df = df_
+        else
+            df = outerjoin(df, df_; on=:iter)
+        end
+    end
+
+    return df
+end
+
+function plotconvergence(::SupRB, model)
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    for metric in [
+        "elitist_fitness",
+        "population_fitness_median",
+        "population_fitness_percentile90",
+    ]
+        local fitnesses = sort(model.logger_.metrics_[metric])
+        scatter!(
+            ax,
+            collect(keys(fitnesses)),
+            collect(values(fitnesses));
+            label=metric,
+        )
+        lines!(ax, collect(keys(fitnesses)), collect(values(fitnesses)))
+    end
+    axislegend(ax; position=(0.1, 1))
+    display(fig)
+    println()
+    @warn "Not yet storing SupRB convergence plots"
+    return nothing
 end

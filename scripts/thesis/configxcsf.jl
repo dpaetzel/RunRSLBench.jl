@@ -88,3 +88,28 @@ function hpsvary(::Type{XCSF}, hps_fixed, N)
         ),
     )
 end
+
+"""
+The rate of overall fitness progress that has been made during the last
+`rate_iters * n_iter` iterations.
+
+# Arguments
+
+- `rate_iters::Real=0.1`: Rate in [0, 1] of total iterations to consider
+  (rounded up and at least 1). `0.1` means that we consider the 10% last
+  iterations.
+"""
+function convergencescore(::XCSF, model; rate_iters::Real=0.1)
+    iterfitness = model.get_metrics()["train"]
+
+    # TODO Reduce duplication with SupRB
+    n_iter = length(iterfitness)
+
+    # How many iterations to consider, at least 1.
+    niter = max(ceil(Int, rate_iters * n_iter), 1)
+
+    # XCSF requires `abs` here because `fitness` (measured by MSE) is not
+    # monotonous.
+    return abs(iterfitness[end] - iterfitness[end - niter]) /
+           (maximum(iterfitness) - minimum(iterfitness) + nextfloat(0.0f0))
+end

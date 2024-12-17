@@ -177,7 +177,9 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     fit!(mach; verbosity=0)
                     condset =
                         rules(type_model, fitted_params(mach).model).intervals
-                    logmetric(mlf, mlfrun, "nrules", length(condset))
+                    nrules = length(condset)
+                    logmetric(mlf, mlfrun, "nrules", nrules)
+                    @info "Logged nrules=$nrules."
                     if gethostname() != "anaxagoras"
                         mktempdir() do path
                             fpath = path * "/model.jls"
@@ -191,6 +193,11 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     else
                         @warn "Skipping storing model and condset on anaxagoras …"
                     end
+
+                    convscore =
+                        convergencescore(model, fitted_params(mach).model)
+                    logmetric(mlf, mlfrun, "convscore", convscore)
+                    @info "Logged convscore=$convscore."
 
                     if dimensions(dgp) == 2
                         fig = Figure(; size=(600, 300))
