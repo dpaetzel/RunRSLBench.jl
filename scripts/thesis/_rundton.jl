@@ -248,6 +248,10 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         )
                     end
 
+                    # TODO Consider whether we need this and if so implement
+                    # for XCSF and DT
+                    # logmetrics(model, fitted_params(mach).model)
+
                     # Evaluate.
                     for (seedtest, (X_test, y_test, _)) in datas_test
                         # TODO Right now we do not explicitly store the

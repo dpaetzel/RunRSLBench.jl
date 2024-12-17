@@ -127,3 +127,28 @@ function plotconvergence(::SupRB, model)
     @warn "Not yet storing SupRB convergence plots"
     return nothing
 end
+
+"""
+Plot the DGP against each model in the population.
+"""
+function plotpop(::SupRB, dgp, model)
+    if dimensions(dgp) == 2
+        for sol in model.solution_composition_.population_
+            fig = Figure(;
+                size=(600, 300),
+                palette=(; linestyle=[:solid, :dash, :dot, :dashdot],),
+            )
+            ax = Axis(fig[1, 1])
+            for cond in dgp.conditions
+                poly!(ax, cond; args_poly_condset...)
+            end
+            ax = Axis(fig[1, 2])
+
+            for cond in rules(type_model, model).intervals
+                poly!(ax, cond; args_poly_condset...)
+            end
+            display(current_figure())
+            println()
+        end
+    end
+end
