@@ -13,8 +13,14 @@ include("plots.jl")
 function doit()
     set_mytheme!()
 
-    fig = Figure()
-    ax = Axis(fig[1, 1])
+    fig = Figure(; size=(450, 300))
+    ax = Axis(
+        fig[1, 1];
+        xlabel=LaTeXString("Spread " * pretty(:spread_d)),
+        ylabel=LaTeXString("Density"),
+        yticksvisible=false,
+        yticklabelsvisible=false,
+    )
 
     smax = 0.5
 
@@ -40,6 +46,7 @@ function doit()
                     ", ",
                 ),
             ),
+            linewidth=3,
             cycle=Cycle([:color, :linestyle]; covary=true),
         )
 
@@ -47,7 +54,8 @@ function doit()
         # out = smin .+ rand(Beta(a, b), 1000) .* (smax - smin)
         # hist!(ax, out; normalization=:pdf)
     end
-    fig[2, 1] = Legend(fig, ax; orientation=:horizontal, nbanks=2)
+    # fig[1, 1] = Legend(fig, ax; orientation=:horizontal, nbanks=2)
+    axislegend(ax; orientation=:horizontal, nbanks=2, position=(0.1, 1))
     display(fig)
     println()
 
