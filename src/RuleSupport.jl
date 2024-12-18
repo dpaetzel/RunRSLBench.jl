@@ -205,93 +205,139 @@ function rules(::Type{DTRegressor}, fitresult; xmin=nothing, xmax=nothing)
         ["feature_$(i)" for i in 1:(fitresult.n_features_in_)]
     end
 
+    # I seem to have to copy this because I cannot change the Python object in
+    # place.
+    feature = copy(fitresult.tree_.feature)
+    children_left = copy(fitresult.tree_.children_left)
+    children_right = copy(fitresult.tree_.children_right)
+    threshold = copy(fitresult.tree_.threshold)
+    value = copy(fitresult.tree_.value)
+    n_node_samples = copy(fitresult.tree_.n_node_samples)
+
+    return _rules(;
+        (;
+            feature_names,
+            feature,
+            children_left,
+            children_right,
+            threshold,
+            value,
+            n_node_samples,
+        )...,
+    )
+end
+
+function _rules(;
+    feature_names,
+    feature,
+    children_left,
+    children_right,
+    threshold,
+    value,
+    n_node_samples,
+)
     # Input space dimensionality.
     dx = length(feature_names)
+
+    # Fix Python vs. Julia indexing.
+    #
+    # Have to add 1 because while the Python Arrays (with start index 0) were
+    # transformed to Julia Arrays (start index 1), the contents of the Python
+    # Arrays still point to the wrong indices. But only for values >= 0 because
+    # values below zero have special meaning (e.g. TREE_UNDEFINED) and don't
+    # serve as indices.
+    feature[feature .>= 0] .+= 1
+    children_left[children_left .>= 0] .+= 1
+    children_right[children_right .>= 0] .+= 1
 
     # Aggregate rules here.
     intervals = []
     preds = []
     exps = []
 
-    # Have to add 1 because while the Python Arrays (with start index 0) were
-    # transformed to Julia Arrays (start index 1), the contents of the Python
-    # Arrays still point to the wrong indices. But only for values >= 0 because
-    # values below zero have special meaning (e.g. TREE_UNDEFINED) and don't
-    # serve as indices.
+    # A stack of nodes that still need to be visited. Each is a tuple:
     #
-    # I seem to have to copy this because I cannot change the Python object in
-    # place.
-    feature = copy(fitresult.tree_.feature)
-    children_left = copy(fitresult.tree_.children_left)
-    children_right = copy(fitresult.tree_.children_right)
-    feature[feature .>= 0] .+= 1
-    children_left[children_left .>= 0] .+= 1
-    children_right[children_right .>= 0] .+= 1
+    # - a node index `idx_node` (`feature[idx_node]` is e.g. the (index of the)
+    #   feature that the split at `idx_node` refers to, `threshold[idx_node]` is
+    #   the threshold for the split etc.)
+    # - depth at which the node lies
+    # - path to the node (a vector of node indices)
+    # - for each element in the path the relation used (i.e. whether the path
+    #   went left or right in the binary tree)
+    local stack::Vector{Tuple{Int,Int,Vector{Int},Vector{Symbol}}} =
+        [(1, 0, [], [])]
 
-    # TODO Consider to check children_right and children_left for being -1
-    # as well for consistency
-    #
-    # Check if a node is a leaf.
-    is_leaf(node) = feature[node] == TREE_UNDEFINED
+    nnodes = length(feature)
+    depths = fill(-1, nnodes)
+    isleaf = falses(nnodes)
+    while length(stack) > 0
+        idx_node, depth, path, relspath = pop!(stack)
 
-    leaves = Int[]
-    function recurse(node, features, rels, thresholds, feature_names)
-        if !is_leaf(node)
-            features_ = vcat(features, feature_names[feature[node]])
-            thresholds_ = vcat(thresholds, fitresult.tree_.threshold[node])
+        # TODO Consider to check children_right and children_left for being -1
+        # as well for consistency and not just for TREE_UNDEFINED
+        depths[idx_node] = depth
+        isleaf[idx_node] = feature[idx_node] == TREE_UNDEFINED
 
-            recurse(
-                children_left[node],
-                features_,
-                vcat(rels, _leq_threshold),
-                thresholds_,
-                feature_names,
+        if !isleaf[idx_node]
+            # TODO If only first k nodes should be considered, if idx_node >= k,
+            # treat this as a leaf and abort
+            push!(
+                stack,
+                (
+                    children_left[idx_node],
+                    depth + 1,
+                    vcat(path, idx_node),
+                    vcat(relspath, _leq_threshold),
+                ),
             )
-            recurse(
-                children_right[node],
-                features_,
-                vcat(rels, _gt_threshold),
-                thresholds_,
-                feature_names,
+            push!(
+                stack,
+                (
+                    children_right[idx_node],
+                    depth + 1,
+                    vcat(path, idx_node),
+                    vcat(relspath, _gt_threshold),
+                ),
             )
-        else # is_leaf(node)
-            push!(leaves, node)
+        else # isleaf[idx_node]
             lowers = fill(-Inf, dx)
             uppers = fill(Inf, dx)
 
             # Go over all dimensions.
-            for idx in 1:dx
-                # Get feature name of current dimension.
-                feature_name = feature_names[idx]
+            for d in 1:dx
+                # `idx_path` is a vector of indices into `path` and `relspath`
+                # to pick out the nodes (and relations used) in the path that
+                # split on the dimension `d`.
+                idx_path = findall(==(d), feature[path])
 
-                # Get for the currently considered dimension from the path we
-                # traversed up to the current node (which is a leaf) the
+                # Get for the currently considered dimension `d` from the path
+                # we traversed up to the current node (which is a leaf) the
                 # relations and thresholds involved.
-                idx_levels = findall(==(feature_name), features)
-                rels_ = rels[idx_levels]
-                thresholds_ = thresholds[idx_levels]
+                relspath_d = relspath[idx_path]
+                thresholds_d = threshold[path[idx_path]]
 
                 # Compute lower bounds.
-                if !any(==(_gt_threshold), rels_)
+                if !any(==(_gt_threshold), relspath_d)
                     # If no threshold below the data, set lower bound to
                     # negative infinity.
-                    lowers[idx] = -Inf
+                    lowers[d] = -Inf
                 else
                     # Otherwise, lower bound is the maximum of the thresholds
                     # that are associated with a `>` relation.
-                    lowers[idx] = maximum(thresholds_[rels_ .== _gt_threshold])
+                    lowers[d] =
+                        maximum(thresholds_d[relspath_d .== _gt_threshold])
                 end
 
                 # Compute upper bounds.
-                if !any(==(_leq_threshold), rels_)
+                if !any(==(_leq_threshold), relspath_d)
                     # If no threshold above the data, set to upper bound to
                     # positive infinity.
-                    uppers[idx] = Inf
+                    uppers[d] = Inf
                 else
                     # Otherwise, upper bound is the minimum of the thresholds
                     # that are associated with a `<=` relation.
-                    uppers[idx] =
-                        minimum(thresholds_[rels_ .== _leq_threshold])
+                    uppers[d] =
+                        minimum(thresholds_d[relspath_d .== _leq_threshold])
                 end
             end
 
@@ -307,15 +353,13 @@ function rules(::Type{DTRegressor}, fitresult; xmin=nothing, xmax=nothing)
                     uopen=trues(dx),
                 ),
             )
-            push!(preds, fitresult.tree_.value[node])
-            push!(exps, fitresult.tree_.n_node_samples[node])
-        end
-    end
-
-    recurse(1, [], [], [], feature_names)
+            push!(preds, value[idx_node])
+            push!(exps, n_node_samples[idx_node])
+        end # if !isleaf[idx_node]
+    end # while
 
     # Just to make sure, I'm a suspicious person.
-    @assert length(leaves) == length(intervals)
+    @assert count(isleaf) == length(intervals)
 
     return (; intervals, preds, exps)
 end
