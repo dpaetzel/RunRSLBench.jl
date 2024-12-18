@@ -59,16 +59,30 @@ function doit()
 
         fitresult = fitted_params(mach)
 
-        graph = Utils.tograph(fitresult)
-        display(Utils.plotdt(graph))
-        println()
+        for nnodesmax in [5, nothing]
+            @show nnodesmax
+            if !isnothing(nnodesmax)
+                for nn in 1:nnodesmax
+                    @show nn
+                    graph = Utils.tograph(fitresult; nnodesmax=nn)
+                    display(Utils.plotdt(graph))
+                    println()
+                end
+            else
+                graph = Utils.tograph(fitresult)
+                display(Utils.plotdt(graph))
+                println()
+            end
 
-        rs = rules(DTRegressor, fitresult)
-        @info "Has $(length(rs.intervals)) rules."
+            @show nnodesmax
+            rs = rules(DTRegressor, fitresult; nnodesmax=nnodesmax)
+            @info "Has $(length(rs.intervals)) rules."
 
-        fig = plotvsdgp(dgp, rs.intervals)
-        display(fig)
-        println()
+            @show nnodesmax
+            fig = plotvsdgp(dgp, rs.intervals)
+            display(fig)
+            println()
+        end
     end
     return nothing
 end

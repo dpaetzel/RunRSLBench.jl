@@ -18,7 +18,7 @@ const TREE_UNDEFINED = sklearn_tree.TREE_UNDEFINED
 Given a `sklearn.tree.DecisionTreeRegressor` Python object, transform it into a
 Julia graph.
 """
-function tograph(sklearndtr)
+function tograph(sklearndtr; nnodesmax=nothing)
     # If feature names are not set in `sklearndtr`, use names with pattern
     # `feature_*`.
     feature_names = if :feature_names_in_ in propertynames(sklearndtr)
@@ -30,6 +30,10 @@ function tograph(sklearndtr)
     # Input space dimensionality.
     dx = length(feature_names)
     nnodes = sklearndtr.tree_.node_count
+
+    if isnothing(nnodesmax)
+        nnodesmax = nnodes
+    end
 
     # Have to add 1 because while the Python Arrays (with start index 0) were
     # transformed to Julia Arrays (start index 1), the contents of the Python
@@ -69,7 +73,12 @@ function tograph(sklearndtr)
         # TODO Consider to check children_right and children_left for being -1
         # as well for consistency
         isleaf[idx_node] = feature[idx_node] == TREE_UNDEFINED
-        if !isleaf[idx_node]
+        # If either one of the children should be included, include them
+        # both and keep this as a nonleaf.
+        if !isleaf[idx_node] && (
+            children_left[idx_node] <= nnodesmax ||
+            children_right[idx_node] <= nnodesmax
+        )
             graph[idx_node] = (;
                 feature=feature_names[feature[idx_node]],
                 threshold=sklearndtr.tree_.threshold[idx_node],
@@ -104,13 +113,17 @@ function plotdt(graph)
             ax,
             graph;
             layout=Buchheim(),
-            nlabels=mypretty.(getindex.(Ref(graph), collect(labels(graph)))),
+            nlabels=([
+                string(l) * ": " * mypretty(graph[l]) for l in labels(graph)
+            ]),
         )
     else
         graphplot!(
             ax,
             graph;
-            nlabels=mypretty.(getindex.(Ref(graph), collect(labels(graph)))),
+            nlabels=([
+                string(l) * ": " * mypretty(graph[l]) for l in labels(graph)
+            ]),
         )
     end
     hidedecorations!(ax)

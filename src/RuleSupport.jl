@@ -193,7 +193,13 @@ function rules(::Type{DT}, fitresult; xmin=nothing, xmax=nothing)
     return (; intervals=out)
 end
 
-function rules(::Type{DTRegressor}, fitresult; xmin=nothing, xmax=nothing)
+function rules(
+    ::Type{DTRegressor},
+    fitresult;
+    xmin=nothing,
+    xmax=nothing,
+    nnodesmax=nothing,
+)
     # Note that `xmin` and `xmax` are not needed because `DTRegressor` doesn't
     # use an implicit default rule.
 
@@ -223,6 +229,7 @@ function rules(::Type{DTRegressor}, fitresult; xmin=nothing, xmax=nothing)
             threshold,
             value,
             n_node_samples,
+            nnodesmax,
         )...,
     )
 end
@@ -235,6 +242,7 @@ function _rules(;
     threshold,
     value,
     n_node_samples,
+    nnodesmax,
 )
     # Input space dimensionality.
     dx = length(feature_names)
@@ -268,6 +276,9 @@ function _rules(;
         [(1, 0, [], [])]
 
     nnodes = length(feature)
+    if isnothing(nnodesmax)
+        nnodesmax = nnodes
+    end
     depths = fill(-1, nnodes)
     isleaf = falses(nnodes)
     while length(stack) > 0
@@ -278,9 +289,10 @@ function _rules(;
         depths[idx_node] = depth
         isleaf[idx_node] = feature[idx_node] == TREE_UNDEFINED
 
-        if !isleaf[idx_node]
-            # TODO If only first k nodes should be considered, if idx_node >= k,
-            # treat this as a leaf and abort
+        if !isleaf[idx_node] && (
+            children_left[idx_node] <= nnodesmax ||
+            children_right[idx_node] <= nnodesmax
+        )
             push!(
                 stack,
                 (
@@ -299,7 +311,7 @@ function _rules(;
                     vcat(relspath, _gt_threshold),
                 ),
             )
-        else # isleaf[idx_node]
+        else # isleaf[idx_node] || …
             lowers = fill(-Inf, dx)
             uppers = fill(Inf, dx)
 
@@ -357,9 +369,6 @@ function _rules(;
             push!(exps, n_node_samples[idx_node])
         end # if !isleaf[idx_node]
     end # while
-
-    # Just to make sure, I'm a suspicious person.
-    @assert count(isleaf) == length(intervals)
 
     return (; intervals, preds, exps)
 end
