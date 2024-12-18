@@ -10,15 +10,16 @@
 # model = sklearn_tree.DecisionTreeRegressor().fit(X', y)
 # display(model)
 
+using KittyTerminalImages
 using MLJ
+using RSLModels.Models
+using Random
+using RunRSLBench.Experiments
+using RunRSLBench.Plots
+using RunRSLBench.RuleSupport
 using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
-using RunRSLBench.RuleSupport
-using KittyTerminalImages
-using Random
 using Serialization
-using RunRSLBench.Experiments
-using RSLModels.Models
 
 function doit()
     @info "Loading DGP …"
@@ -31,18 +32,9 @@ function doit()
     X_test, y_test = draw_data(rng_data, dgp, 10)
     X_test = MLJ.table(X_test')
 
-    @info "Plotting DGP …"
-    poly(
-        dgp.conditions;
-        color=:transparent,
-        strokewidth=2,
-        cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
-    )
-    display(current_figure())
-
     K_max = 128
     for (doprune, usemaxdepth) in
-        Iterators.product([false, true], [false, true])
+        Iterators.product([true, false], [false, true])
         if !doprune
             @info "Running without pruning …"
         else
@@ -62,10 +54,10 @@ function doit()
         mach = machine(model, X, y)
         fit!(mach)
 
-        @show fitted_params(mach).fitresult
+        @show fitted_params(mach)
         display(predict(mach, X_test))
 
-        fitresult = fitted_params(mach).fitresult
+        fitresult = fitted_params(mach)
 
         graph = Utils.tograph(fitresult)
         display(Utils.plotdt(graph))
@@ -73,22 +65,8 @@ function doit()
 
         rs = rules(DTRegressor, fitresult)
         @info "Has $(length(rs.intervals)) rules."
-        # for (cond, pred) in zip(rs.intervals, rs.preds)
-        #     println("[$(cond.lbound), $(cond.ubound)] => $pred")
-        # end
 
-        # fig = Figure(; palette=(; linestyle=[:solid, :dash, :dot, :dashdot],))
-        local fig = Figure()
-        ax = Axis(fig[1, 1])
-        for cond in rs.intervals
-            poly!(
-                ax,
-                cond;
-                color=:transparent,
-                strokewidth=2,
-                cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
-            )
-        end
+        fig = plotvsdgp(dgp, rs.intervals)
         display(fig)
         println()
     end
