@@ -1,6 +1,9 @@
-using CairoMakie
-using AlgebraOfGraphics: AlgebraOfGraphics
-const AOG = AlgebraOfGraphics
+module Plots
+
+using RunRSLBench.Experiments
+
+export args_poly_condset,
+    prettydict, pretty, gridindices, set_mytheme!, plotvsdgp
 
 args_poly_condset = (;
     color=:transparent,
@@ -76,4 +79,31 @@ function set_mytheme!()
         pt_per_unit=1,
         fontsize=12,
     )
+end
+
+function plotvsdgp(dgp, condset)
+    fig = Figure(; size=(600, 300))
+    ax = Axis(fig[1, 1])
+    for cond in dgp.conditions
+        poly!(ax, cond; args_poly_condset...)
+    end
+    ax = Axis(fig[1, 2])
+    for cond in condset
+        poly!(ax, cond; args_poly_condset...)
+    end
+    # if gethostname() == "anaxagoras"
+    #     display(current_figure())
+    #     println()
+    #     @warn "Skipping storing condset plot on anaxagoras …"
+    # else
+    #     mktempdir() do path
+    #         fpath = path * "/condset.pdf"
+    #         CairoMakie.save(fpath, fig)
+    #         logartifact(mlf, mlfrun, fpath)
+    #         return nothing
+    #     end
+    # end
+    return fig
+end
+
 end
