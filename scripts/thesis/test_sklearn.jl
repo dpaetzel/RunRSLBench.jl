@@ -11,14 +11,18 @@
 # display(model)
 
 using KittyTerminalImages
+using Distributions
 using MLJ
-using RSLModels.Models
 using Random
+using RSLModels.LocalModels
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
+using RSLModels.Intervals
+using RSLModels.Models
+using RSLModels.ScoresLiterate
 using Serialization
 
 function doit()
@@ -69,30 +73,94 @@ function doit()
 
         fitresult = fitted_params(mach).model
 
-        for nnodesmax in [5, nothing]
-            @show nnodesmax
-            if !isnothing(nnodesmax)
-                for nn in 1:nnodesmax
-                    @show nn
-                    graph = Utils.tograph(fitresult; nnodesmax=nn)
-                    display(Utils.plotdt(graph))
-                    println()
-                end
-            else
-                graph = Utils.tograph(fitresult)
-                display(Utils.plotdt(graph))
-                println()
-            end
+        graph = Utils.tograph(fitresult)
 
-            @show nnodesmax
-            rs = rules(DTRegressor, fitresult; nnodesmax=nnodesmax)
-            @info "Has $(length(rs.intervals)) rules."
+        fig = Figure(; size=(600, 800))
 
-            @show nnodesmax
-            fig = plotvsdgp(dgp, rs.intervals)
-            display(fig)
-            println()
+        nnodesmaxmax = fitresult.tree_.node_count
+        idxs = gridindices(nnodesmaxmax + 1)
+        ax = Axis(fig[idxs[1]...]; title="DGP")
+        for cond in dgp.conditions
+            poly!(ax, cond; args_poly_condset...)
         end
+        disss = []
+        maes = []
+        for (idx, nnodesmax) in zip(idxs[2:end], 1:nnodesmaxmax)
+            local rs = rules(DTRegressor, fitresult; nnodesmax=nnodesmax)
+            condset = convert.(Intervals.Interval{Float32}, rs.intervals)
+
+            # <Hacky way of computing intermediate fit>
+            #
+            # If use, would have to check whether really correct.
+            lomoconsts = convert.(Float32, rs.preds)
+            # Ensure that default rule has low mixing weight. All others get a
+            # mixing weight of 1 since they do not overlap anyways.
+            coefsmix = fill(1.0f0, length(lomoconsts) - 1)
+            push!(coefsmix, nextfloat(zero(Float32)))
+            modelpartial = Models.Model{Float32}(
+                condset,
+                ConstantModel{Float32}.(Normal.(lomoconsts, 0.0f0), 1.0f0),
+            )
+            machstand = machine(Standardizer(), y)
+            fit!(machstand; verbosity=0)
+            ystand = MLJ.transform(machstand, y)
+            ypred = output_mean(modelpartial, Tables.matrix(X)')
+            push!(maes, MLJ.mae(ystand, ypred))
+            # </Hacky way of computing intermediate fit>
+
+            diss = ScoresLiterate.dissim(
+                dgp.conditions,
+                condset,
+                Tables.matrix(X)',
+            )
+            push!(disss, diss)
+
+            if nnodesmax <= 8
+                local ax = Axis(
+                    fig[idx...];
+                    title=L"n_\text{iter}=%$nnodesmax,\ \Delta=%$(round(diss, digits=2))",
+                )
+                for cond in condset
+                    poly!(ax, cond; args_poly_condset...)
+                end
+            end
+        end
+
+        ax = Axis(fig[(end + 1):(end + 2), 1:(end - 1)])
+        Utils.plotdt!(ax, graph)
+
+        # Plot final condset as well.
+        local rs = rules(DTRegressor, fitresult)
+        condset = convert.(Intervals.Interval{Float32}, rs.intervals)
+        diss =
+            ScoresLiterate.dissim(dgp.conditions, condset, Tables.matrix(X)')
+        ax = Axis(
+            fig[end - 1, end];
+            title=L"n_\text{iter}=%$(fitresult.tree_.node_count),\ \Delta=%$(round(diss, digits=2))",
+        )
+        for cond in condset
+            poly!(ax, cond; args_poly_condset...)
+        end
+
+        ax = Axis(
+            fig[end, end];
+            xticks=[1, round(Int, length(disss) / 2), length(disss)],
+            # ylabel=L"\Delta",
+            xlabel=L"n_{\text{iter}}",
+        )
+        scatterlines!(ax, 1:length(disss), disss; label=L"\Delta")
+        scatterlines!(ax, 1:length(maes), maes; label="MAE")
+        axislegend(ax; backgroundcolor=:transparent, position=(0.0, 0.5))
+
+        display(fig)
+        println()
+        fpath = safesave(
+            plotsdir(
+                "test_sklearn",
+                savename((; doprune, usemaxdepth), "pdf"),
+            ),
+            fig,
+        )
     end
     return nothing
 end
