@@ -12,6 +12,7 @@
 
 using KittyTerminalImages
 using Distributions
+using MetaGraphsNext
 using MLJ
 using Random
 using RSLModels.LocalModels
@@ -31,54 +32,84 @@ function doit()
     DX = dimensions(dgp)
     N = 300
     rng_data = Random.Xoshiro(1)
-    X, y = draw_data(rng_data, dgp, N)
+    X, _y = draw_data(rng_data, dgp, N)
     X = MLJ.table(X')
     X_test, y_test = draw_data(rng_data, dgp, 10)
     X_test = MLJ.table(X_test')
 
-    # Ugly, but we need standardized `y` later.
-    machstand = machine(Standardizer(), y)
+    # Ugly, but we need standardized `y` and since we inspect models directly,
+    # we don't want to do the TransformedTargetModel stuff.
+    machstand = machine(Standardizer(), _y)
     fit!(machstand; verbosity=0)
-    ystand = MLJ.transform(machstand, y)
+    ystand = MLJ.transform(machstand, _y)
 
     K_max = 128
-    for (doprune, usemaxdepth) in
-        Iterators.product([true, false], [false, true])
-        if !doprune
-            @info "Running without pruning …"
-        else
-            @info "Running with pruning …"
-        end
+    for (usemaxdepth) in [false, true]
         if usemaxdepth
             @info "Using max_depth …"
         else
             @info "Using max_leaf_nodes …"
         end
+
+        # Unpruned DT.
         model = DTRegressor(;
             max_depth=usemaxdepth ? log2(K_max) : nothing,
             max_leaf_nodes=!usemaxdepth ? K_max : nothing,
             rng=1,
-            ccp_alpha=doprune ? 0.01 : 0.0,
+            ccp_alpha=0.0,
         )
-
-        mach = machine(
-            TransformedTargetModel(
-                model;
-                # Be careful here, probabilistic models are not
-                # supported (sample space transforms differ from
-                # deterministic transforms).
-                transformer=Standardizer(),
-            ),
-            X,
-            y,
-        )
+        mach = machine(model, X, ystand)
         fit!(mach)
 
-        display(predict(mach, X_test))
+        # Pruned DT.
+        model_pruned = DTRegressor(;
+            max_depth=usemaxdepth ? log2(K_max) : nothing,
+            max_leaf_nodes=!usemaxdepth ? K_max : nothing,
+            rng=1,
+            ccp_alpha=0.01,
+        )
+        mach_pruned = machine(model_pruned, X, ystand)
+        fit!(mach_pruned)
 
-        fitresult = fitted_params(mach).model
+        # TODO Check whether pruned tree is subtree of unpruned
+
+        fitresult = fitted_params(mach)
+        fitresult_pruned = fitted_params(mach_pruned)
 
         graph = Utils.tograph(fitresult)
+        graph_pruned = Utils.tograph(fitresult_pruned)
+
+        fig = Utils.plotdt(graph)
+        display(fig)
+        fig = Utils.plotdt(graph_pruned)
+        display(fig)
+
+        # This not working because pruning seems to rename the nodes to only use
+        # indices up to node_count.
+        # for e in edges(graph_pruned)
+        #     if e ∉ edges(graph)
+        #         @error "$e"
+        #     end
+        # end
+
+        # Check whether the unpruned DT is part of the pruned DT. Don't trust
+        # these things.
+        #
+        # This only checks inner nodes but I think that is enough to satisfy my
+        # paranoia.
+        #
+        # There MUST be a better way to get these vectors.
+        nodes = getindex.(Ref(graph), collect(MetaGraphsNext.labels(graph)))
+        nodes_pruned =
+            getindex.(
+                Ref(graph_pruned),
+                collect(MetaGraphsNext.labels(graph_pruned)),
+            )
+        for node in filter(x -> haskey(x, :feature), nodes_pruned)
+            if node ∉ nodes_pruned
+                @error "$node in pruned but not in unpruned DT"
+            end
+        end
 
         fig = Figure(; size=(600, 800))
 
@@ -130,6 +161,28 @@ function doit()
             poly!(ax, cond; args_poly_condset...)
         end
 
+        # TODO Check mach's MAE for being the same as maes[end], see assertion below for pruned
+
+        # Now add the pruning step to the dissim and the MAE plots.
+        model_final_pruned = convert(Models.Model{Float32}, fitresult_pruned)
+        condset_pruned = model_final_pruned.conditions
+        diss_pruned = ScoresLiterate.dissim(
+            dgp.conditions,
+            condset_pruned,
+            Tables.matrix(X)',
+        )
+        ypred_pruned = predict(mach_pruned, X)
+        mae_pruned = MLJ.mae(ystand, ypred_pruned)
+
+        # More sanity checking (does the conversion to Models.Model work correctly?).
+        ypred_pruned_rslmodel =
+            output_mean(model_final_pruned, Tables.matrix(X)')
+        @assert ypred_pruned ≈ ypred_pruned_rslmodel
+        # mae_pruned_rslmodel = MLJ.mae()
+
+        push!(disss, diss_pruned)
+        push!(maes, mae_pruned)
+
         ax1 = Axis(
             fig[end, end];
             xticks=[1, round(Int, length(disss) / 2), length(disss)],
@@ -137,7 +190,12 @@ function doit()
             xlabel=L"n_{\text{iter}}",
             # yscale=log10,
         )
-        ax2 = Axis(fig[end, end]; ylabel=L"\Delta", yaxisposition=:right)
+        ax2 = Axis(
+            fig[end, end];
+            ylabel=L"\Delta",
+            yaxisposition=:right,
+            # yscale=tenth,
+        )
         hidespines!(ax2)
         hidexdecorations!(ax2)
         ndata = length(disss)
@@ -170,10 +228,7 @@ function doit()
         display(fig)
         println()
         fpath = safesave(
-            plotsdir(
-                "test_sklearn",
-                savename((; doprune, usemaxdepth), "pdf"),
-            ),
+            plotsdir("test_sklearn", savename((; usemaxdepth), "pdf")),
             fig,
         )
     end

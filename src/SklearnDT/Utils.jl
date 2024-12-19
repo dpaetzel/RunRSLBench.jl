@@ -104,6 +104,13 @@ mypretty(nt::@NamedTuple{feature::String, threshold::Float64}) =
     "$(nt.feature) ≤ $(round(nt.threshold; digits=3))"
 mypretty(nothing) = ""
 
+function plotdt(graph)
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    plotdt!(ax, graph)
+    return fig
+end
+
 function plotdt!(ax, graph)
     # Can't use Buchheim layout if there's only one vertex in the graph, it seems.
     if nv(graph) > 1

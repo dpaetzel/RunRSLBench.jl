@@ -163,6 +163,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         @warn "`testonly==true`, i.e. the model is likely not " *
                               "fitted properly"
                     end
+                    @warn "Stop using TransformedTargetModel if you inspect stuff, just standardize y directy"
                     mach = machine(
                         TransformedTargetModel(
                             model;
@@ -230,6 +231,12 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         condset =
                             convert.(Intervals.Interval{Float32}, condset)
                     end
+
+                    error(
+                        "Have to add the new rules interface (see commits from ~2024-12-19)",
+                    )
+
+                    # TODO Compute intermediate distances to DGP (XCSF via callback, DT via tree, SupRB?)
 
                     # Log XCSF internal performance measurements.
                     if alg == "XCSF"
