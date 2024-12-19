@@ -197,12 +197,11 @@ end
 function rules(
     ::Type{DTRegressor},
     fitresult;
-    xmin=nothing,
-    xmax=nothing,
     nnodesmax=nothing,
+    xmin=0.0,
+    xmax=1.0,
 )
-    # Note that `xmin` and `xmax` are not needed because `DTRegressor` doesn't
-    # use an implicit default rule.
+    # Note that `xmin` and `xmax` are only needed if `!isnothing(nnodesmax)`.
 
     # If feature names are not set in `fitresult`, use names with pattern
     # `feature_*`.
@@ -231,6 +230,8 @@ function rules(
             value,
             n_node_samples,
             nnodesmax,
+            xmin,
+            xmax,
         )...,
     )
 end
@@ -244,6 +245,8 @@ function _rules(;
     value,
     n_node_samples,
     nnodesmax,
+    xmin,
+    xmax,
 )
     # Input space dimensionality.
     dx = length(feature_names)
@@ -263,6 +266,12 @@ function _rules(;
     intervals = []
     preds = []
     exps = []
+
+    # If nnodesmax != nothing there may be some intervals that are restricted
+    # away (i.e. siblings of intervals that are not restricted away) and we
+    # log these here in case we need them sometime. They are all met by the
+    # default rule.
+    intervals_defaultrule = []
 
     # A stack of nodes that still need to be visited. Each is a tuple:
     #
@@ -354,22 +363,50 @@ function _rules(;
                 end
             end
 
-            push!(
-                intervals,
-                # Acc. to [the sklearn
-                # docs](https://scikit-learn.org/stable/auto_examples/tree/plot_unveil_tree_structure.html#understanding-the-decision-tree-structure),
-                # splits use `<=` (i.e. intervals are upper half-open).
-                Intervals.Interval(
-                    lowers,
-                    uppers;
-                    lopen=falses(dx),
-                    uopen=trues(dx),
-                ),
+            # Acc. to [the sklearn
+            # docs](https://scikit-learn.org/stable/auto_examples/tree/plot_unveil_tree_structure.html#understanding-the-decision-tree-structure),
+            # splits use `<=` (i.e. intervals are upper half-open).
+            interval = Intervals.Interval(
+                lowers,
+                uppers;
+                lopen=falses(dx),
+                uopen=trues(dx),
             )
-            push!(preds, value[idx_node])
-            push!(exps, n_node_samples[idx_node])
+
+            # Only add conditions to `intervals` that are really in the set
+            # (anything else is default rule territory).
+            if idx_node <= nnodesmax
+                push!(intervals, interval)
+                push!(preds, value[idx_node])
+                push!(exps, n_node_samples[idx_node])
+            else
+                push!(intervals_defaultrule, interval)
+            end
         end # if !isleaf[idx_node]
     end # while
+
+    # If this is a partial tree, add the implicit default rule that captures all
+    # areas that are split but did not result in a rule.
+    if nnodesmax < nnodes
+        push!(
+            intervals,
+            Intervals.Interval(
+                fill(xmin, dx),
+                fill(xmax, dx);
+                lopen=falses(dx),
+                uopen=falses(dx),
+            ),
+        )
+        # Assume that data is standardized and the default rule predicts the
+        # data mean (which is 0 for standardized data).
+        #
+        # TODO Consider to improve this
+        push!(preds, 0.0)
+        # Experience of default rule is the same as the one of the first node
+        # since all the data goes through that node and thus `n_node_samples[1]
+        # == N`.
+        push!(exps, n_node_samples[1])
+    end
 
     return (; intervals, preds, exps)
 end
