@@ -49,15 +49,25 @@ function doit()
             max_depth=usemaxdepth ? log2(K_max) : nothing,
             max_leaf_nodes=!usemaxdepth ? K_max : nothing,
             rng=1,
-            ccp_alpha=doprune ? 0.001 : 0.0,
+            ccp_alpha=doprune ? 0.01 : 0.0,
         )
-        mach = machine(model, X, y)
+
+        mach = machine(
+            TransformedTargetModel(
+                model;
+                # Be careful here, probabilistic models are not
+                # supported (sample space transforms differ from
+                # deterministic transforms).
+                transformer=Standardizer(),
+            ),
+            X,
+            y,
+        )
         fit!(mach)
 
-        @show fitted_params(mach)
         display(predict(mach, X_test))
 
-        fitresult = fitted_params(mach)
+        fitresult = fitted_params(mach).model
 
         for nnodesmax in [5, nothing]
             @show nnodesmax
