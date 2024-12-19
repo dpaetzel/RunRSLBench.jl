@@ -204,7 +204,7 @@ function doit()
         else
             lines!
         end
-        plt!(
+        plt1 = plt!(
             ax1,
             1:ndata,
             maes;
@@ -213,7 +213,7 @@ function doit()
             colormap=Makie.wong_colors(),
             colorrange=(1, 7),
         )
-        plt!(
+        plt2 = plt!(
             ax2,
             1:ndata,
             disss;
@@ -223,7 +223,18 @@ function doit()
             colorrange=(1, 7),
         )
         # axislegend(ax1; backgroundcolor=:transparent, position=(0.0, 0.5))
-        # Legend([ax1, ax2])
+        Legend(
+            fig[end, end],
+            [plt1, plt2],
+            ["MAE", L"\Delta"];
+            backgroundcolor=:transparent,
+            tellheight=false,
+            tellwidth=false,
+            # margin=(10, 10, 10, 10),
+            halign=:center,
+            valign=:top,
+            orientation=:horizontal,
+        )
 
         display(fig)
         println()
