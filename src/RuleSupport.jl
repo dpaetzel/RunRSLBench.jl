@@ -455,6 +455,9 @@ function rules(::Type{SupRBRegressor}, fitresult; xmin=0.0, xmax=1.0)
             uopen=falses(DX),
         ),
     )
+    push!(preds, 0.0)
+    # TODO Set sensible exps for default rule
+    push!(exps, NaN)
 
     return (; intervals, preds, exps)
 end
