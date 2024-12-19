@@ -36,6 +36,11 @@ function doit()
     X_test, y_test = draw_data(rng_data, dgp, 10)
     X_test = MLJ.table(X_test')
 
+    # Ugly, but we need standardized `y` later.
+    machstand = machine(Standardizer(), y)
+    fit!(machstand; verbosity=0)
+    ystand = MLJ.transform(machstand, y)
+
     K_max = 128
     for (doprune, usemaxdepth) in
         Iterators.product([true, false], [false, true])
@@ -86,31 +91,14 @@ function doit()
         disss = []
         maes = []
         for (idx, nnodesmax) in zip(idxs[2:end], 1:nnodesmaxmax)
-            local rs = rules(DTRegressor, fitresult; nnodesmax=nnodesmax)
-            condset = convert.(Intervals.Interval{Float32}, rs.intervals)
-
-            # <Hacky way of computing intermediate fit>
-            #
-            # If use, would have to check whether really correct.
-            lomoconsts = convert.(Float32, rs.preds)
-            # Ensure that default rule has low mixing weight. All others get a
-            # mixing weight of 1 since they do not overlap anyways.
-            coefsmix = fill(1.0f0, length(lomoconsts) - 1)
-            push!(coefsmix, nextfloat(zero(Float32)))
-            modelpartial = Models.Model{Float32}(
-                condset,
-                ConstantModel{Float32}.(Normal.(lomoconsts, 0.0f0), 1.0f0),
-            )
-            machstand = machine(Standardizer(), y)
-            fit!(machstand; verbosity=0)
-            ystand = MLJ.transform(machstand, y)
-            ypred = output_mean(modelpartial, Tables.matrix(X)')
+            local model =
+                convert(Models.Model{Float32}, fitresult; nnodesmax=nnodesmax)
+            ypred = output_mean(model, Tables.matrix(X)')
             push!(maes, MLJ.mae(ystand, ypred))
-            # </Hacky way of computing intermediate fit>
 
             diss = ScoresLiterate.dissim(
                 dgp.conditions,
-                condset,
+                model.conditions,
                 Tables.matrix(X)',
             )
             push!(disss, diss)
@@ -120,7 +108,7 @@ function doit()
                     fig[idx...];
                     title=L"n_\text{iter}=%$nnodesmax,\ \Delta=%$(round(diss, digits=2))",
                 )
-                for cond in condset
+                for cond in model.conditions
                     poly!(ax, cond; args_poly_condset...)
                 end
             end
@@ -130,8 +118,8 @@ function doit()
         Utils.plotdt!(ax, graph)
 
         # Plot final condset as well.
-        local rs = rules(DTRegressor, fitresult)
-        condset = convert.(Intervals.Interval{Float32}, rs.intervals)
+        model_final = convert(Models.Model{Float32}, fitresult)
+        condset = model_final.conditions
         diss =
             ScoresLiterate.dissim(dgp.conditions, condset, Tables.matrix(X)')
         ax = Axis(

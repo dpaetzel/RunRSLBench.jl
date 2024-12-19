@@ -1,19 +1,21 @@
 module RuleSupport
 
-using JSON
-using RunRSLBench.XCSF
-using RunRSLBench.SupRB
-# using RSLModels.GARegressors
 using DecisionTree
+using Distributions
+using JSON
 using MLJ
 using PyCall
 using RSLModels.Intervals
+using RSLModels.LocalModels
+using RSLModels.Models
 using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
+using RunRSLBench.SupRB
+using RunRSLBench.XCSF
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
-export rules, inverse_transform_interval
+export rules, inverse_transform_interval, convert
 
 function inverse_transform_interval(interval::Intervals.Interval, xmin, xmax)
     # We'd have to convert stuff to the MLJ table format if we wanted to use
@@ -194,7 +196,7 @@ function rules(::Type{DT}, fitresult; xmin=nothing, xmax=nothing)
     return (; intervals=out)
 end
 
-function rules(
+function _rules(
     ::Type{DTRegressor},
     fitresult;
     nnodesmax=nothing,
@@ -385,29 +387,6 @@ function _rules(;
         end # if !isleaf[idx_node]
     end # while
 
-    # If this is a partial tree, add the implicit default rule that captures all
-    # areas that are split but did not result in a rule.
-    if nnodesmax < nnodes
-        push!(
-            intervals,
-            Intervals.Interval(
-                fill(xmin, dx),
-                fill(xmax, dx);
-                lopen=falses(dx),
-                uopen=falses(dx),
-            ),
-        )
-        # Assume that data is standardized and the default rule predicts the
-        # data mean (which is 0 for standardized data).
-        #
-        # TODO Consider to improve this
-        push!(preds, 0.0)
-        # Experience of default rule is the same as the one of the first node
-        # since all the data goes through that node and thus `n_node_samples[1]
-        # == N`.
-        push!(exps, n_node_samples[1])
-    end
-
     return (; intervals, preds, exps)
 end
 
@@ -460,6 +439,77 @@ function rules(::Type{SupRBRegressor}, fitresult; xmin=0.0, xmax=1.0)
     push!(exps, NaN)
 
     return (; intervals, preds, exps)
+end
+
+function Base.convert(
+    ::Type{Models.Model{T}},
+    fitresult::PyObject;
+    xmin=zero(T),
+    xmax=one(T),
+    nnodesmax=nothing,
+) where {T<:Real}
+    name_class = fitresult.__class__.__name__
+    if name_class == "DecisionTreeRegressor"
+        if nnodesmax == nothing || nnodesmax >= fitresult.tree_.node_count
+            nnodesmax = fitresult.tree_.node_count
+            add_defrule = false
+        else # nnodesmax < fitresult.tree_.node_count
+            # If this is a partial tree, add the implicit default rule that
+            # captures all areas that are split but did not result in a rule.
+            add_defrule = true
+        end
+
+        local rs = _rules(
+            DTRegressor,
+            fitresult;
+            nnodesmax=nnodesmax,
+            xmin=xmin,
+            xmax=xmax,
+        )
+        condset = convert.(Intervals.Interval{T}, rs.intervals)
+        means_lomo = convert.(T, rs.preds)
+        K = length(means_lomo)
+
+        # Zero variance because DTs do not model uncertainty.
+        dists_lomo = Normal.(means_lomo, zero(T))
+
+        # Since non-default rules do not overlap in DT models, mixing
+        # coefficients are only relevant if a default rule is added and even in
+        # that case they only need to be magnitudes larger than the mixing
+        # coefficient of the default rule.
+        coefsmix = fill(one(T), K)
+
+        lomos = ConstantModel{T}.(dists_lomo, coefsmix)
+
+        if add_defrule
+            dx = dimensions(first(condset))
+            allmatch = Intervals.Interval(
+                fill(xmin, dx),
+                fill(xmax, dx);
+                lopen=falses(dx),
+                uopen=falses(dx),
+            )
+            push!(condset, allmatch)
+            # Assume that data is standardized and the default rule predicts the
+            # data mean (which is 0 for standardized data).
+            #
+            # TODO Consider to improve this by taking mean of only the data that
+            # the default rule makes predictions for (i.e. mean({y | (x, y), x
+            # not matched by any non-default rule}))
+            lomo_defrule = ConstantModel{T}(
+                Normal(zero(T), zero(T)),
+                nextfloat(zero(T));
+                isdefault=true,
+            )
+            push!(lomos, lomo_defrule)
+        end
+
+        return Models.Model{T}(condset, lomos)
+    else
+        throw(
+            ArgumentError("Cannot convert PyObject $name_class to type Model"),
+        )
+    end
 end
 
 end
