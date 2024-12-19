@@ -100,6 +100,7 @@ function rules(::Type{XCSFRegressor}, fitresult; xmin=0.0, xmax=1.0)
             uopen=falses(DX),
         ),
     )
+    push!(preds, 0.0)
 
     return (; intervals=intervals, predictions=preds)
 end
