@@ -130,15 +130,42 @@ function doit()
             poly!(ax, cond; args_poly_condset...)
         end
 
-        ax = Axis(
+        ax1 = Axis(
             fig[end, end];
             xticks=[1, round(Int, length(disss) / 2), length(disss)],
-            # ylabel=L"\Delta",
+            ylabel="MAE",
             xlabel=L"n_{\text{iter}}",
+            # yscale=log10,
         )
-        scatterlines!(ax, 1:length(disss), disss; label=L"\Delta")
-        scatterlines!(ax, 1:length(maes), maes; label="MAE")
-        axislegend(ax; backgroundcolor=:transparent, position=(0.0, 0.5))
+        ax2 = Axis(fig[end, end]; ylabel=L"\Delta", yaxisposition=:right)
+        hidespines!(ax2)
+        hidexdecorations!(ax2)
+        ndata = length(disss)
+        plt! = if ndata <= 30
+            scatterlines!
+        else
+            lines!
+        end
+        plt!(
+            ax1,
+            1:ndata,
+            maes;
+            label="MAE",
+            color=1,
+            colormap=Makie.wong_colors(),
+            colorrange=(1, 7),
+        )
+        plt!(
+            ax2,
+            1:ndata,
+            disss;
+            label=L"\Delta",
+            color=2,
+            colormap=Makie.wong_colors(),
+            colorrange=(1, 7),
+        )
+        # axislegend(ax1; backgroundcolor=:transparent, position=(0.0, 0.5))
+        # Legend([ax1, ax2])
 
         display(fig)
         println()
