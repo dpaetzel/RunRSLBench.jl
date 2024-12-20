@@ -53,7 +53,7 @@ function doit()
 
         # Unpruned DT.
         model = DTRegressor(;
-            max_depth=usemaxdepth ? log2(K_max) : nothing,
+            max_depth=usemaxdepth ? ceil(Int, log2(K_max)) + 1 : nothing,
             max_leaf_nodes=!usemaxdepth ? K_max : nothing,
             rng=1,
             ccp_alpha=0.0,
@@ -71,18 +71,26 @@ function doit()
         mach_pruned = machine(model_pruned, X, ystand)
         fit!(mach_pruned)
 
-        # TODO Check whether pruned tree is subtree of unpruned
-
         fitresult = fitted_params(mach)
         fitresult_pruned = fitted_params(mach_pruned)
+
+        # Unpruned tree using `max_leaf_nodes` should exhaust maximum allowed
+        # number of rules.
+        if !usemaxdepth
+            @assert fitresult.tree_.n_leaves == K_max
+        end
 
         graph = Utils.tograph(fitresult)
         graph_pruned = Utils.tograph(fitresult_pruned)
 
+        @info "Unpruned"
         fig = Utils.plotdt(graph)
         display(fig)
+        println()
+        @info "Pruned"
         fig = Utils.plotdt(graph_pruned)
         display(fig)
+        println()
 
         # This not working because pruning seems to rename the nodes to only use
         # indices up to node_count.
