@@ -10,20 +10,21 @@
 # model = sklearn_tree.DecisionTreeRegressor().fit(X', y)
 # display(model)
 
-using KittyTerminalImages
 using Distributions
-using MetaGraphsNext
+using KittyTerminalImages
+using LaTeXStrings
 using MLJ
-using Random
+using MetaGraphsNext
+using RSLModels.Intervals
 using RSLModels.LocalModels
+using RSLModels.Models
+using RSLModels.ScoresLiterate
+using Random
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
-using RSLModels.Intervals
-using RSLModels.Models
-using RSLModels.ScoresLiterate
 using Serialization
 
 function doit()
@@ -119,7 +120,7 @@ function doit()
             end
         end
 
-        fig = Figure(; size=(600, 800))
+        fig = Figure(; size=(600, 900))
 
         nnodesmaxmax = fitresult.tree_.node_count
         idxs = gridindices(nnodesmaxmax + 1)
@@ -188,14 +189,12 @@ function doit()
         @assert ypred_pruned ≈ ypred_pruned_rslmodel
         # mae_pruned_rslmodel = MLJ.mae()
 
-        push!(disss, diss_pruned)
-        push!(maes, mae_pruned)
-
         ax1 = Axis(
             fig[end, end];
             xticks=[1, round(Int, length(disss) / 2), length(disss)],
             ylabel="MAE",
             xlabel=L"n_{\text{iter}}",
+            limits=(nothing, (0, 1)),
             # yscale=log10,
         )
         ax2 = Axis(
@@ -206,6 +205,8 @@ function doit()
         )
         hidespines!(ax2)
         hidexdecorations!(ax2)
+        hideydecorations!(ax1; label=false, ticks=false, ticklabels=false)
+        hideydecorations!(ax2; label=false, ticks=false, ticklabels=false)
         ndata = length(disss)
         plt! = if ndata <= 30
             scatterlines!
@@ -230,9 +231,27 @@ function doit()
             colormap=Makie.wong_colors(),
             colorrange=(1, 7),
         )
-        # axislegend(ax1; backgroundcolor=:transparent, position=(0.0, 0.5))
+        # Add pruning step.
+        scatter!(
+            ax1,
+            ndata + 1,
+            mae_pruned;
+            color=1,
+            colormap=Makie.wong_colors(),
+            colorrange=(1, 7),
+            marker='+',
+        )
+        scatter!(
+            ax2,
+            ndata + 1,
+            diss_pruned;
+            color=2,
+            colormap=Makie.wong_colors(),
+            colorrange=(1, 7),
+            marker='+',
+        )
         Legend(
-            fig[end, end],
+            fig[end + 1, end],
             [plt1, plt2],
             ["MAE", L"\Delta"];
             backgroundcolor=:transparent,
@@ -242,6 +261,17 @@ function doit()
             halign=:center,
             valign=:top,
             orientation=:horizontal,
+        )
+        Label(
+            fig[end, 1:(end - 1)],
+            LaTeXString(
+                "Final MAE: $(round(mae_pruned, digits=2)), " *
+                raw"Final $\Delta$: " *
+                string(round(diss_pruned; digits=2)),
+            );
+            justification=:left,
+            tellheight=false,
+            tellwidth=false,
         )
 
         display(fig)
