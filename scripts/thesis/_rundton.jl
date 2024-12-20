@@ -106,9 +106,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
         rmses_dgp[seedtest] = rmse(y_test_pred_dgp, y_test)
     end
 
-    type_model = if alg == "DTJulia"
-        DT
-    elseif alg == "XCSF"
+    type_model = if alg == "XCSF"
         XCSF
     elseif alg == "SupRB"
         SupRB
