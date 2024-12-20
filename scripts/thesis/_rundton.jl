@@ -14,9 +14,9 @@ using RSLModels.Intervals
 using RSLModels.Models
 using RSLModels.ScoresLiterate
 using RunRSLBench.Experiments
+using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 
-include("plots.jl")
 include("configdt.jl")
 include("configdtregressor.jl")
 include("configxcsf.jl")
