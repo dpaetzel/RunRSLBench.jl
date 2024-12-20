@@ -76,9 +76,26 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
     seeddata_test_start = seeddatas[end] + 1000
     seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
     @info "ntrain=$ntrain, ntest=$ntest, nreps=$nreps"
-    datas = [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
-    datas_test =
+    datas_unstdz =
+        [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
+    datas_unstdz_test =
         [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas_test]
+
+    # We standardize everything with the pooled training data.
+    y_pooled_unstdz = reduce(vcat, [y for (_, (_, y, _)) in datas_unstdz])
+    mach_stdz = machine(Standardizer(), y_pooled_unstdz)
+    MLJ.fit!(mach_stdz; verbosity=0)
+
+    datas = []
+    for (s, (X, y, M)) in datas_unstdz
+        local y_stdz = MLJ.transform(mach_stdz, y)
+        push!(datas, (s, (X, y_stdz, M)))
+    end
+    datas_test = []
+    for (s, (X, y, M)) in datas_unstdz_test
+        local y_stdz = MLJ.transform(mach_stdz, y)
+        push!(datas_test, (s, (X, y_stdz, M)))
+    end
 
     # Compute DGP's own performance on the test data.
     maes_dgp = Dict()
@@ -163,18 +180,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         @warn "`testonly==true`, i.e. the model is likely not " *
                               "fitted properly"
                     end
-                    @warn "Stop using TransformedTargetModel if you inspect stuff, just standardize y directy"
-                    mach = machine(
-                        TransformedTargetModel(
-                            model;
-                            # Be careful here, probabilistic models are not
-                            # supported (sample space transforms differ from
-                            # deterministic transforms).
-                            transformer=Standardizer(),
-                        ),
-                        X,
-                        y,
-                    )
+                    mach = machine(model, X, y)
                     fit!(mach; verbosity=0)
                     condset =
                         rules(type_model, fitted_params(mach).model).intervals
