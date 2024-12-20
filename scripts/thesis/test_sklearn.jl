@@ -62,15 +62,11 @@ function doit()
         mach = machine(model, X, ystand)
         fit!(mach)
 
-        # Pruned DT.
-        model_pruned = DTRegressor(;
-            max_depth=usemaxdepth ? log2(K_max) : nothing,
-            max_leaf_nodes=!usemaxdepth ? K_max : nothing,
-            rng=1,
-            ccp_alpha=0.01,
-        )
-        mach_pruned = machine(model_pruned, X, ystand)
-        fit!(mach_pruned)
+        # Pruned DT. Instead of fitting a new tree, we deepcopy the tree and
+        # prune it manually.
+        mach_pruned = deepcopy(mach)
+        mach_pruned.fitresult.ccp_alpha = 0.01
+        mach_pruned.fitresult._prune_tree()
 
         fitresult = fitted_params(mach)
         fitresult_pruned = fitted_params(mach_pruned)
