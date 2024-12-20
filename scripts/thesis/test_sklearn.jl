@@ -52,33 +52,24 @@ function doit()
             @info "Using max_leaf_nodes …"
         end
 
-        # Unpruned DT.
         model = DTRegressor(;
             max_depth=usemaxdepth ? ceil(Int, log2(K_max)) + 1 : nothing,
             max_leaf_nodes=!usemaxdepth ? K_max : nothing,
             rng=1,
-            ccp_alpha=0.0,
+            ccp_alpha=0.01,
         )
         mach = machine(model, X, ystand)
         fit!(mach)
-
-        # Pruned DT. Instead of fitting a new tree, we deepcopy the tree and
-        # prune it manually.
-        mach_pruned = deepcopy(mach)
-        mach_pruned.fitresult.ccp_alpha = 0.01
-        mach_pruned.fitresult._prune_tree()
-
         fitresult = fitted_params(mach)
-        fitresult_pruned = fitted_params(mach_pruned)
 
         # Unpruned tree using `max_leaf_nodes` should exhaust maximum allowed
         # number of rules.
         if !usemaxdepth
-            @assert fitresult.tree_.n_leaves == K_max
+            @assert fitresult.unpruned.tree_.n_leaves == K_max
         end
 
-        graph = Utils.tograph(fitresult)
-        graph_pruned = Utils.tograph(fitresult_pruned)
+        graph = Utils.tograph(fitresult.unpruned)
+        graph_pruned = Utils.tograph(fitresult.pruned)
 
         @info "Unpruned"
         fig = Utils.plotdt(graph)
@@ -118,7 +109,7 @@ function doit()
 
         fig = Figure(; size=(600, 900))
 
-        nnodesmaxmax = fitresult.tree_.node_count
+        nnodesmaxmax = fitresult.unpruned.tree_.node_count
         idxs = gridindices(nnodesmaxmax + 1)
         ax = Axis(fig[idxs[1]...]; title="DGP")
         for cond in dgp.conditions
@@ -127,8 +118,11 @@ function doit()
         disss = []
         maes = []
         for (idx, nnodesmax) in zip(idxs[2:end], 1:nnodesmaxmax)
-            local model =
-                convert(Models.Model{Float32}, fitresult; nnodesmax=nnodesmax)
+            local model = convert(
+                Models.Model{Float32},
+                fitresult.unpruned;
+                nnodesmax=nnodesmax,
+            )
             ypred = output_mean(model, Tables.matrix(X)')
             push!(maes, MLJ.mae(ystand, ypred))
 
@@ -153,14 +147,14 @@ function doit()
         ax = Axis(fig[(end + 1):(end + 2), 1:(end - 1)])
         Utils.plotdt!(ax, graph)
 
-        # Plot final condset as well.
-        model_final = convert(Models.Model{Float32}, fitresult)
+        # Plot final unpruned condset as well.
+        model_final = convert(Models.Model{Float32}, fitresult.unpruned)
         condset = model_final.conditions
         diss =
             ScoresLiterate.dissim(dgp.conditions, condset, Tables.matrix(X)')
         ax = Axis(
             fig[end - 1, end];
-            title=L"n_\text{iter}=%$(fitresult.tree_.node_count),\ \Delta=%$(round(diss, digits=2))",
+            title=L"n_\text{iter}=%$(fitresult.unpruned.tree_.node_count),\ \Delta=%$(round(diss, digits=2))",
         )
         for cond in condset
             poly!(ax, cond; args_poly_condset...)
@@ -169,14 +163,14 @@ function doit()
         # TODO Check mach's MAE for being the same as maes[end], see assertion below for pruned
 
         # Now add the pruning step to the dissim and the MAE plots.
-        model_final_pruned = convert(Models.Model{Float32}, fitresult_pruned)
+        model_final_pruned = convert(Models.Model{Float32}, fitresult.pruned)
         condset_pruned = model_final_pruned.conditions
         diss_pruned = ScoresLiterate.dissim(
             dgp.conditions,
             condset_pruned,
             Tables.matrix(X)',
         )
-        ypred_pruned = predict(mach_pruned, X)
+        ypred_pruned = predict(mach, X)
         mae_pruned = MLJ.mae(ystand, ypred_pruned)
 
         # More sanity checking (does the conversion to Models.Model work correctly?).

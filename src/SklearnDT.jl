@@ -55,16 +55,27 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     ])
     # Random state gets special treatment.
     params = @delete params.rng
-    model_ = PYDT(;
+    # Pruning is done manually to keep the unpruned tree.
+    params = @delete params.ccp_alpha
+    model_unpruned = PYDT(;
         # Since I'm not sure right now how RNGs interact from Julia to Python/C,
         # we'll simply use a seed here. This is the range of allowed NumPy
         # legacy RNG seeds.
         random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
         params...,
     )
-    model_.fit(Xmat, y)
+    model_unpruned.fit(Xmat, y)
 
-    fitresult = model_
+    # Copy and manually prune so that we can keep the unpruned tree.
+    if model.ccp_alpha != 0
+        model_pruned = deepcopy(model_unpruned)
+        model_pruned.ccp_alpha = model.ccp_alpha
+        model_pruned._prune_tree()
+    else
+        model_pruned = model_unpruned
+    end
+
+    fitresult = (unpruned=model_unpruned, pruned=model_pruned)
     cache = nothing
     report = (;)
     # report = NamedTuple([Symbol(k) => v for (k, v) in model_.get_metrics()])
@@ -73,10 +84,13 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     return fitresult, cache, report
 end
 
-function MMI.predict(model::DTRegressor, fitresult, Xnew)
+function MMI.predict(model::DTRegressor, fitresult, Xnew; unpruned=false)
     Xnewmat = Tables.matrix(Xnew)
-    model_ = fitresult
-    yhat = model_.predict(Xnewmat)
+    yhat = if unpruned
+        fitresult.unpruned.predict(Xnewmat)
+    else
+        fitresult.pruned.predict(Xnewmat)
+    end
     return vec(yhat)
 end
 
