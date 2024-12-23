@@ -12,10 +12,12 @@ using RunRSLBench.SklearnDT
 using RunRSLBench.SklearnDT.Utils
 using RunRSLBench.SupRB
 using RunRSLBench.XCSF
+using RSLModels.ScoresLiterate
+using Tables
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
-export rules, inverse_transform_interval, convert
+export rules, inverse_transform_interval, rsmodel, history
 
 function inverse_transform_interval(interval::Intervals.Interval, xmin, xmax)
     # We'd have to convert stuff to the MLJ table format if we wanted to use
@@ -444,72 +446,118 @@ end
 function Base.convert(
     ::Type{Models.Model{T}},
     fitresult::PyObject;
+    kwargs...,
+) where {T<:Real}
+    return error("Deprecated, use `rsmodel` instead")
+end
+
+function rsmodel(
+    ::Type{T},
+    fitresult::DTResult;
+    unpruned=false,
     xmin=zero(T),
     xmax=one(T),
     nnodesmax=nothing,
 ) where {T<:Real}
-    name_class = fitresult.__class__.__name__
-    if name_class == "DecisionTreeRegressor"
-        if nnodesmax == nothing || nnodesmax >= fitresult.tree_.node_count
-            nnodesmax = fitresult.tree_.node_count
-            add_defrule = false
-        else # nnodesmax < fitresult.tree_.node_count
-            # If this is a partial tree, add the implicit default rule that
-            # captures all areas that are split but did not result in a rule.
-            add_defrule = true
-        end
-
-        local rs = _rules(
-            DTRegressor,
-            fitresult;
-            nnodesmax=nnodesmax,
-            xmin=xmin,
-            xmax=xmax,
-        )
-        condset = convert.(Intervals.Interval{T}, rs.intervals)
-        means_lomo = convert.(T, rs.preds)
-        K = length(means_lomo)
-
-        # Zero variance because DTs do not model uncertainty.
-        dists_lomo = Normal.(means_lomo, zero(T))
-
-        # Since non-default rules do not overlap in DT models, mixing
-        # coefficients are only relevant if a default rule is added and even in
-        # that case they only need to be magnitudes larger than the mixing
-        # coefficient of the default rule.
-        coefsmix = fill(one(T), K)
-
-        lomos = ConstantModel{T}.(dists_lomo, coefsmix)
-
-        if add_defrule
-            dx = dimensions(first(condset))
-            allmatch = Intervals.Interval(
-                fill(xmin, dx),
-                fill(xmax, dx);
-                lopen=falses(dx),
-                uopen=falses(dx),
-            )
-            push!(condset, allmatch)
-            # Assume that data is standardized and the default rule predicts the
-            # data mean (which is 0 for standardized data).
-            #
-            # TODO Consider to improve this by taking mean of only the data that
-            # the default rule makes predictions for (i.e. mean({y | (x, y), x
-            # not matched by any non-default rule}))
-            lomo_defrule = ConstantModel{T}(
-                Normal(zero(T), zero(T)),
-                nextfloat(zero(T));
-                isdefault=true,
-            )
-            push!(lomos, lomo_defrule)
-        end
-
-        return Models.Model{T}(condset, lomos)
+    pymodel = if unpruned
+        fitresult.pymodel_unpruned
+    elseif ismissing(fitresult.pymodel_pruned)
+        @warn "Despite pruned model transformation requested transforming " *
+              "unpruned model since pruned model is missing"
+        fitresult.pymodel_unpruned
     else
-        throw(
-            ArgumentError("Cannot convert PyObject $name_class to type Model"),
-        )
+        fitresult.pymodel_pruned
     end
+
+    if nnodesmax == nothing || nnodesmax >= pymodel.tree_.node_count
+        nnodesmax = pymodel.tree_.node_count
+        add_defrule = false
+    else # nnodesmax < pymodel.tree_.node_count
+        # If this is a partial tree, add the implicit default rule that
+        # captures all areas that are split but did not result in a rule.
+        add_defrule = true
+    end
+
+    local rs =
+        _rules(DTRegressor, pymodel; nnodesmax=nnodesmax, xmin=xmin, xmax=xmax)
+    condset = convert.(Intervals.Interval{T}, rs.intervals)
+    means_lomo = convert.(T, rs.preds)
+    K = length(means_lomo)
+
+    # Zero variance because DTs do not model uncertainty.
+    dists_lomo = Normal.(means_lomo, zero(T))
+
+    # Since non-default rules do not overlap in DT models, mixing
+    # coefficients are only relevant if a default rule is added and even in
+    # that case they only need to be magnitudes larger than the mixing
+    # coefficient of the default rule.
+    coefsmix = fill(one(T), K)
+
+    lomos = ConstantModel{T}.(dists_lomo, coefsmix)
+
+    if add_defrule
+        dx = dimensions(first(condset))
+        allmatch = Intervals.Interval(
+            fill(xmin, dx),
+            fill(xmax, dx);
+            lopen=falses(dx),
+            uopen=falses(dx),
+        )
+        push!(condset, allmatch)
+        # Assume that data is standardized and the default rule predicts the
+        # data mean (which is 0 for standardized data).
+        #
+        # TODO Consider to improve this by taking mean of only the data that
+        # the default rule makes predictions for (i.e. mean({y | (x, y), x
+        # not matched by any non-default rule}))
+        lomo_defrule = ConstantModel{T}(
+            Normal(zero(T), zero(T)),
+            nextfloat(zero(T));
+            isdefault=true,
+        )
+        push!(lomos, lomo_defrule)
+    end
+
+    return Models.Model{T}(condset, lomos)
+end
+
+rsmodel(fitresult::DTResult; kwargs...) =
+    rsmodel(Float32, fitresult; kwargs...)
+
+function history(fitresult::DTResult, X, y, dgp)
+    nnodesmaxmax = fitresult.pymodel_unpruned.tree_.node_count
+    disss = []
+    maes = []
+    rmses = []
+    for nnodesmax in 1:nnodesmaxmax
+        local model = rsmodel(fitresult; unpruned=true, nnodesmax=nnodesmax)
+
+        # Note that we duck type this; `X` may actually not be a table and then
+        # this fails. Note further that `Tables.matrix(X)'` does not copy
+        # anything and is thus really fast (other than `Tables.matrix(X;
+        # transpose=true)`).
+        ypred = output_mean(model, Tables.matrix(X)')
+        push!(maes, MLJ.mae(y, ypred))
+        push!(rmses, MLJ.rmse(y, ypred))
+
+        diss = ScoresLiterate.dissim(
+            dgp.conditions,
+            model.conditions,
+            Tables.matrix(X)',
+        )
+        push!(disss, diss)
+
+        # TODO Also
+    end
+    return (; disss, maes, rmses)
+end
+
+function history(fitresult::XCSFResult, X, y, dgp)
+    return error("Not implemented yet")
+end
+
+function history(fitresult::SupRBResult, X, y, dgp)
+    return error("Not implemented yet")
 end
 
 end

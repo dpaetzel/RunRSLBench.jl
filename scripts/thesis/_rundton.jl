@@ -166,6 +166,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     idxconfig=idxconfig,
                 ) do mlf, mlfrun, params
                     # Configure.
+                    @info "Config:\n" * string(config) * "\n" * string(info)
                     model = type_model(;
                         rng=100 + idx_rep,
                         hps_fixed...,
@@ -180,40 +181,64 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     end
                     mach = machine(model, X, y)
                     fit!(mach; verbosity=0)
-                    condset =
-                        rules(type_model, fitted_params(mach).model).intervals
+                    fitresult = fitted_params(mach)
+
+                    # Transform final model for analysis.
+                    rsm = rsmodel(fitresult)
+                    condset = rsm.conditions
+                    # condset =
+                    #     rules(type_model, fitted_params(mach).model).intervals
+
                     nrules = length(condset)
                     logmetric(mlf, mlfrun, "nrules", nrules)
                     @info "Logged nrules=$nrules."
-                    if gethostname() != "anaxagoras"
-                        mktempdir() do path
-                            fpath = path * "/model.jls"
-                            serialize(fpath, fitted_params(mach).model)
-                            logartifact(mlf, mlfrun, fpath)
-                            fpath = path * "/condset.jls"
-                            serialize(fpath, condset)
-                            logartifact(mlf, mlfrun, fpath)
-                            return nothing
-                        end
-                    else
-                        @warn "Skipping storing model and condset on anaxagoras …"
-                    end
+                    # TODO Log nrules of unpruned model as well
 
-                    convscore =
-                        convergencescore(model, fitted_params(mach).model)
+                    convscore = convergencescore(model, fitresult)
                     logmetric(mlf, mlfrun, "convscore", convscore)
                     @info "Logged convscore=$convscore."
 
+                    @info "Logging optimization history …"
+                    hstry = history(fitresult, X, y, dgp)
+                    for metric in propertynames(hstry)
+                        for (step, val) in
+                            enumerate(getproperty(hstry, metric))
+                            mname = string(metric)[1:(end - 1)]
+                            logmetric(
+                                mlf,
+                                mlfrun,
+                                "alg.$mname",
+                                val;
+                                step=step,
+                            )
+                        end
+                    end
+
                     if dimensions(dgp) == 2
+                        @info "Visualizing final model DGP comparison …"
                         fig = Figure(; size=(600, 300))
+
+                        # Plot DGP.
                         ax = Axis(fig[1, 1])
                         for cond in dgp.conditions
                             poly!(ax, cond; args_poly_condset...)
                         end
+
+                        # Plot final model.
                         ax = Axis(fig[1, 2])
                         for cond in condset
                             poly!(ax, cond; args_poly_condset...)
                         end
+
+                        # Plot unpruned model for DGPs.
+                        if alg == "DT"
+                            ax = Axis(fig[1, 3])
+                            for cond in
+                                rsmodel(fitresult; unpruned=true).conditions
+                                poly!(ax, cond; args_poly_condset...)
+                            end
+                        end
+
                         if gethostname() == "anaxagoras"
                             display(current_figure())
                             println()
@@ -228,35 +253,53 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         end
                     end
 
-                    # XCSF and SupRB use Python under the hood and because of
-                    # that we have to convert the `Float64` intervals to
-                    # `Float32`.
-                    if alg == "XCSF" || alg == "SupRB"
-                        condset =
-                            convert.(Intervals.Interval{Float32}, condset)
+                    if gethostname() != "anaxagoras"
+                        mktempdir() do path
+                            fpath = path * "/fitresult.jls"
+                            serialize(fpath, fitresult)
+                            logartifact(mlf, mlfrun, fpath)
+                            fpath = path * "/rsm.jls"
+                            serialize(fpath, rsm)
+                            logartifact(mlf, mlfrun, fpath)
+                            return nothing
+                        end
+                    else
+                        @warn "Skipping storing model and condset on anaxagoras …"
                     end
 
-                    error(
-                        "Have to add the new rules interface (see commits from ~2024-12-19)",
-                    )
+                    if false
+                        @warn "Skipping XCSF analysis …"
+                        # XCSF and SupRB use Python under the hood and because of
+                        # that we have to convert the `Float64` intervals to
+                        # `Float32`.
+                        if alg == "XCSF" || alg == "SupRB"
+                            condset =
+                                convert.(Intervals.Interval{Float32}, condset)
+                        end
 
-                    # TODO Compute intermediate distances to DGP (XCSF via callback, DT via tree, SupRB?)
-
-                    # Log XCSF internal performance measurements.
-                    if alg == "XCSF"
-                        train =
-                            fitted_params(mach).model.get_metrics()["train"]
-                        broadcast(
-                            (metric, step) -> logmetric(
-                                mlf,
-                                mlfrun,
-                                "alg.train",
-                                metric;
-                                step=step,
-                            ),
-                            train,
-                            1:length(train),
+                        error(
+                            "Have to add the new rules interface (see commits from ~2024-12-19)",
                         )
+
+                        # TODO Compute intermediate distances to DGP (XCSF via callback, DT via tree, SupRB?)
+
+                        # Log XCSF internal performance measurements.
+                        if alg == "XCSF"
+                            @warn "Move this to new interface"
+                            train =
+                                fitted_params(mach).model.get_metrics()["train"]
+                            broadcast(
+                                (metric, step) -> logmetric(
+                                    mlf,
+                                    mlfrun,
+                                    "alg.train",
+                                    metric;
+                                    step=step,
+                                ),
+                                train,
+                                1:length(train),
+                            )
+                        end
                     end
 
                     # TODO Consider whether we need this and if so implement
