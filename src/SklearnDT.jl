@@ -9,13 +9,18 @@ using PyCall
 using Random
 using Tables
 
-export DTRegressor
+export DTRegressor, DTResult
 
 const PYDT = PyNULL()
 
 function __init__()
     copy!(PYDT, pyimport("sklearn.tree")["DecisionTreeRegressor"])
     return nothing
+end
+
+struct DTResult
+    pymodel_unpruned::PyObject
+    pymodel_pruned::PyObject
 end
 
 # Defines the XCSF struct, a clean! method and a keyword constructor.
@@ -57,25 +62,25 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     params = @delete params.rng
     # Pruning is done manually to keep the unpruned tree.
     params = @delete params.ccp_alpha
-    model_unpruned = PYDT(;
+    pymodel_unpruned = PYDT(;
         # Since I'm not sure right now how RNGs interact from Julia to Python/C,
         # we'll simply use a seed here. This is the range of allowed NumPy
         # legacy RNG seeds.
         random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
         params...,
     )
-    model_unpruned.fit(Xmat, y)
+    pymodel_unpruned.fit(Xmat, y)
 
     # Copy and manually prune so that we can keep the unpruned tree.
     if model.ccp_alpha != 0
-        model_pruned = deepcopy(model_unpruned)
-        model_pruned.ccp_alpha = model.ccp_alpha
-        model_pruned._prune_tree()
+        pymodel_pruned = deepcopy(pymodel_unpruned)
+        pymodel_pruned.ccp_alpha = model.ccp_alpha
+        pymodel_pruned._prune_tree()
     else
-        model_pruned = model_unpruned
+        pymodel_pruned = missing
     end
 
-    fitresult = (unpruned=model_unpruned, pruned=model_pruned)
+    fitresult = DTResult(pymodel_unpruned, pymodel_pruned)
     cache = nothing
     report = (;)
     # report = NamedTuple([Symbol(k) => v for (k, v) in model_.get_metrics()])
@@ -86,7 +91,7 @@ end
 
 function MMI.predict(model::DTRegressor, fitresult, Xnew; unpruned=false)
     Xnewmat = Tables.matrix(Xnew)
-    yhat = if unpruned
+    yhat = if unpruned || isnothing(fitresult.pruned)
         fitresult.unpruned.predict(Xnewmat)
     else
         fitresult.pruned.predict(Xnewmat)
