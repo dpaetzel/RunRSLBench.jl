@@ -42,7 +42,8 @@ function hpsvary(::Type{DTRegressor}, hps_fixed, N)
             # The minimum amount of impurity a node has to have to possibly split
             # it?
             # min_impurity_decrease::Float64 = 0.0::(_ ≥ 0)
-            min_impurity_decrease=mkscale_geo(0.0f0, 2.0f0),
+            # 1.0f0 seemed too high still (visual/manual inspection).
+            min_impurity_decrease=mkscale_geo(0.0f0, 0.5f0),
             # Pruning parameter. I checked a few trees using
             # `fitresult.cost_complexity_pruning_path(Tables.matrix(X), y)` and
             # values were typically rather low.
