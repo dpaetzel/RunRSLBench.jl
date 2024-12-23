@@ -1,8 +1,8 @@
-using RunRSLBench.SupRB: SupRBRegressor
+using RunRSLBench.SupRB: SupRBRegressor, SupRBResult
 SupRB = SupRBRegressor
 
 hpsfixed(::Type{SupRB}, N; testonly=false) = (;
-    n_iter=testonly ? 8 : 32,
+    n_iter=testonly ? 2 : 32,
     n_initial_rules=0,
     n_rules=4,
     verbose=0,
@@ -56,8 +56,8 @@ The rate of overall fitness progress that has been made during the last
   (rounded up and at least 1). `0.1` means that we consider the 10% last
   iterations.
 """
-function convergencescore(::SupRB, model; rate_iters::Real=0.1)
-    iterfitness = model.logger_.metrics_["elitist_fitness"]
+function convergencescore(::SupRB, model::SupRBResult; rate_iters::Real=0.1)
+    iterfitness = model.pymodel.logger_.metrics_["elitist_fitness"]
 
     # The Dict uses Python indexing which starts at 0. Transform to a vector
     # sorted by keys.
@@ -76,8 +76,8 @@ function convergencescore(::SupRB, model; rate_iters::Real=0.1)
            (iterfitness[end] - iterfitness[begin] + nextfloat(0.0f0))
 end
 
-function getmetrics(::SupRB, model)
-    metrics = model.logger_.metrics_
+function getmetrics(::SupRB, model::SupRBResult)
+    metrics = model.pymodel.logger_.metrics_
 
     # Initialize an empty DataFrame
     df = DataFrame(; iter=Int[])
@@ -104,7 +104,7 @@ function getmetrics(::SupRB, model)
     return df
 end
 
-function plotconvergence(::SupRB, model)
+function plotconvergence(::SupRB, model::SupRBResult)
     fig = Figure()
     ax = Axis(fig[1, 1])
     for metric in [
@@ -112,7 +112,7 @@ function plotconvergence(::SupRB, model)
         "population_fitness_median",
         "population_fitness_percentile90",
     ]
-        local fitnesses = sort(model.logger_.metrics_[metric])
+        local fitnesses = sort(model.pymodel.logger_.metrics_[metric])
         scatter!(
             ax,
             collect(keys(fitnesses)),
@@ -131,9 +131,9 @@ end
 """
 Plot the DGP against each model in the population.
 """
-function plotpop(::SupRB, dgp, model)
+function plotpop(::SupRB, dgp, model::SupRBResult)
     if dimensions(dgp) == 2
-        for sol in model.solution_composition_.population_
+        for sol in model.pymodel.solution_composition_.population_
             fig = Figure(;
                 size=(600, 300),
                 palette=(; linestyle=[:solid, :dash, :dot, :dashdot],),

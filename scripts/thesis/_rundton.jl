@@ -184,10 +184,10 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     fitresult = fitted_params(mach)
 
                     # Transform final model for analysis.
-                    rsm = rsmodel(fitresult)
+                    rsm = rsmodel(Float32, fitresult)
                     condset = rsm.conditions
-                    # condset =
-                    #     rules(type_model, fitted_params(mach).model).intervals
+
+                    @warn "Add check whether predict of rsm is close to predict of mach"
 
                     nrules = length(condset)
                     logmetric(mlf, mlfrun, "nrules", nrules)
@@ -269,13 +269,6 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
 
                     if false
                         @warn "Skipping XCSF analysis …"
-                        # XCSF and SupRB use Python under the hood and because of
-                        # that we have to convert the `Float64` intervals to
-                        # `Float32`.
-                        if alg == "XCSF" || alg == "SupRB"
-                            condset =
-                                convert.(Intervals.Interval{Float32}, condset)
-                        end
 
                         error(
                             "Have to add the new rules interface (see commits from ~2024-12-19)",

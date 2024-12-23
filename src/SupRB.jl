@@ -6,7 +6,7 @@ using PyCall
 using Random
 using Tables
 
-export SupRBRegressor
+export SupRBRegressor, SupRBResult
 
 const PYSupRB = PyNULL()
 const PYES1xLambda = PyNULL()
@@ -58,6 +58,10 @@ function __init__()
     return nothing
 end
 
+struct SupRBResult
+    pymodel
+end
+
 # Defines the SupRB struct, a clean! method and a keyword constructor.
 MMI.@mlj_model mutable struct SupRBRegressor <: MMI.Deterministic
     n_iter::Int = 32::(_ >= 1)
@@ -101,7 +105,7 @@ mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 function MMI.fit(model::SupRBRegressor, verbosity, X, y)
     Xmat = Tables.matrix(X)
     N, DX = size(Xmat)
-    model_ = PYSupRB(;
+    pymodel = PYSupRB(;
         # We parallelize at another level.
         n_jobs=1,
         # Since I'm not sure right now how RNGs interact from Julia to Python/C,
@@ -180,9 +184,9 @@ function MMI.fit(model::SupRBRegressor, verbosity, X, y)
             init=PYRandomInit(; p=model.solution_composition__init__p),
         ),
     )
-    model_.fit(Xmat, y)
+    pymodel.fit(Xmat, y)
 
-    fitresult = model_
+    fitresult = SupRBResult(pymodel)
     cache = nothing
     report = (;)
 
@@ -191,8 +195,7 @@ end
 
 function MMI.predict(model::SupRBRegressor, fitresult, Xnew)
     Xnewmat = Tables.matrix(Xnew)
-    model_ = fitresult
-    yhat = model_.predict(Xnewmat)
+    yhat = fitresult.pymodel.predict(Xnewmat)
     return vec(yhat)
 end
 

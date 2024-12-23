@@ -396,53 +396,6 @@ end
 #     return (; intervals=fitted_params.fitresult.best.phenotype.conditions)
 # end
 
-function rules(::Type{SupRBRegressor}, fitresult; xmin=0.0, xmax=1.0)
-    rules_suprb = fitresult.elitist_.pool[fitresult.elitist_.genome]
-    # Sanity check, we currenty only support `OrderedBound` here
-    if !startswith(string(rules_suprb[1].match), "PyObject OrderedBound(")
-        throw(
-            ArgumentError(
-                "Can only extract rules if SupRBRegressor uses " *
-                "`OrderedBound` conditions",
-            ),
-        )
-    end
-    DX = length(rules_suprb[1].match.bounds[:, 1])
-    # The bounds are stored in a single NumPy array whose semantics we can read
-    # off the implementation of `suprb.rule.matching.OrderedBound.volume_`.
-    intervals = [
-        Intervals.Interval(
-            r.match.bounds[:, 1],
-            r.match.bounds[:, 2];
-            # SupRB's `OrderedBound` uses fully closed intervals.
-            lopen=falses(DX),
-            uopen=falses(DX),
-        ) for r in rules_suprb
-    ]
-    # DummyRegressor stores its only output in the `constant_` field.
-    preds = [only(r.model.constant_) for r in rules_suprb]
-    exps = [r.experience_ for r in rules_suprb]
-
-    # Manually add SupRB's implicit default rule.
-    #
-    # Could use `fitresult.rule_generation_.init.bounds` but let's just hardcode
-    # the default rule to [0, 1].
-    push!(
-        intervals,
-        Intervals.Interval(
-            fill(xmin, DX),
-            fill(xmax, DX);
-            lopen=falses(DX),
-            uopen=falses(DX),
-        ),
-    )
-    push!(preds, 0.0)
-    # TODO Set sensible exps for default rule
-    push!(exps, NaN)
-
-    return (; intervals, preds, exps)
-end
-
 function Base.convert(
     ::Type{Models.Model{T}},
     fitresult::PyObject;
@@ -450,6 +403,11 @@ function Base.convert(
 ) where {T<:Real}
     return error("Deprecated, use `rsmodel` instead")
 end
+
+"""
+Transform the given `fitresult` to an `RSLModels.Models.Model`.
+"""
+function rsmodel end
 
 function rsmodel(
     ::Type{T},
@@ -480,8 +438,24 @@ function rsmodel(
 
     local rs =
         _rules(DTRegressor, pymodel; nnodesmax=nnodesmax, xmin=xmin, xmax=xmax)
-    condset = convert.(Intervals.Interval{T}, rs.intervals)
-    means_lomo = convert.(T, rs.preds)
+
+    return rsmodel(T, rs.intervals, rs.preds; add_defrule=add_defrule)
+end
+
+"""
+From the given condition set and predictions, build a `RSLModels.Models.Model`
+with number type `T`. Local models will have variance 0.
+"""
+function rsmodel(
+    ::Type{T},
+    condset::AbstractVector{<:Intervals.Interval{<:Real}},
+    preds::AbstractVector{<:Real};
+    add_defrule::Bool,
+    xmin::T=zero(T),
+    xmax::T=one(T),
+) where {T<:Real}
+    condset = convert.(Intervals.Interval{T}, condset)
+    means_lomo = convert.(T, preds)
     K = length(means_lomo)
 
     # Zero variance because DTs do not model uncertainty.
@@ -521,8 +495,53 @@ function rsmodel(
     return Models.Model{T}(condset, lomos)
 end
 
-rsmodel(fitresult::DTResult; kwargs...) =
-    rsmodel(Float32, fitresult; kwargs...)
+function rsmodel(
+    ::Type{T},
+    fitresult::SupRBResult;
+    xmin::T=zero(T),
+    xmax::T=one(T),
+) where {T<:Real}
+    pymodel = fitresult.pymodel
+    rules_suprb = pymodel.elitist_.pool[pymodel.elitist_.genome]
+
+    # Sanity check, we currenty only support `OrderedBound` here
+    if !startswith(string(rules_suprb[1].match), "PyObject OrderedBound(")
+        throw(
+            ArgumentError(
+                "Can only extract rules if SupRBRegressor uses " *
+                "`OrderedBound` conditions",
+            ),
+        )
+    end
+    DX = length(rules_suprb[1].match.bounds[:, 1])
+
+    # DummyRegressor stores its constant output in the `constant_` field.
+    preds = [only(r.model.constant_) for r in rules_suprb]
+
+    # The bounds are stored in a single NumPy array whose semantics (i.e. which
+    # columns/row refers to which bound) we can read off the implementation of
+    # `suprb.rule.matching.OrderedBound.volume_`.
+    condset = [
+        Intervals.Interval(
+            r.match.bounds[:, 1],
+            r.match.bounds[:, 2];
+            # SupRB's `OrderedBound` uses fully closed intervals.
+            lopen=falses(DX),
+            uopen=falses(DX),
+        ) for r in rules_suprb
+    ]
+
+    # Note that SupRB has an implicit default rule (i.e. 0 is predicted whenever
+    # no other rule matches).
+    model = rsmodel(T, condset, preds; add_defrule=true, (; xmin, xmax)...)
+
+    @assert length(model.conditions) == length(rules_suprb) + 1
+    @assert count(x -> x.isdefault, model.local_models) == 1
+
+    return model
+end
+
+rsmodel(fitresult; kwargs...) = rsmodel(Float32, fitresult; kwargs...)
 
 function history(fitresult::DTResult, X, y, dgp)
     nnodesmaxmax = fitresult.pymodel_unpruned.tree_.node_count
