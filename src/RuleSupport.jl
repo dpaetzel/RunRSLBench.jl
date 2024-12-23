@@ -33,82 +33,6 @@ function inverse_transform_interval(interval::Intervals.Interval, xmin, xmax)
     )
 end
 
-"""
-    rules(type, fitresult)
-
-Extract interval-based rules from the `fitresult` assuming that it was generated
-by a model of type `type`.
-
-The rules are returned in a named tuple containing at least the name `intervals`
-for the rules' conditions.
-"""
-function rules end
-
-function rules(::Type{XCSFRegressor}, fitresult; xmin=0.0, xmax=1.0)
-    pyxcsf = fitresult
-    return_condition = true
-    return_action = true
-    return_prediction = true
-    json_pop = pyxcsf.json(return_condition, return_action, return_prediction)
-    rules_ = JSON.parse(json_pop)["classifiers"]
-
-    lowers = []
-    uppers = []
-    preds = []
-
-    for rule in rules_
-        cond = rule["condition"]
-
-        if cond["type"] == "hyperrectangle_csr"
-            center = convert(Array, rule["condition"]["center"])
-            spread = convert(Array, rule["condition"]["spread"])
-            lower = center - spread
-            upper = center + spread
-        else
-            error("bounds_ only exists for hyperrectangular CSR conditions")
-        end
-
-        pred = rule["prediction"]["prediction"][1]
-
-        push!(lowers, lower)
-        push!(uppers, upper)
-        push!(preds, pred)
-    end
-
-    DX = length(lowers[1])
-    intervals = collect(
-        map(
-            (l, u) -> Intervals.Interval(
-                l,
-                u;
-                # Preen's implementation's center spread intervals are fully
-                # closed.
-                lopen=falses(DX),
-                uopen=falses(DX),
-            ),
-            lowers,
-            uppers,
-        ),
-    )
-
-    # Manually add this XCSF implementation's implicit default rule.
-    #
-    # Note that similar to score(), if the match set is empty for a given
-    # sample, the prediction will be set to zeros.
-    push!(
-        intervals,
-        Intervals.Interval(
-            fill(xmin, DX),
-            fill(xmax, DX);
-            lopen=falses(DX),
-            uopen=falses(DX),
-        ),
-    )
-    push!(preds, 0.0)
-
-    return (; intervals=intervals, predictions=preds)
-end
-
 # Symbols used to keep track of where we went in the tree.
 _leq_threshold = :<=
 _gt_threshold = :>
@@ -539,6 +463,65 @@ function rsmodel(
     @assert count(x -> x.isdefault, model.local_models) == 1
 
     return model
+end
+
+function rsmodel(
+    ::Type{T},
+    fitresult::XCSFResult;
+    xmin::T=zero(T),
+    xmax::T=one(T),
+) where {T<:Real}
+    return_condition = true
+    return_action = true
+    return_prediction = true
+    json_pop = fitresult.pymodel.json(
+        return_condition,
+        return_action,
+        return_prediction,
+    )
+    rules_ = JSON.parse(json_pop)["classifiers"]
+
+    lowers = Vector{Vector{Float64}}(undef, length(rules_))
+    uppers = Vector{Vector{Float64}}(undef, length(rules_))
+    preds = Vector{Float64}(undef, length(rules_))
+
+    for idx in eachindex(rules_)
+        rule = rules_[idx]
+        cond = rule["condition"]
+
+        if cond["type"] == "hyperrectangle_csr"
+            center = convert(Array, rule["condition"]["center"])
+            spread = convert(Array, rule["condition"]["spread"])
+            lower = center - spread
+            upper = center + spread
+        else
+            error("bounds_ only exists for hyperrectangular CSR conditions")
+        end
+
+        pred = only(rule["prediction"]["prediction"])
+
+        lowers[idx] = lower
+        uppers[idx] = upper
+        preds[idx] = pred
+    end
+
+    DX = length(lowers[1])
+    condset = collect(
+        map(
+            (l, u) -> Intervals.Interval(
+                l,
+                u;
+                # Preen's implementation's center spread intervals are fully
+                # closed.
+                lopen=falses(DX),
+                uopen=falses(DX),
+            ),
+            lowers,
+            uppers,
+        ),
+    )
+
+    return rsmodel(T, condset, preds; add_defrule=true, (; xmin, xmax)...)
 end
 
 rsmodel(fitresult; kwargs...) = rsmodel(Float32, fitresult; kwargs...)

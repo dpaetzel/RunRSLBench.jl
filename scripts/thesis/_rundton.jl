@@ -280,7 +280,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         if alg == "XCSF"
                             @warn "Move this to new interface"
                             train =
-                                fitted_params(mach).model.get_metrics()["train"]
+                                fitted_params(mach).model.pymodel.get_metrics()["train"]
                             broadcast(
                                 (metric, step) -> logmetric(
                                     mlf,

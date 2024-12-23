@@ -1,4 +1,4 @@
-import RunRSLBench.XCSF: XCSFRegressor
+import RunRSLBench.XCSF: XCSFRegressor, XCSFResult
 XCSF = XCSFRegressor
 
 hpsfixed(::Type{XCSF}, N; testonly=false) = NamedTuple(
@@ -99,8 +99,8 @@ The rate of overall fitness progress that has been made during the last
   (rounded up and at least 1). `0.1` means that we consider the 10% last
   iterations.
 """
-function convergencescore(::XCSF, model; rate_iters::Real=0.1)
-    iterfitness = model.get_metrics()["train"]
+function convergencescore(::XCSF, model::XCSFResult; rate_iters::Real=0.1)
+    iterfitness = model.pymodel.get_metrics()["train"]
 
     # TODO Reduce duplication with SupRB
     n_iter = length(iterfitness)

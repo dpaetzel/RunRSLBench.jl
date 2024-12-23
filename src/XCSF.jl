@@ -6,7 +6,7 @@ using PyCall
 using Random
 using Tables
 
-export XCSFRegressor
+export XCSFRegressor, XCSFResult
 
 const PYXCSF = PyNULL()
 const PYEarlyStoppingCallback = PyNULL()
@@ -15,6 +15,10 @@ function __init__()
     copy!(PYXCSF, pyimport("xcsf")["XCS"])
     copy!(PYEarlyStoppingCallback, pyimport("xcsf")["EarlyStoppingCallback"])
     return nothing
+end
+
+struct XCSFResult
+    pymodel
 end
 
 # Defines the XCSF struct, a clean! method and a keyword constructor.
@@ -85,7 +89,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     N, DX = size(Xmat)
     n_trials_per_epoch = Int(ceil(model.max_trials / 20))
     # TODO Add remaining relevant parameters here
-    model_ = PYXCSF(;
+    pymodel = PYXCSF(;
         x_dim=DX,
         y_dim=1,
         # 1 for supervised learning.
@@ -146,7 +150,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         # TODO Support more than just constant models
         prediction=Dict("type" => "constant"),
     )
-    model_.fit(
+    pymodel.fit(
         Xmat,
         y;
         verbose=false,
@@ -175,9 +179,10 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         ],
     )
 
-    fitresult = model_
+    # TODO Add compaction
+    fitresult = XCSFResult(pymodel)
     cache = nothing
-    report = NamedTuple([Symbol(k) => v for (k, v) in model_.get_metrics()])
+    report = NamedTuple([Symbol(k) => v for (k, v) in pymodel.get_metrics()])
     report = merge(report, (; n_iter=report.trials[end]))
 
     return fitresult, cache, report
@@ -185,10 +190,9 @@ end
 
 function MMI.predict(model::XCSFRegressor, fitresult, Xnew)
     Xnewmat = Tables.matrix(Xnew)
-    model_ = fitresult
     # Note that similar to score(), if the match set is empty for a given
     # sample, the prediction will be set to zeros.
-    yhat = model_.predict(Xnewmat)
+    yhat = fitresult.pymodel.predict(Xnewmat)
     return vec(yhat)
 end
 
