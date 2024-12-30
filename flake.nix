@@ -20,6 +20,8 @@
       url = "github:heidmic/suprb";
       flake = false;
     };
+
+    xcsfSrc.url = "github:dpaetzel/xcsf/all-checkpoints";
   };
 
   nixConfig = {
@@ -36,6 +38,7 @@
       systems,
       suprbSrc,
       imodelsFlake,
+      xcsfSrc,
       ...
     }@inputs:
     let
@@ -50,7 +53,7 @@
             overlays = [
               overlays.overlays.mydefaults
               imodelsFlake.overlays.imodels
-              overlays.overlays.xcsf
+              xcsfSrc.overlays.xcsf
               (final: prev: {
                 pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
                   (python-final: python-prev: {

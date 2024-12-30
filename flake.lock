@@ -28,6 +28,22 @@
         "type": "github"
       }
     },
+    "dSFMTSource": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1604967407,
+        "narHash": "sha256-ziQgCyHl1LWT2s4t/9jLfWkS/7ndWnF9KmYM6/x3a/c=",
+        "owner": "MersenneTwister-Lab",
+        "repo": "dSFMT",
+        "rev": "6929b76f2ab07e6302f8daece28045d5bec6ff5c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "MersenneTwister-Lab",
+        "repo": "dSFMT",
+        "type": "github"
+      }
+    },
     "dSFMTSrc": {
       "flake": false,
       "locked": {
@@ -55,11 +71,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1731407985,
-        "narHash": "sha256-CnkW+Bigb4ocHtUXoRZ3PBlpGuRNFgHYK0IDk7SNyDg=",
+        "lastModified": 1733788855,
+        "narHash": "sha256-sGn4o9KFoGRSWDQlBKpv8dkNQ2/ODS9APopZD1/FP2Y=",
         "owner": "cachix",
         "repo": "devenv",
-        "rev": "9d3bf4d4c3fef89d2b6b29ebd64047a29ee932ea",
+        "rev": "d59fee8696cd48f69cf79f65992269df9891ba86",
         "type": "github"
       },
       "original": {
@@ -212,6 +228,23 @@
         "type": "github"
       }
     },
+    "kerasTunerSrc_3": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1636132191,
+        "narHash": "sha256-DOMAz7Yjb3vfKYqjnhJZYhV1hrTgeOzkHc48XHUNrmM=",
+        "owner": "keras-team",
+        "repo": "keras-tuner",
+        "rev": "4146d8e3182df6c4ce928e853a7b3c977ab00034",
+        "type": "github"
+      },
+      "original": {
+        "owner": "keras-team",
+        "ref": "1.1.0",
+        "repo": "keras-tuner",
+        "type": "github"
+      }
+    },
     "ktLegacySrc": {
       "flake": false,
       "locked": {
@@ -229,6 +262,22 @@
       }
     },
     "ktLegacySrc_2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1681342857,
+        "narHash": "sha256-kuyQzuiCLWd2SNwSv/U5yJR3+hM2pfYX0B5tUzfdwFk=",
+        "owner": "haifeng-jin",
+        "repo": "kt-legacy",
+        "rev": "24ee09049fc73bb6d1933f17bf853f4e0ca948c6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "haifeng-jin",
+        "repo": "kt-legacy",
+        "type": "github"
+      }
+    },
+    "ktLegacySrc_3": {
       "flake": false,
       "locked": {
         "lastModified": 1681342857,
@@ -341,6 +390,22 @@
         "type": "github"
       }
     },
+    "nixpkgs_4": {
+      "locked": {
+        "lastModified": 1728927814,
+        "narHash": "sha256-adkLknNh96Yj2w6R37rsF6IgX14TqybLmGcmAf1AxmE=",
+        "owner": "dpaetzel",
+        "repo": "nixpkgs",
+        "rev": "f395c1507b16fc128edb49e228815741405820ae",
+        "type": "github"
+      },
+      "original": {
+        "owner": "dpaetzel",
+        "ref": "update-clipmenu",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "overlays": {
       "inputs": {
         "kerasTunerSrc": "kerasTunerSrc",
@@ -383,6 +448,26 @@
         "type": "github"
       }
     },
+    "overlays_3": {
+      "inputs": {
+        "kerasTunerSrc": "kerasTunerSrc_3",
+        "ktLegacySrc": "ktLegacySrc_3"
+      },
+      "locked": {
+        "lastModified": 1730279895,
+        "narHash": "sha256-AVmQ3wNhMsDIoLzXE16On+OZQ5hOd+Zx5NcWsoSRPr4=",
+        "owner": "dpaetzel",
+        "repo": "overlays",
+        "rev": "6af48ca67dcc4abd7ee5592592b358df96fa0497",
+        "type": "github"
+      },
+      "original": {
+        "owner": "dpaetzel",
+        "ref": "master",
+        "repo": "overlays",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "devenv": "devenv",
@@ -390,7 +475,8 @@
         "nixpkgs": "nixpkgs_3",
         "overlays": "overlays_2",
         "suprbSrc": "suprbSrc",
-        "systems": "systems"
+        "systems": "systems",
+        "xcsfSrc": "xcsfSrc_2"
       }
     },
     "suprbSrc": {
@@ -427,15 +513,36 @@
     "xcsfSrc": {
       "flake": false,
       "locked": {
-        "lastModified": 1730740997,
-        "narHash": "sha256-vfL7Gph22/nzf8z7SsS9kpIn57di/aURcdt5jo6KX4E=",
+        "lastModified": 1733162483,
+        "narHash": "sha256-xJhrgbH0/2vqqRwpbaTfBEW9Ec3pqsv9qVCfMtBKwhw=",
         "owner": "xcsf-dev",
         "repo": "xcsf",
-        "rev": "bf77fa514431eba4247c6eb0417638d96bf18951",
+        "rev": "3499a32104ce74dc53905440def3297768897980",
         "type": "github"
       },
       "original": {
         "owner": "xcsf-dev",
+        "repo": "xcsf",
+        "type": "github"
+      }
+    },
+    "xcsfSrc_2": {
+      "inputs": {
+        "dSFMTSource": "dSFMTSource",
+        "nixpkgs": "nixpkgs_4",
+        "overlays": "overlays_3"
+      },
+      "locked": {
+        "lastModified": 1735577683,
+        "narHash": "sha256-APs5oBTi1fvmEkSCSDR5BQ9pTAnTkclYToz0j6e+cU0=",
+        "owner": "dpaetzel",
+        "repo": "xcsf",
+        "rev": "060fbe94a5d905c5b5d1afaa042ec7bb33f01679",
+        "type": "github"
+      },
+      "original": {
+        "owner": "dpaetzel",
+        "ref": "all-checkpoints",
         "repo": "xcsf",
         "type": "github"
       }
