@@ -91,10 +91,10 @@ end
 
 function MMI.predict(model::DTRegressor, fitresult, Xnew; unpruned=false)
     Xnewmat = Tables.matrix(Xnew)
-    yhat = if unpruned || isnothing(fitresult.pruned)
-        fitresult.unpruned.predict(Xnewmat)
+    yhat = if unpruned || isnothing(fitresult.pymodel_pruned)
+        fitresult.pymodel_unpruned.predict(Xnewmat)
     else
-        fitresult.pruned.predict(Xnewmat)
+        fitresult.pymodel_pruned.predict(Xnewmat)
     end
     return vec(yhat)
 end
