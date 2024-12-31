@@ -102,8 +102,11 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
     rmses_dgp = Dict()
     for (seedtest, (X_test, y_test, _)) in datas_test
         y_test_pred_dgp = output_mean(dgp, X_test)
-        maes_dgp[seedtest] = mae(y_test_pred_dgp, y_test)
-        rmses_dgp[seedtest] = rmse(y_test_pred_dgp, y_test)
+        # Have to apply the standardization transformation to unstandardized DGP
+        # outputs.
+        y_test_pred_dgp_stdz = MLJ.transform(mach_stdz, y_test_pred_dgp)
+        maes_dgp[seedtest] = mae(y_test_pred_dgp_stdz, y_test)
+        rmses_dgp[seedtest] = rmse(y_test_pred_dgp_stdz, y_test)
     end
 
     type_model = if alg == "XCSF"
