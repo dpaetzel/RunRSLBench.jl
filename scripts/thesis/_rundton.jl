@@ -187,7 +187,12 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     fitresult = fitted_params(mach)
 
                     # Transform final model for analysis.
-                    rsm = rsmodel(Float32, fitresult)
+                    rsm = rsmodel(
+                        Float32,
+                        fitresult;
+                        xmin=dgp.x_min,
+                        xmax=dgp.x_max,
+                    )
                     condset = rsm.conditions
 
                     @warn "Add check whether predict of rsm is close to predict of mach"
@@ -202,15 +207,14 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     @info "Logged convscore=$convscore."
 
                     @info "Logging optimization history …"
-                    hstry = history(fitresult, X, y, dgp)
+                    hstry = history(fitresult, report(mach), X, y, dgp)
                     for metric in propertynames(hstry)
                         for (step, val) in
                             enumerate(getproperty(hstry, metric))
-                            mname = string(metric)[1:(end - 1)]
                             logmetric(
                                 mlf,
                                 mlfrun,
-                                "alg.$mname",
+                                "alg.$metric",
                                 val;
                                 step=step,
                             )
@@ -237,7 +241,12 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         if alg == "DT"
                             ax = Axis(fig[1, 3])
                             for cond in
-                                rsmodel(fitresult; unpruned=true).conditions
+                                rsmodel(
+                                fitresult;
+                                unpruned=true,
+                                xmin=dgp.x_min,
+                                xmax=dgp.x_max,
+                            ).conditions
                                 poly!(ax, cond; args_poly_condset...)
                             end
                         end

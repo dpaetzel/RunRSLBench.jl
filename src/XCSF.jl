@@ -10,10 +10,12 @@ export XCSFRegressor, XCSFResult
 
 const PYXCSF = PyNULL()
 const PYEarlyStoppingCallback = PyNULL()
+const PYSnapshotCallback = PyNULL()
 
 function __init__()
     copy!(PYXCSF, pyimport("xcsf")["XCS"])
     copy!(PYEarlyStoppingCallback, pyimport("xcsf")["EarlyStoppingCallback"])
+    copy!(PYSnapshotCallback, pyimport("xcsf")["SnapshotCallback"])
     return nothing
 end
 
@@ -78,6 +80,9 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     x_max::Float64 = 1.1
     # RNG.
     rng::Union{AbstractRNG,Integer} = Random.GLOBAL_RNG
+    # Number of snapshots to take of XCSF's population and return in the report.
+    # Whenever a snapshot is taken, early stopping is considered as well.
+    n_snapshots::Int = 100::(_ >= 0)
 end
 
 # https://github.com/JuliaAI/DecisionTree.jl/blob/8d565b562887f081c5076496b610dbea4c56dca9/src/DecisionTree.jl#L158
@@ -87,7 +92,12 @@ mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     Xmat = Tables.matrix(X)
     N, DX = size(Xmat)
-    n_trials_per_epoch = Int(ceil(model.max_trials / 20))
+    # We assess performance and take model snapshots `model.n_snapshots` times
+    # during training (relevant for Early Stopping). If more assessments than
+    # trials are requested, we simply make one assessment per trial.
+    n_trials_per_epoch =
+        Int(ceil(model.max_trials / min(model.n_snapshots, model.max_trials)))
+
     # TODO Add remaining relevant parameters here
     pymodel = PYXCSF(;
         x_dim=DX,
@@ -102,8 +112,6 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
         pop_init=model.pop_init,
         max_trials=model.max_trials,
-        # We assess performance 20 times during training (relevant for Early
-        # Stopping). This is a rather arbitrary number.
         perf_trials=n_trials_per_epoch,
         pop_size=model.pop_size,
         set_subsumption=model.set_subsumption,
@@ -150,42 +158,63 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         # TODO Support more than just constant models
         prediction=Dict("type" => "constant"),
     )
-    pymodel.fit(
-        Xmat,
-        y;
-        verbose=false,
-        callbacks=[
-            PYEarlyStoppingCallback(;
-                # Which metric to monitor: {"train", "val"}. We simply monitor
-                # train because we do not train-val split for now.
-                monitor="train",
-                # Trials with no improvement after which training will be stopped.
-                # Note that early stopping is checked only after each epoch
-                # anyways so we choose a number of epochs here.
-                patience=2 * n_trials_per_epoch,
-                # Whether to restore the best population after terminating. For
-                # now I'll assume that compaction happens in the end and we
-                # don't want do undo sensible stuff like that.
-                # TODO Evaluate whether `restore_best` should be `true`.
-                restore_best=true,
-                # Minimum change to qualify as an improvement.
-                min_delta=0,
-                # Trials to wait before starting to monitor improvement.
-                start_from=0,
-                # Whether to display when an action is taken.
-                # TODO Disable this, for debugging only
-                verbose=verbosity >= 10,
-            ),
-        ],
+
+    earlystoppingcallback = PYEarlyStoppingCallback(;
+        # Which metric to monitor: {"train", "val"}. We simply monitor
+        # train because we do not train-val split for now.
+        monitor="train",
+        # Trials with no improvement after which training will be stopped.
+        # Note that early stopping is checked only after each epoch
+        # anyways so we choose a number of epochs here.
+        patience=2 * n_trials_per_epoch,
+        # Whether to restore the best population after terminating. For
+        # now I'll assume that compaction happens in the end and we
+        # don't want do undo sensible stuff like that.
+        # TODO Evaluate whether `restore_best` should be `true`.
+        restore_best=true,
+        # Minimum change to qualify as an improvement.
+        min_delta=0,
+        # Trials to wait before starting to monitor improvement.
+        start_from=0,
+        # Whether to display when an action is taken.
+        # TODO Disable this, for debugging only
+        verbose=verbosity >= 10,
     )
 
-    # TODO Add compaction
-    fitresult = XCSFResult(pymodel)
-    cache = nothing
-    report = NamedTuple([Symbol(k) => v for (k, v) in pymodel.get_metrics()])
-    report = merge(report, (; n_iter=report.trials[end]))
+    (; fitresult, cache, report) =
+        mktempdir(; prefix="xcsf_snapshots_") do path
+            snapshotcallback = PYSnapshotCallback(;
+                dirpath=path,
+                save_freq=n_trials_per_epoch,
+                verbose=false,
+            )
+            pymodel.fit(
+                Xmat,
+                y;
+                verbose=false,
+                callbacks=[earlystoppingcallback, snapshotcallback],
+            )
 
-    return fitresult, cache, report
+            snapshots = XCSFResult[]
+            for fname in readdir(path)
+                fpath = path * "/" * fname
+                snapshot = PYXCSF()
+                snapshot.load(fpath)
+                push!(snapshots, XCSFResult(snapshot))
+            end
+
+            # TODO Add compaction
+            fitresult = XCSFResult(pymodel)
+            cache = nothing
+            report = NamedTuple([
+                Symbol(k) => v for (k, v) in pymodel.get_metrics()
+            ])
+            report =
+                merge(report, (; n_iter=report.trials[end]), (; snapshots))
+            return (; fitresult, cache, report)
+        end
+
+    return (; fitresult, cache, report)
 end
 
 function MMI.predict(model::XCSFRegressor, fitresult, Xnew)

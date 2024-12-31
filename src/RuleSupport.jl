@@ -191,7 +191,7 @@ function _rules(;
     children_right[children_right .>= 0] .+= 1
 
     # Aggregate rules here.
-    intervals = []
+    intervals = Intervals.Interval[]
     preds = []
     exps = []
 
@@ -337,8 +337,8 @@ function rsmodel(
     ::Type{T},
     fitresult::DTResult;
     unpruned=false,
-    xmin=zero(T),
-    xmax=one(T),
+    xmin,
+    xmax,
     nnodesmax=nothing,
 ) where {T<:Real}
     pymodel = if unpruned
@@ -363,7 +363,7 @@ function rsmodel(
     local rs =
         _rules(DTRegressor, pymodel; nnodesmax=nnodesmax, xmin=xmin, xmax=xmax)
 
-    return rsmodel(T, rs.intervals, rs.preds; add_defrule=add_defrule)
+    return rsmodel(T, rs.intervals, rs.preds; (; add_defrule, xmin, xmax)...)
 end
 
 """
@@ -372,8 +372,8 @@ with number type `T`. Local models will have variance 0.
 """
 function rsmodel(
     ::Type{T},
-    condset::AbstractVector{<:Intervals.Interval{<:Real}},
-    preds::AbstractVector{<:Real};
+    condset::AbstractVector,
+    preds::AbstractVector;
     add_defrule::Bool,
     xmin::T=zero(T),
     xmax::T=one(T),
@@ -468,8 +468,8 @@ end
 function rsmodel(
     ::Type{T},
     fitresult::XCSFResult;
-    xmin::T=zero(T),
-    xmax::T=one(T),
+    xmin::T,
+    xmax::T,
 ) where {T<:Real}
     return_condition = true
     return_action = true
@@ -526,39 +526,63 @@ end
 
 rsmodel(fitresult; kwargs...) = rsmodel(Float32, fitresult; kwargs...)
 
-function history(fitresult::DTResult, X, y, dgp)
+function history(fitresult::DTResult, report, X, y, dgp)
     nnodesmaxmax = fitresult.pymodel_unpruned.tree_.node_count
-    disss = []
-    maes = []
-    rmses = []
+    @warn "Consider to prune each intermediate tree as well"
+    models = Models.Model[]
     for nnodesmax in 1:nnodesmaxmax
-        local model = rsmodel(fitresult; unpruned=true, nnodesmax=nnodesmax)
+        push!(
+            models,
+            rsmodel(
+                fitresult;
+                unpruned=true,
+                nnodesmax=nnodesmax,
+                xmin=dgp.x_min,
+                xmax=dgp.x_max,
+            ),
+        )
+    end
 
+    return history(models, X, y, dgp)
+end
+
+function history(models::AbstractVector, X, y, dgp)
+    disss = Vector{eltype(X)}(undef, length(models))
+    maes = Vector{eltype(y)}(undef, length(models))
+    rmses = Vector{eltype(y)}(undef, length(models))
+    for (idx, model) in enumerate(models)
         # Note that we duck type this; `X` may actually not be a table and then
         # this fails. Note further that `Tables.matrix(X)'` does not copy
         # anything and is thus really fast (other than `Tables.matrix(X;
         # transpose=true)`).
         ypred = output_mean(model, Tables.matrix(X)')
-        push!(maes, MLJ.mae(y, ypred))
-        push!(rmses, MLJ.rmse(y, ypred))
+        maes[idx] = MLJ.mae(y, ypred)
+        rmses[idx] = MLJ.rmse(y, ypred)
 
-        diss = ScoresLiterate.dissim(
+        disss[idx] = ScoresLiterate.dissim(
             dgp.conditions,
             model.conditions,
             Tables.matrix(X)',
         )
-        push!(disss, diss)
-
-        # TODO Also
     end
-    return (; disss, maes, rmses)
+    return (; diss=disss, mae=maes, rmse=rmses)
 end
 
-function history(fitresult::XCSFResult, X, y, dgp)
-    return error("Not implemented yet")
+function history(fitresult::XCSFResult, report, X, y, dgp)
+    @warn "Consider to prune each intermediate population as well"
+    models = rsmodel.(report.snapshots; xmin=dgp.x_min, xmax=dgp.x_max)
+    hstry = history(models, X, y, dgp)
+    hstry = merge(
+        hstry,
+        [
+            Symbol("internal.$key") => value for
+            (key, value) in pairs(fitresult.pymodel.get_metrics())
+        ],
+    )
+    return hstry
 end
 
-function history(fitresult::SupRBResult, X, y, dgp)
+function history(fitresult::SupRBResult, report, X, y, dgp)
     return error("Not implemented yet")
 end
 
