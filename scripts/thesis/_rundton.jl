@@ -195,7 +195,17 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     )
                     condset = rsm.conditions
 
-                    @warn "Add check whether predict of rsm is close to predict of mach"
+                    # Check whether predict of extracted `RSLModels.Model` is
+                    # close to predict of original machine. We're OK with approx
+                    # here because the RSLModel may use Float32 while the Python
+                    # code uses Float64.
+                    y_rsm = output_mean(rsm, Tables.matrix(X)')
+                    y_mach = MLJ.predict(mach, X)
+                    if !(y_rsm ≈ y_mach)
+                        println("!(y_rsm ≈ y_mach)")
+                        Main.@infiltrate
+                        error("Infiltrated")
+                    end
 
                     nrules = length(condset)
                     logmetric(mlf, mlfrun, "nrules", nrules)
