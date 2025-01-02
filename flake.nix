@@ -17,7 +17,10 @@
     };
 
     suprbSrc = {
-      url = "github:heidmic/suprb";
+      # url = "github:heidmic/suprb";
+      # url = "github:dpaetzel/suprb/improve-es-early-stop";
+      # url = "github:dpaetzel/suprb/add-percentiles-to-defaultlogger";
+      url = "github:dpaetzel/suprb/log-elitist-genomes";
       flake = false;
     };
 

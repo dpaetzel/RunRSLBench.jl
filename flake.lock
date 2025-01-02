@@ -482,15 +482,16 @@
     "suprbSrc": {
       "flake": false,
       "locked": {
-        "lastModified": 1731938328,
-        "narHash": "sha256-ZwBGThAoNGOeCxrj+07nQYsK4hfOU4v9D2vrhJFV4DM=",
-        "owner": "heidmic",
+        "lastModified": 1735829468,
+        "narHash": "sha256-FZqaEDC19d3REEvqgiXvDVSeUHOpnKOBoYdLe6bDZFo=",
+        "owner": "dpaetzel",
         "repo": "suprb",
-        "rev": "dc2274d891c1084da9429a80ae0b9472d8b8e5ea",
+        "rev": "e1129cad4fc5952d2b8a8420ec243433f9742e54",
         "type": "github"
       },
       "original": {
-        "owner": "heidmic",
+        "owner": "dpaetzel",
+        "ref": "log-elitist-genomes",
         "repo": "suprb",
         "type": "github"
       }
@@ -533,11 +534,11 @@
         "overlays": "overlays_3"
       },
       "locked": {
-        "lastModified": 1735577683,
-        "narHash": "sha256-APs5oBTi1fvmEkSCSDR5BQ9pTAnTkclYToz0j6e+cU0=",
+        "lastModified": 1735637515,
+        "narHash": "sha256-PnGSfFLgRtDkDElpkv7j48j5VXKICmJU9N/MU3XSFbs=",
         "owner": "dpaetzel",
         "repo": "xcsf",
-        "rev": "060fbe94a5d905c5b5d1afaa042ec7bb33f01679",
+        "rev": "c9f6407d202b20d866780fb691522098481cfde6",
         "type": "github"
       },
       "original": {

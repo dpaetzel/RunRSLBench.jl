@@ -431,9 +431,22 @@ function rsmodel(
     xmin::T,
     xmax::T,
 ) where {T<:Real}
-    pymodel = fitresult.pymodel
-    rules_suprb = pymodel.elitist_.pool[pymodel.elitist_.genome]
+    return rsmodel(
+        T,
+        fitresult.pymodel.elitist_.pool,
+        fitresult.pymodel.elitist_.genome;
+        (; xmin, xmax)...,
+    )
+end
 
+function rsmodel(
+    ::Type{T},
+    pool::Vector{PyObject},
+    genome::AbstractVector{Bool};
+    xmin::T,
+    xmax::T,
+) where {T<:Real}
+    rules_suprb = pool[genome]
     # Sanity check, we currenty only support `OrderedBound` here
     if !startswith(string(rules_suprb[1].match), "PyObject OrderedBound(")
         throw(
@@ -612,7 +625,25 @@ function history(fitresult::XCSFResult, report, X, y, dgp)
 end
 
 function history(fitresult::SupRBResult, report, X, y, dgp)
-    return error("Not implemented yet")
+    genomes = fitresult.pymodel.logger_.metrics_["elitist_genome"]
+    size_pool = length(fitresult.pymodel.pool_)
+    for key in keys(genomes)
+        nmissing = max(0, size_pool - length(genomes[key]))
+        genomes[key] = vcat(genomes[key], falses(nmissing))
+    end
+    genomes = [genomes[k] for k in sort(collect(keys(genomes)))]
+
+    models =
+        rsmodel.(
+            Ref(Float32),
+            Ref(fitresult.pymodel.pool_),
+            genomes;
+            xmin=dgp.x_min,
+            xmax=dgp.x_max,
+        )
+
+    hstry = history(models, X, y, dgp)
+    return hstry
 end
 
 end
