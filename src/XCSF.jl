@@ -209,6 +209,16 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
             report = NamedTuple([
                 Symbol(k) => v for (k, v) in pymodel.get_metrics()
             ])
+
+            # Directory listing may not have the correct ordering, sort
+            # snapshots in the same order as the other metrics.
+            times = [s.pymodel.time() for s in snapshots]
+            perm = [findfirst(==(x), times) for x in report.trials]
+            snapshots = snapshots[perm]
+            @assert all(
+                [s.pymodel.time() for s in snapshots] .== report.trials,
+            )
+
             report =
                 merge(report, (; n_iter=report.trials[end]), (; snapshots))
             return (; fitresult, cache, report)
