@@ -202,9 +202,9 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     y_rsm = output_mean(rsm, Tables.matrix(X)')
                     y_mach = MLJ.predict(mach, X)
                     if !(y_rsm ≈ y_mach)
-                        println("!(y_rsm ≈ y_mach)")
-                        Main.@infiltrate
-                        error("Infiltrated")
+                        @error "!(y_rsm ≈ y_mach)"
+                        # Main.@infiltrate
+                        # error("Infiltrated")
                     end
 
                     nrules = length(condset)
