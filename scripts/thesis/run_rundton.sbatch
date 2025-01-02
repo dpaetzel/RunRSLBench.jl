@@ -24,8 +24,11 @@ echo hostname=$(hostname)
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just rundton DT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just rundton XCSF $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "
 srun nix develop --impure --command bash -c "
-    just rundton XCSF $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just rundton SupRB $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+"
+srun nix develop --impure --command bash -c "
+    just rundton DT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "
