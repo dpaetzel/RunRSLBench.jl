@@ -592,6 +592,7 @@ function history(models::AbstractVector, X, y, dgp)
     disss = Vector{eltype(X)}(undef, length(models))
     maes = Vector{eltype(y)}(undef, length(models))
     rmses = Vector{eltype(y)}(undef, length(models))
+    nrules = Vector{Int}(undef, length(models))
     for (idx, model) in enumerate(models)
         # Note that we duck type this; `X` may actually not be a table and then
         # this fails. Note further that `Tables.matrix(X)'` does not copy
@@ -606,8 +607,9 @@ function history(models::AbstractVector, X, y, dgp)
             model.conditions,
             Tables.matrix(X)',
         )
+        nrules[idx] = length(model.conditions)
     end
-    return (; diss=disss, mae=maes, rmse=rmses)
+    return (; diss=disss, mae=maes, rmse=rmses, nrules)
 end
 
 function history(fitresult::XCSFResult, report, X, y, dgp)
@@ -641,9 +643,25 @@ function history(fitresult::SupRBResult, report, X, y, dgp)
             xmin=dgp.x_min,
             xmax=dgp.x_max,
         )
-
     hstry = history(models, X, y, dgp)
+    hstry = merge(
+        hstry,
+        [
+            Symbol("internal.$key") =>
+                _intdicttovec(fitresult.pymodel.logger_.metrics_[key]) for
+            key in ["elitist_fitness", "elitist_error", "elitist_complexity"]
+        ],
+    )
+
     return hstry
+end
+
+"""
+Transforms a `Dict{Int,T}` to a `Vector{T}`, keeping the order defined by the
+`Int` keys. SupRB's logging gives me such `Dict`s but I want `Vector`s.
+"""
+function _intdicttovec(dict)
+    return [dict[k] for k in sort(collect(keys(dict)))]
 end
 
 end
