@@ -166,12 +166,13 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         # Trials with no improvement after which training will be stopped.
         # Note that early stopping is checked only after each epoch
         # anyways so we choose a number of epochs here.
-        patience=2 * n_trials_per_epoch,
+        patience=5 * n_trials_per_epoch,
         # Whether to restore the best population after terminating. For
         # now I'll assume that compaction happens in the end and we
         # don't want do undo sensible stuff like that.
-        # TODO Evaluate whether `restore_best` should be `true`.
-        restore_best=true,
+        # TODO Pretty sure that restore_best is broken (restores a very bad
+        # population predicting 0 everywhere?!)
+        # restore_best=true,
         # Minimum change to qualify as an improvement.
         min_delta=0,
         # Trials to wait before starting to monitor improvement.
@@ -191,8 +192,9 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
             pymodel.fit(
                 Xmat,
                 y;
-                verbose=false,
-                callbacks=[earlystoppingcallback, snapshotcallback],
+                verbose=true,
+                # earlystoppingcallback,
+                callbacks=[snapshotcallback],
             )
 
             snapshots = XCSFResult[]
