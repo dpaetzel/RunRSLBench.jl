@@ -337,8 +337,8 @@ function rsmodel(
     ::Type{T},
     fitresult::DTResult;
     unpruned=false,
-    xmin,
-    xmax,
+    xmin::T,
+    xmax::T,
     nnodesmax=nothing,
 ) where {T<:Real}
     pymodel = if unpruned
@@ -428,8 +428,8 @@ end
 function rsmodel(
     ::Type{T},
     fitresult::SupRBResult;
-    xmin::T=zero(T),
-    xmax::T=one(T),
+    xmin::T,
+    xmax::T,
 ) where {T<:Real}
     pymodel = fitresult.pymodel
     rules_suprb = pymodel.elitist_.pool[pymodel.elitist_.genome]
@@ -461,9 +461,23 @@ function rsmodel(
         ) for r in rules_suprb
     ]
 
+    errors = [r.error_ for r in rules_suprb]
+    exps = [r.experience_ for r in rules_suprb]
+    # SupRB's `experience_calculation` can be ignored because that's only
+    # relevant if experience capping is done or similar; we always use the
+    # standard SupRB for now.
+    coefsmix = (1 ./ errors) .* exps
+
     # Note that SupRB has an implicit default rule (i.e. 0 is predicted whenever
     # no other rule matches).
-    model = rsmodel(T, condset, preds; add_defrule=true, (; xmin, xmax)...)
+    model = rsmodel(
+        T,
+        condset,
+        preds,
+        coefsmix;
+        add_defrule=true,
+        (; xmin, xmax)...,
+    )
 
     @assert length(model.conditions) == length(rules_suprb) + 1
     @assert count(x -> x.isdefault, model.local_models) == 1
