@@ -363,7 +363,17 @@ function rsmodel(
     local rs =
         _rules(DTRegressor, pymodel; nnodesmax=nnodesmax, xmin=xmin, xmax=xmax)
 
-    return rsmodel(T, rs.intervals, rs.preds; (; add_defrule, xmin, xmax)...)
+    # Since non-default rules do not overlap in DT models, mixing coefficients
+    # are only relevant if a default rule is added and even in that case they
+    # only need to be magnitudes larger than the mixing coefficient of the
+    # default rule.
+    return rsmodel(
+        T,
+        rs.intervals,
+        rs.preds,
+        fill(one(T), length(rs.intervals));
+        (; add_defrule, xmin, xmax)...,
+    )
 end
 
 """
@@ -373,23 +383,19 @@ with number type `T`. Local models will have variance 0.
 function rsmodel(
     ::Type{T},
     condset::AbstractVector,
-    preds::AbstractVector;
+    preds::AbstractVector,
+    coefsmix::AbstractVector;
     add_defrule::Bool,
     xmin::T=zero(T),
     xmax::T=one(T),
 ) where {T<:Real}
     condset = convert.(Intervals.Interval{T}, condset)
+    coefsmix = convert.(T, coefsmix)
     means_lomo = convert.(T, preds)
     K = length(means_lomo)
 
-    # Zero variance because DTs do not model uncertainty.
+    # Zero variance because uncertainty is not modelled.
     dists_lomo = Normal.(means_lomo, zero(T))
-
-    # Since non-default rules do not overlap in DT models, mixing
-    # coefficients are only relevant if a default rule is added and even in
-    # that case they only need to be magnitudes larger than the mixing
-    # coefficient of the default rule.
-    coefsmix = fill(one(T), K)
 
     lomos = ConstantModel{T}.(dists_lomo, coefsmix)
 
@@ -484,6 +490,7 @@ function rsmodel(
     lowers = Vector{Vector{Float64}}(undef, length(rules_))
     uppers = Vector{Vector{Float64}}(undef, length(rules_))
     preds = Vector{Float64}(undef, length(rules_))
+    coefsmix = Vector{Float64}(undef, length(rules_))
 
     for idx in eachindex(rules_)
         rule = rules_[idx]
@@ -503,6 +510,7 @@ function rsmodel(
         lowers[idx] = lower
         uppers[idx] = upper
         preds[idx] = pred
+        coefsmix[idx] = rule["fitness"]
     end
 
     DX = length(lowers[1])
@@ -521,7 +529,14 @@ function rsmodel(
         ),
     )
 
-    return rsmodel(T, condset, preds; add_defrule=true, (; xmin, xmax)...)
+    return rsmodel(
+        T,
+        condset,
+        preds,
+        coefsmix;
+        add_defrule=true,
+        (; xmin, xmax)...,
+    )
 end
 
 rsmodel(fitresult; kwargs...) = rsmodel(Float32, fitresult; kwargs...)
