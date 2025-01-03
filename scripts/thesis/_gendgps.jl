@@ -32,7 +32,7 @@ function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
     dpath = fpath_tasks(jobids, seedcs, seed, git)
     @info "Completing DGPs and serializing to $dpath …"
     for (cs, shacondset, seeddgp) in zip(df.condset, df.shacondset, seeds_dgp)
-        dgp = draw_model(Random.Xoshiro(), cs)
+        dgp = draw_model(rng, cs)
         # TODO Put this into Experiments to have storing and loading in one place
         safesave(
             dpath * "/" * savename(@dict shacondset seeddgp) * ".jls",
