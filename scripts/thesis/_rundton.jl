@@ -193,6 +193,10 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         xmin=dgp.x_min,
                         xmax=dgp.x_max,
                     )
+                    # idx_nondefault =
+                    #     findall(lomo -> !lomo.isdefault, rsm.local_models)
+                    nrules_default =
+                        count(getfield.(rsm.local_models, :isdefault))
                     condset = rsm.conditions
 
                     # Check whether predict of extracted `RSLModels.Model` is
@@ -203,14 +207,26 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     y_mach = MLJ.predict(mach, X)
                     if !(y_rsm ≈ y_mach)
                         @error "!(y_rsm ≈ y_mach)"
-                        # Main.@infiltrate
-                        # error("Infiltrated")
                     end
 
-                    nrules = length(condset)
-                    logmetric(mlf, mlfrun, "nrules", nrules)
-                    @info "Logged nrules=$nrules."
-                    # TODO Log nrules of unpruned model as well
+                    # Number of rules including default rule(s).
+                    nrules_incldefault = length(condset)
+                    # Number of non-default rules.
+                    nrules_nondefault = length(condset) - nrules_default
+                    logmetric(
+                        mlf,
+                        mlfrun,
+                        "nrules_incldefault",
+                        nrules_incldefault,
+                    )
+                    logmetric(
+                        mlf,
+                        mlfrun,
+                        "nrules_nondefault",
+                        nrules_nondefault,
+                    )
+                    @info "Logged nrules_incldefault=$nrules_incldefault."
+                    @info "Logged nrules_nondefault=$nrules_nondefault."
 
                     convscore = convergencescore(model, fitresult)
                     logmetric(mlf, mlfrun, "convscore", convscore)
