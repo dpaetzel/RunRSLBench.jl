@@ -19,11 +19,6 @@ using RunRSLBench.Experiments
 include("gencondsetscriterion.jl")
 
 """
-Sample the condition set–drawing process many times and write statistics (most
-importantly, number of rules and coverage) to a CSV file (name generated based
-on current time) which can later be used to optimize the parameters of said
-process.
-
 # Args
 
 - `DXs`: Input space dimensions to sample for.
@@ -36,6 +31,7 @@ process.
 - `--usemmap`: Whether to memory-map large arrays (X, y, matching matrices, …)
   to disk and save RAM that way.
 - `--seed`: Random seed to use for scrambling the Sobol' sequence.
+- `--jobid`: For storing artifacts in the right location.
 """
 @main function mysample(
     DX::Int,
