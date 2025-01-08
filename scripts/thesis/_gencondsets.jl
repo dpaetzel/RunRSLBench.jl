@@ -12,14 +12,20 @@ function mysample1(
     rate_coverage_min;
     usemmap=false,
     n_intervals_max=100,
+    fixed_alpha_beta_smin=false,
 )
     rng = Random.Xoshiro(seed)
-    mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
-    rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
-    spread_min = Float32(rand(rng, Uniform(0.0f0, 0.5f0)))
+    if fixed_alpha_beta_smin
+        spread_min = 0.0f0
+        dist = Beta(1.0f0, 1.0f0)
+    else
+        mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
+        rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
+        spread_min = Float32(rand(rng, Uniform(0.0f0, 0.5f0)))
 
-    vardist = varfromrate(mean_beta, rate_var_beta)
-    dist = fit_moments(Beta, mean_beta, vardist)
+        vardist = varfromrate(mean_beta, rate_var_beta)
+        dist = fit_moments(Beta, mean_beta, vardist)
+    end
 
     rate_coverage, intervals = draw_intervals(
         rng,
@@ -45,8 +51,8 @@ function mysample1(
         volume_mean=mean(volumes),
         volume_var=var(volumes),
         rate_overlap=rate_overlap,
-        mean_beta=mean_beta,
-        rate_var_beta=rate_var_beta,
+        mean_beta=mean(dist),
+        rate_var_beta=fixed_alpha_beta_smin ? NaN : rate_var_beta,
         spread_min=spread_min,
         a=dist.α,
         b=dist.β,
@@ -55,5 +61,5 @@ function mysample1(
 end
 
 function mysample1(DX, rate_coverage_min; kwargs...)
-    return mysample1(Random.default_rng(), DX, rate_coverage_min; kwargs...)
+    return mysample1(rand(1:typemax(Int)), DX, rate_coverage_min; kwargs...)
 end

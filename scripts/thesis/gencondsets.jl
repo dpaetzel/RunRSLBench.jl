@@ -32,6 +32,7 @@ include("gencondsetscriterion.jl")
   to disk and save RAM that way.
 - `--seed`: Random seed to use for scrambling the Sobol' sequence.
 - `--jobid`: For storing artifacts in the right location.
+- `--fixed-abs`: Whether to use fixed alpha_s, beta_s, s_min parameters.
 """
 @main function mysample(
     DX::Int,
@@ -40,6 +41,7 @@ include("gencondsetscriterion.jl")
     usemmap::Bool=false,
     seed::Int=31,
     jobid::String="",
+    fixed_abs::Bool=false,
 )
     # Note that this is of course not the nicest DrWatson way but I don't want
     # to rewrite everything right now. We thus only generate the path via
@@ -166,6 +168,7 @@ include("gencondsetscriterion.jl")
                     rate_coverage_min;
                     usemmap=usemmap,
                     n_intervals_max=40,
+                    fixed_alpha_beta_smin=fixed_abs,
                 )
 
                 # Trigger process bar update and result fetching.

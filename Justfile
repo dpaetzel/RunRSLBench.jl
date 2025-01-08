@@ -45,6 +45,16 @@ gencondsets DX rcm jobid="": (setup jobid)
         scripts/thesis/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
 
 
+gencondsets_fabs DX rcm jobid="": (setup jobid)
+    #!/usr/bin/env bash
+    # Set to default value of 3 if not set (need at least 2 processes for
+    # sampling and writing files).
+    : ${SLURM_CPUS_PER_TASK:=2}
+    procs=$((SLURM_CPUS_PER_TASK - 1))
+    julia --procs=$procs --project=. \
+        scripts/thesis/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
+
+
 rundton alg idx name_run: (setup name_run)
     julia --project=. scripts/thesis/rundton.jl --name-run={{name_run}} {{alg}} {{idx}}
 
