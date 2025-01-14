@@ -638,8 +638,10 @@ function history(models::AbstractDict, X, y, dgp)
 end
 
 function history(fitresult::XCSFResult, report, X, y, dgp)
-    @warn "Consider to prune each intermediate population as well"
-    models = rsmodel.(report.snapshots; xmin=dgp.x_min, xmax=dgp.x_max)
+    models = Dict([
+        k => rsmodel(v; xmin=dgp.x_min, xmax=dgp.x_max) for
+        (k, v) in pairs(report.snapshots)
+    ])
     hstry = history(models, X, y, dgp)
     hstry = merge(
         hstry,

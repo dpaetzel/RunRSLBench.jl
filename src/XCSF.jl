@@ -221,8 +221,15 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
                 [s.pymodel.time() for s in snapshots] .== report.trials,
             )
 
-            report =
-                merge(report, (; n_iter=report.trials[end]), (; snapshots))
+            report = merge(
+                report,
+                (;
+                    n_iter=report.trials[end],
+                    snapshots=Dict(
+                        [s.pymodel.time() for s in snapshots] .=> snapshots,
+                    ),
+                ),
+            )
             return (; fitresult, cache, report)
         end
 

@@ -235,8 +235,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     @info "Logging optimization history …"
                     hstry = history(fitresult, report(mach), X, y, dgp)
                     for metric in propertynames(hstry)
-                        for (step, val) in
-                            enumerate(getproperty(hstry, metric))
+                        for (step, val) in pairs(getproperty(hstry, metric))
                             logmetric(
                                 mlf,
                                 mlfrun,
