@@ -3,6 +3,7 @@ module RuleSupport
 using DecisionTree
 using Distributions
 using JSON
+using MGARegressors
 using MLJ
 using PyCall
 using RSLModels.Intervals
@@ -612,6 +613,30 @@ function history(models::AbstractVector, X, y, dgp)
     return (; diss=disss, mae=maes, rmse=rmses, nrules)
 end
 
+function history(models::AbstractDict, X, y, dgp)
+    disss = Dict{keytype(models),eltype(X)}()
+    maes = Dict{keytype(models),eltype(y)}()
+    rmses = Dict{keytype(models),eltype(y)}()
+    nrules = Dict{keytype(models),Int}()
+    for (idx, model) in pairs(models)
+        # Note that we duck type this; `X` may actually not be a table and then
+        # this fails. Note further that `Tables.matrix(X)'` does not copy
+        # anything and is thus really fast (other than `Tables.matrix(X;
+        # transpose=true)`).
+        ypred = output_mean(model, Tables.matrix(X)')
+        maes[idx] = MLJ.mae(y, ypred)
+        rmses[idx] = MLJ.rmse(y, ypred)
+
+        disss[idx] = ScoresLiterate.dissim(
+            dgp.conditions,
+            model.conditions,
+            Tables.matrix(X)',
+        )
+        nrules[idx] = length(model.conditions)
+    end
+    return (; diss=disss, mae=maes, rmse=rmses, nrules)
+end
+
 function history(fitresult::XCSFResult, report, X, y, dgp)
     @warn "Consider to prune each intermediate population as well"
     models = rsmodel.(report.snapshots; xmin=dgp.x_min, xmax=dgp.x_max)
@@ -662,6 +687,26 @@ Transforms a `Dict{Int,T}` to a `Vector{T}`, keeping the order defined by the
 """
 function _intdicttovec(dict)
     return [dict[k] for k in sort(collect(keys(dict)))]
+end
+
+"""
+For now, this does not convert number types but assumes that the `fitresult`
+already uses `T` as its underlying type.
+"""
+rsmodel(
+    ::Type{T},
+    fitresult::GAResult{T};
+    x_min=nothing,
+    x_max=nothing,
+) where {T<:Real} = fitresult.best.phenotype
+
+rsmodel(fitresult::GAResult{T}; x_min=nothing, x_max=nothing) where {T<:Real} =
+    fitresult.best.phenotype
+
+function history(fitresult::GAResult, report, X, y, dgp)
+    models = Dict([k => v.phenotype for (k, v) in pairs(report.history_best)])
+
+    return history(models, X, y, dgp)
 end
 
 end

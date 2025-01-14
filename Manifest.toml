@@ -2,7 +2,7 @@
 
 julia_version = "1.10.4"
 manifest_format = "2.0"
-project_hash = "e7f98546b00a979b9638f76891cb5ce5852dff2a"
+project_hash = "4157ae82547d21c052d2b06f0d41859a2d9a6fb5"
 
 [[deps.ARFFFiles]]
 deps = ["CategoricalArrays", "Dates", "Parsers", "Tables"]
@@ -1272,8 +1272,8 @@ uuid = "e6f89c97-d47a-5376-807f-9c37f3926c36"
 version = "1.1.0"
 
 [[deps.MGARegressors]]
-deps = ["AutoHashEquals", "Combinatorics", "DataFrames", "Distributions", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
-git-tree-sha1 = "e304815172e58081dd8163e20a05981d208d6f6b"
+deps = ["AutoHashEquals", "Combinatorics", "DataFrames", "DataStructures", "Distributions", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
+git-tree-sha1 = "b50235a5235baa95aa683ebbd0804e99612d484a"
 repo-rev = "main"
 repo-url = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
