@@ -646,8 +646,16 @@ function history(fitresult::XCSFResult, report, X, y, dgp)
     hstry = merge(
         hstry,
         [
-            Symbol("internal.$key") => value for
-            (key, value) in pairs(fitresult.pymodel.get_metrics())
+            Symbol("internal.$key") =>
+                Dict(fitresult.pymodel.get_metrics()["trials"] .=> value)
+            for (key, value) in pairs(
+                filter(
+                    # No need to log the `trials` field as its own metric, it
+                    # just describes when the other measurements where made.
+                    kv -> (kv.first != "trials"),
+                    fitresult.pymodel.get_metrics(),
+                ),
+            )
         ],
     )
     return hstry
