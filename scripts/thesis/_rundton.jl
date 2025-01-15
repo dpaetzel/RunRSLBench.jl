@@ -1,5 +1,7 @@
 using Accessors
+using Distributions
 using LandscapeSimple
+using MGARegressors
 using MLFlowUtils
 using MLJ
 using Random
@@ -19,8 +21,39 @@ using RunRSLBench.RuleSupport
 
 include("configdt.jl")
 include("configdtregressor.jl")
-include("configxcsf.jl")
+include("configmga.jl")
 include("configsuprb.jl")
+include("configxcsf.jl")
+
+"""
+The rate of overall progress that has been made within the last `rate *
+length(scores)` measurements given by `scores`: The absolute difference between
+the final and the `rate * length(scores)`th from last score divided by the
+difference between the largest and smallest scores ever recorded (i.e. the total
+progress).
+
+# Arguments
+
+- `scores::AbstractVector`: The measurements to use to compute the convergence
+  score.
+- `rate::Real=0.2`: Rate in [0, 1] of total measurements to consider (rounded up
+  and at least 1). `0.2` means that the 20% last scores are used.
+"""
+function convergencescore(scores::AbstractVector; rate=0.2)
+    # How many scores to consider, at least 1.
+    niter = max(ceil(Int, rate * length(scores)), 1)
+
+    totalprogress = maximum(scores) - minimum(scores)
+
+    # If no progress was made at all, the score is maximal.
+    if totalprogress == 0
+        return typemax(eltype(scores))
+    else
+        # `abs` is used here in case the `scores` is not monotonous (e.g. the
+        # case for XCSF).
+        return abs(scores[end] - scores[end - niter]) / totalprogress
+    end
+end
 
 function prefixnt(nt, prefix)
     return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
@@ -115,6 +148,8 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
         SupRB
     elseif alg == "DT"
         DTRegressor
+    elseif alg == "MGA"
+        MGARegressor
     end
     hps_fixed = hpsfixed(type_model, N; testonly=testonly)
     (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)
@@ -200,11 +235,16 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     condset = rsm.conditions
 
                     # Check whether predict of extracted `RSLModels.Model` is
-                    # close to predict of original machine. We're OK with approx
-                    # here because the RSLModel may use Float32 while the Python
-                    # code uses Float64.
+                    # close to predict of original machine. We're OK with
+                    # `approx` here because the `RSLModel` may use `Float32`
+                    # while the Python code uses `Float64`.
                     y_rsm = output_mean(rsm, Tables.matrix(X)')
                     y_mach = MLJ.predict(mach, X)
+                    # MGA yields distributional models, have to retrieve the
+                    # means first to be able to compare.
+                    if eltype(y_mach) <: Distribution
+                        y_mach = mean.(y_mach)
+                    end
                     if !(y_rsm ≈ y_mach)
                         @error "!(y_rsm ≈ y_mach)"
                     end
@@ -228,12 +268,13 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     @info "Logged nrules_incldefault=$nrules_incldefault."
                     @info "Logged nrules_nondefault=$nrules_nondefault."
 
-                    convscore = convergencescore(model, fitresult)
+                    rprt = report(mach)
+                    convscore = convergencescore(model, fitresult, rprt)
                     logmetric(mlf, mlfrun, "convscore", convscore)
                     @info "Logged convscore=$convscore."
 
                     @info "Logging optimization history …"
-                    hstry = history(fitresult, report(mach), X, y, dgp)
+                    hstry = history(fitresult, rprt, X, y, dgp)
                     for metric in propertynames(hstry)
                         for (step, val) in pairs(getproperty(hstry, metric))
                             logmetric(
@@ -342,6 +383,15 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                         # `seedtest`.
                         X_test = MLJ.table(X_test')
                         y_test_pred = predict(mach, X_test)
+                        # MGA yields distributional models, have to retrieve the
+                        # means first to be able to compare.
+                        if eltype(y_test_pred) <: Distribution
+                            # Note that if the output distributions weren't
+                            # unimodal and symmetrical, we'd better predict
+                            # using mean instead of mode to measure `rmse` (but
+                            # keep using mode for `mae`).
+                            y_test_pred = mode.(y_test_pred)
+                        end
                         logmetric(mlf, mlfrun, "mae", mae(y_test_pred, y_test))
                         logmetric(
                             mlf,

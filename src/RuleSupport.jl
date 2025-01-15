@@ -709,11 +709,11 @@ already uses `T` as its underlying type.
 rsmodel(
     ::Type{T},
     fitresult::GAResult{T};
-    x_min=nothing,
-    x_max=nothing,
+    xmin=nothing,
+    xmax=nothing,
 ) where {T<:Real} = fitresult.best.phenotype
 
-rsmodel(fitresult::GAResult{T}; x_min=nothing, x_max=nothing) where {T<:Real} =
+rsmodel(fitresult::GAResult{T}; xmin=nothing, xmax=nothing) where {T<:Real} =
     fitresult.best.phenotype
 
 function history(fitresult::GAResult, report, X, y, dgp)

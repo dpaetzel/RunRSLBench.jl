@@ -46,34 +46,14 @@ function hpsvary(::Type{SupRB}, hps_fixed, N)
     )
 end
 
-"""
-The rate of overall fitness progress that has been made during the last
-`rate_iters * n_iter` iterations.
-
-# Arguments
-
-- `rate_iters::Real=0.1`: Rate in [0, 1] of total iterations to consider
-  (rounded up and at least 1). `0.1` means that we consider the 10% last
-  iterations.
-"""
-function convergencescore(::SupRB, model::SupRBResult; rate_iters::Real=0.1)
-    iterfitness = model.pymodel.logger_.metrics_["elitist_fitness"]
+function convergencescore(::SupRB, model::SupRBResult, report; rate::Real=0.2)
+    scores = model.pymodel.logger_.metrics_["elitist_fitness"]
 
     # The Dict uses Python indexing which starts at 0. Transform to a vector
     # sorted by keys.
-    iterfitness = get.(Ref(iterfitness), 0:(length(iterfitness) - 1), missing)
+    scores = get.(Ref(scores), 0:(length(scores) - 1), missing)
 
-    n_iter = length(iterfitness)
-
-    # TODO Reduce duplication with SupRB
-
-    # How many iterations to consider, at least 1.
-    niter = max(ceil(Int, rate_iters * n_iter), 1)
-
-    return (iterfitness[end] - iterfitness[end - niter]) /
-           # (maximum(iterfitness) - minimum(iterfitness) + nextfloat(0.0f0))
-           # Since SupRB is monotonous, we can spare a few cycles.
-           (iterfitness[end] - iterfitness[begin] + nextfloat(0.0f0))
+    return convergencescore(scores; rate=rate)
 end
 
 function getmetrics(::SupRB, model::SupRBResult)
