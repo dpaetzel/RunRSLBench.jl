@@ -54,4 +54,4 @@ function hpsvary(::Type{DT}, hps_fixed, N)
     )
 end
 
-convergencescore(::DT, fitresult; rate_iters::Real=nothing) = 1.0
+convergencescore(::DT, fitresult, report; rate=nothing) = 1.0
