@@ -277,14 +277,20 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                     @info "Logging optimization history …"
                     hstry = history(fitresult, rprt, X, y, dgp)
                     for metric in propertynames(hstry)
-                        for (step, val) in pairs(getproperty(hstry, metric))
-                            logmetric(
-                                mlf,
-                                mlfrun,
-                                "alg.$metric",
-                                val;
-                                step=step,
-                            )
+                        mdict = getproperty(hstry, metric)
+                        idxs = sort(collect(keys(mdict)))
+                        ms = [
+                            MLFlowRunDataMetric(
+                                "alg.$metric", # key
+                                mdict[k], # value
+                                k, # step
+                                0, # timestamp
+                            ) for k in idxs
+                        ]
+                        # MLflow does not support logbatch for more than
+                        # 1000, split it in this case.
+                        for part in Iterators.partition(ms, 999)
+                            logbatch(mlf, mlfrun.info.run_id, [], part, [])
                         end
                     end
 
