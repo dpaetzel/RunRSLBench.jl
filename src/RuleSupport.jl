@@ -718,8 +718,20 @@ rsmodel(fitresult::GAResult{T}; xmin=nothing, xmax=nothing) where {T<:Real} =
 
 function history(fitresult::GAResult, report, X, y, dgp)
     models = Dict([k => v.phenotype for (k, v) in pairs(report.history_best)])
+    hstry = history(models, X, y, dgp)
 
-    return history(models, X, y, dgp)
+    hstry = merge(
+        hstry,
+        [
+            Symbol("internal.$key") => Dict(pairs(getfield(report, key)))
+            for key in filter(
+                (∉)([:log_fitness, :log_length, :history_best]),
+                propertynames(report),
+            )
+        ],
+    )
+
+    return hstry
 end
 
 end
