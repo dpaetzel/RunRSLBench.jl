@@ -192,6 +192,7 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                             nreps,
                             seedtrain,
                             idx_rep,
+                            N,
                         ),
                         "study.",
                     )...,
