@@ -655,28 +655,31 @@ end
 
 function history(fitresult::SupRBResult, report, X, y, dgp)
     genomes = fitresult.pymodel.logger_.metrics_["elitist_genome"]
+
+    # Earlier genomes are shorter, pad them with 0s at the end.
     size_pool = length(fitresult.pymodel.pool_)
     for key in keys(genomes)
         nmissing = max(0, size_pool - length(genomes[key]))
         genomes[key] = vcat(genomes[key], falses(nmissing))
     end
-    genomes = [genomes[k] for k in sort(collect(keys(genomes)))]
 
-    models =
-        rsmodel.(
-            Ref(Float32),
-            Ref(fitresult.pymodel.pool_),
-            genomes;
+    models = Dict([
+        k => rsmodel(
+            Float32,
+            fitresult.pymodel.pool_,
+            v;
             xmin=dgp.x_min,
             xmax=dgp.x_max,
-        )
+        ) for (k, v) in genomes
+    ])
+
     hstry = history(models, X, y, dgp)
     hstry = merge(
         hstry,
         [
             Symbol("internal.$key") =>
-                _intdicttovec(fitresult.pymodel.logger_.metrics_[key]) for
-            key in ["elitist_fitness", "elitist_error", "elitist_complexity"]
+                fitresult.pymodel.logger_.metrics_[key] for key in
+            ["elitist_fitness", "elitist_error", "elitist_complexity"]
         ],
     )
 
