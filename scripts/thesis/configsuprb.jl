@@ -1,7 +1,7 @@
 using RunRSLBench.SupRB: SupRBRegressor, SupRBResult
 SupRB = SupRBRegressor
 
-hpsfixed(::Type{SupRB}, N; testonly=false) = (;
+hpsfixed(::Type{SupRB}, variant, N; testonly=false) = (;
     n_iter=testonly ? 2 : 32,
     n_initial_rules=0,
     n_rules=4,
@@ -14,7 +14,7 @@ hpsfixed(::Type{SupRB}, N; testonly=false) = (;
     rule_generation__delay=146,
 )
 
-function hpsvary(::Type{SupRB}, hps_fixed, N)
+function hpsvary(::Type{SupRB}, variant, hps_fixed, N)
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
         # directly a model hyperparameter at the Julia level.

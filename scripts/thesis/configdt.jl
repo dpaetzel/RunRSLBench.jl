@@ -1,6 +1,6 @@
 DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
-hpsfixed(::Type{DT}, N; testonly=false) = (;
+hpsfixed(::Type{DT}, variant, N; testonly=false) = (;
     # DecisionTree.jl's pruning may not be sensible for regression trees.
     post_prune=false,
     # Always consider all features.
@@ -8,7 +8,7 @@ hpsfixed(::Type{DT}, N; testonly=false) = (;
     n_subfeatures=0,
 )
 
-function hpsvary(::Type{DT}, hps_fixed, N)
+function hpsvary(::Type{DT}, variant, hps_fixed, N)
     if hps_fixed.post_prune
         @warn "`post_prune` activated, have to consider a sensible value " *
               "for merge_purity_threshold"

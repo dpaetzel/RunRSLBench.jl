@@ -1,6 +1,6 @@
 using RunRSLBench.SklearnDT
 
-hpsfixed(::Type{DTRegressor}, N; testonly=false) = (;
+hpsfixed(::Type{DTRegressor}, variant, N; testonly=false) = (;
     # We use max_leaf_nodes instead of max_depth.
     max_depth=nothing,
     # Always consider all features.
@@ -11,7 +11,7 @@ hpsfixed(::Type{DTRegressor}, N; testonly=false) = (;
     min_weight_fraction_leaf=0.0,
 )
 
-function hpsvary(::Type{DTRegressor}, hps_fixed, N)
+function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
     # Range of allowed number of rules.
     K_min = 1
     # DTs are typically grown and then pruned, thus give a little bit more

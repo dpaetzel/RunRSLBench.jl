@@ -1,7 +1,7 @@
 import RunRSLBench.XCSF: XCSFRegressor, XCSFResult
 XCSF = XCSFRegressor
 
-hpsfixed(::Type{XCSF}, N; testonly=false) = NamedTuple(
+hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
     # Note that this is still a `Dict` because earlier code used `Dict`s.
     Dict(
         # Whether to seed the population with random rules.
@@ -70,7 +70,7 @@ hpsfixed(::Type{XCSF}, N; testonly=false) = NamedTuple(
     ),
 )
 
-function hpsvary(::Type{XCSF}, hps_fixed, N)
+function hpsvary(::Type{XCSF}, variant, hps_fixed, N)
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
         # directly a model hyperparameter at the Julia level.

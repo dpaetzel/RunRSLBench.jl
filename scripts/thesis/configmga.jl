@@ -1,5 +1,5 @@
-hpsfixed(::Type{MGARegressor}, N; testonly=false) = (;
-    n_iter=128,
+hpsfixed(::Type{MGARegressor}, variant, N; testonly=false) = (;
+    n_iter=testonly ? 100 : 2000,
     size_pop=32,
     # TODO Consider to vary this
     fiteval=:NegAIC,
@@ -8,9 +8,8 @@ hpsfixed(::Type{MGARegressor}, N; testonly=false) = (;
     nmatch_min=2,
     n_iter_earlystop=50,
     init=:rejection,
-    # TODO Add rejection probability factor parameter after adding that to
-    # :rejection
-    # TODO init_length_max::Int after adding that to :rejection
+    init_length_min=1,
+    init_length_max=32,
     # Result from GECCO 2024 paper: Recombination :off trades lower rule count
     # for higher MSE while keeping MAE approximately the same. I.e. increases
     # outliers, probably due to fewer parameters.
@@ -21,11 +20,11 @@ hpsfixed(::Type{MGARegressor}, N; testonly=false) = (;
     select=:lengthniching,
 )
 
-function hpsvary(::Type{MGARegressor}, hps_fixed, N)
+function hpsvary(::Type{MGARegressor}, variant, hps_fixed, N)
     return (;
         info=(;),
         hps_vary=(;
-            init_rate_coverage_min=mkscale_discrete([0.3f0, 0.5f0, 0.8f0]),
+            init_rate_coverage_min=mkscale_discrete([0.5f0, 0.8f0]),
             # mutate_p_add=TODO,
             # mutate_p_rm=TODO,
             # mutate_rate_mut=TODO,

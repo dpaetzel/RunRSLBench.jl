@@ -79,7 +79,13 @@ end
   SupRB, XCSF) for a few iterations. Useful to check whether the code runs
   through or to `infiltrate` somewhere to add features.
 """
-function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
+function doit(
+    alg,
+    variant="",
+    idx_dgp::Int=1;
+    name_run::String="",
+    testonly::Bool=false,
+)
     set_mytheme!()
 
     # Load the DGP.
@@ -151,8 +157,8 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
     elseif alg == "MGA"
         MGARegressor
     end
-    hps_fixed = hpsfixed(type_model, N; testonly=testonly)
-    (; info, hps_vary) = hpsvary(type_model, hps_fixed, N)
+    hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
+    (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
 
     # Generate `2^m` configurations deterministically.
     m = 7
@@ -379,10 +385,6 @@ function doit(alg, idx_dgp::Int=1; name_run::String="", testonly::Bool=false)
                             )
                         end
                     end
-
-                    # TODO Consider whether we need this and if so implement
-                    # for XCSF and DT
-                    # logmetrics(model, fitted_params(mach).model)
 
                     # Evaluate.
                     for (seedtest, (X_test, y_test, _)) in datas_test
