@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 #SBATCH --partition=cpu-prio
-#SBATCH --mem-per-cpu=5G
+#SBATCH --nodelist=oc-compute03
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=20G
 #SBATCH --cpus-per-task=1
 #SBATCH --time=4-00:00:00
-#SBATCH --array=1-200%30
+#SBATCH --array=1-200
 #SBATCH --output=output/%x-%A-%a.txt
 
+
+# #SBATCH --array=1-200%30
 
 if [ -n "$(git status --porcelain)" ]; then
     printf "Dirty "
