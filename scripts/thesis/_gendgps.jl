@@ -6,8 +6,7 @@ using Serialization
 using RSLModels.Models
 
 using RunRSLBench.Experiments
-
-include("plots.jl")
+using RunRSLBench.Plots
 
 function DrWatson._wsave(filename, model::Model, args...; kwargs...)
     return serialize(filename, model)

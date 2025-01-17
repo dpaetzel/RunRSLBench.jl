@@ -3,7 +3,7 @@ module Plots
 using RunRSLBench.Experiments
 
 export args_poly_condset,
-    prettydict, pretty, gridindices, set_mytheme!, plotvsdgp
+    pretty, prettydict, prettyval, gridindices, set_mytheme!, plotvsdgp
 
 args_poly_condset = (;
     color=:transparent,

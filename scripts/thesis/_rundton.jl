@@ -60,9 +60,9 @@ function prefixnt(nt, prefix)
 end
 
 function getdgps()
-    # 642460 was run on 2024-11-13T17:19 and is the most recent gendgps.jl run
-    # as of 2024-11-18.
-    jobids = ["642460"]
+    # 648728 was run on 2025-01-09 and is the most recent gendgps.jl run as of
+    # 2025-01-17.
+    jobids = ["648728"]
     seedcs = 1
     seeddgp = 2
     # Load the most recent selection.

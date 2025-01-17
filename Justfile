@@ -1,5 +1,5 @@
 now := `date +%s`
-remote_data_dir := "/data/oc222/hoffmada/RunRSLBench.jl/data"
+remote_data_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data"
 
 
 # Start a Julia REPL for this project.

@@ -17,8 +17,8 @@ using Tables
 using RSLModels.Intervals
 
 using RunRSLBench.Experiments
+using RunRSLBench.Plots
 
-include("plots.jl")
 include("gencondsetscriterion.jl")
 include("knndensity.jl")
 
@@ -581,9 +581,9 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
 
     @info "Saving final condset selection to disk …"
     git = gitdescribe()
-    fpath = safesave(fpath_selection(jobids, seed, git), df_sel_final)
+    safesave(fpath_selection(jobids, seed, git), df_sel_final)
     @info "Wrote final selection DataFrame of $(nrow(df_sel_final)) rows " *
-          "to $fpath ."
+          "to $(fpath_selection(jobids, seed, git)) ."
 
     @info "Testing whether condsets can be read from disk …"
     cs_ = condsets(jobids; seed=seed, git=git).condset
