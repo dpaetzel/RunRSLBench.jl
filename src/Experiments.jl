@@ -166,7 +166,8 @@ function dgps(jobids; seedcs=1, seed=2, git=nothing)
         df[!, :dgp] = dgp_
     catch e
         @error "`gendgps.jl` did probably not run to completion " *
-               "(condsets where selected not all DGPs created)"
+               "(condsets where selected but not all DGPs created or you " *
+               "did a condset selection but did not create DGPs from it)"
         rethrow()
     end
 

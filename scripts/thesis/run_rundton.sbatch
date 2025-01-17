@@ -19,16 +19,22 @@ echo "SLURM_JOB_ID=${SLURM_JOB_ID}"
 echo hostname=$(hostname)
 
 
+if [[ -z "$ALGORITHM" ]]; then
+    echo "Must provide ALGORITHM in environment" 1>&2
+    exit 1
+fi
+
+
+if [[ -z "$VARIANT" ]]; then
+    echo "Must provide VARIANT in environment" 1>&2
+    exit 1
+fi
+
+
 # Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
 # Default mode of `srun` is to make all env vars available to the process so
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just rundton XCSF $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
-"
-srun nix develop --impure --command bash -c "
-    just rundton SupRB $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
-"
-srun nix develop --impure --command bash -c "
-    just rundton DT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just rundton $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "
