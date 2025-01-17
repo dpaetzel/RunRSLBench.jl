@@ -24,13 +24,13 @@ echo hostname=$(hostname)
 
 
 if [[ -z "$ALGORITHM" ]]; then
-    echo "Must provide ALGORITHM in environment" 1>&2
+    echo "Slurm ERROR: Must provide ALGORITHM in environment." 1>&2
     exit 1
 fi
 
 
 if [[ -z "$VARIANT" ]]; then
-    echo "Must provide VARIANT in environment" 1>&2
+    echo "Slurm ERROR: Must provide VARIANT in environment." 1>&2
     exit 1
 fi
 
