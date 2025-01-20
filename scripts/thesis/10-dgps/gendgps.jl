@@ -1,6 +1,6 @@
 using Comonicon
 
-include("analyse_gencondsets.jl")
+include("_analyse_gencondsets.jl")
 include("_gendgps.jl")
 
 """
@@ -18,7 +18,7 @@ Generate DGPs from the given Slurm job IDs.
 
     jobids = String.(split(jobids, ","))
 
-    git = analyse_gencondsets(jobids, Ks; seed=seedcs, plots=plots)
+    git = _analyse_gencondsets(jobids, Ks; seed=seedcs, plots=plots)
     _gendgps(jobids; (; seedcs, seed, git, plots)...)
 
     return nothing

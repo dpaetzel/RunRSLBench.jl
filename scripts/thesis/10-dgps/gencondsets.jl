@@ -16,7 +16,7 @@ using RSLModels.Intervals
 using RSLModels.Utils
 using RunRSLBench.Experiments
 
-include("gencondsetscriterion.jl")
+include("_gencondsetscriterion.jl")
 
 """
 # Args

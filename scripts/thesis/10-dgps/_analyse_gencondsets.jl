@@ -1,17 +1,23 @@
-using Makie.GeometryBasics
-using ColorSchemes
+using AlgebraOfGraphics
 using CSV
+using CairoMakie
+using ColorSchemes
 using Dates
 using Distributions
 using KittyTerminalImages
+using KittyTerminalImages
+using LaTeXStrings
 using LaTeXStrings
 using Logging
+using Makie.GeometryBasics
 using ProgressMeter
 using ScientificTypes
 using Serialization
 using Statistics
 using StatsBase
 using Tables
+
+const AOG = AlgebraOfGraphics
 
 # Required for deserialization.
 using RSLModels.Intervals
@@ -20,7 +26,7 @@ using RunRSLBench.Experiments
 using RunRSLBench.KNNDensities
 using RunRSLBench.Plots
 
-include("gencondsetscriterion.jl")
+include("_gencondsetscriterion.jl")
 
 """
 Returns `i` if `bounds[i] <= x < bounds[i+1]`.
@@ -237,7 +243,7 @@ condsets which can then in the next step be extended to a set of learning tasks.
 - `seed::Int`: RNG seed for used for subsampling.
 - `plots::Bool`: Whether to generate plots. Not generating plots saves time.
 """
-function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
+function _analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
     set_mytheme!()
     rng = Random.Xoshiro(seed)
 
