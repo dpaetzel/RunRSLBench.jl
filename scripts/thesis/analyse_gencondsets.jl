@@ -290,7 +290,13 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 xticks=[1, 10, 20],
             ),
         )
-        safesave(plotsdir("analyse_gencondsets", "FrequencyK.pdf"), fig)
+        safesave(
+            plotsdir(
+                "analyse_gencondsets",
+                savename("FrequencyK", (; jobids=join(jobids, ",")), "pdf"),
+            ),
+            fig,
+        )
         display(fig)
         println()
     end
@@ -324,7 +330,13 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 xlabel=pretty(:K),
             ),
         )
-        safesave(plotsdir("analyse_gencondsets", "FrequencyKSel.pdf"), fig)
+        safesave(
+            plotsdir(
+                "analyse_gencondsets",
+                savename("FrequencyKSel", (; jobids=join(jobids, ",")), "pdf"),
+            ),
+            fig,
+        )
         display(fig)
         println()
     end
@@ -344,7 +356,14 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
             axis=(; ylabel=pretty(:rate_overlap), xlabel=pretty(:K)),
         )
         safesave(
-            plotsdir("analyse_gencondsets", "BoxPlotRateOverlap.pdf"),
+            plotsdir(
+                "analyse_gencondsets",
+                savename(
+                    "BoxPlotRateOverlap",
+                    (; jobids=join(jobids, ",")),
+                    "pdf",
+                ),
+            ),
             fig,
         )
         display(fig)
@@ -374,7 +393,11 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                "KNNDensityMeanSpreadRateOverlap.pdf",
+                savename(
+                    "KNNDensityMeanSpreadRateOverlap",
+                    (; jobids=join(jobids, ",")),
+                    "pdf",
+                ),
             ),
             fig,
         )
@@ -419,7 +442,11 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                "ScatterMeanSpreadRateOverlap.pdf",
+                savename(
+                    "ScatterMeanSpreadRateOverlap",
+                    (; jobids=join(jobids, ",")),
+                    "pdf",
+                ),
             ),
             fig,
         )
@@ -502,7 +529,11 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
             safesave(
                 plotsdir(
                     "analyse_gencondsets",
-                    "ScatterVolumeMeanRateOverlap$i.pdf",
+                    savename(
+                        "ScatterVolumeMeanRateOverlap$i",
+                        (; jobids=join(jobids, ",")),
+                        "pdf",
+                    ),
                 ),
                 fig,
             )
@@ -545,7 +576,11 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                "ScatterRateCoverageRateOverlap.pdf",
+                savename(
+                    "ScatterRateCoverageRateOverlap",
+                    (; jobids=join(jobids, ",")),
+                    "pdf",
+                ),
             ),
             fig,
         )
@@ -570,7 +605,11 @@ function analyse_gencondsets(jobids, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
             safesave(
                 plotsdir(
                     "analyse_gencondsets",
-                    savename("ConditionSet", (@dict K rcm), "pdf"),
+                    savename(
+                        "ConditionSet",
+                        (; jobids=join(jobids, ","), K=K, rcm=rcm),
+                        "pdf",
+                    ),
                 ),
                 fig,
             )

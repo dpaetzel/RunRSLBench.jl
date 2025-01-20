@@ -16,6 +16,9 @@ end
 function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
     set_mytheme!()
 
+    # Not that nice, in theory it could may be useful to have `_gendpgs` be able
+    # to work with condsets created at a different commit than the current one
+    # used to run `_gendgps`.
     if isnothing(git)
         git = gitdescribe()
     end
