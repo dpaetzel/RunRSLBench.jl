@@ -60,15 +60,14 @@ function prefixnt(nt, prefix)
 end
 
 function getdgps()
-    # 648728 was run on 2025-01-09 and is the most recent gendgps.jl run as of
-    # 2025-01-17.
-    jobids = ["648728"]
+    # 648728 was run on 2025-01-09.
+    jobid = "648728"
+    # A selection was made at this Git commit on 2025-01-20.
+    git = "0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty"
     seedcs = 1
     seeddgp = 2
-    # Load the most recent selection.
-    git = nothing
     dgps, git_dgps =
-        Experiments.dgps(jobids; seedcs=seedcs, seed=seeddgp, git=git)
+        Experiments.dgps(jobid; seedcs=seedcs, seed=seeddgp, git=git)
     return (; dgps, git_dgps)
 end
 

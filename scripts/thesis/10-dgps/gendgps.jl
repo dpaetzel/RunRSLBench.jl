@@ -4,22 +4,20 @@ include("_analyse_gencondsets.jl")
 include("_gendgps.jl")
 
 """
-Generate DGPs from the given Slurm job IDs.
+Generate DGPs from the given job ID.
 
 # Args
 
-- `jobids`: Comma-separated list of job IDs (e.g. "1234,3234").
+- `jobid`: Job ID to select condsets from for generating DGPs.
 """
-@main function gendgps(jobids::String)
+@main function gendgps(jobid::String)
     Ks = [1, 2, 4, 9, 20]
     seedcs = 1
     seed = 2
     plots = true
 
-    jobids = String.(split(jobids, ","))
-
-    git = _analyse_gencondsets(jobids, Ks; seed=seedcs, plots=plots)
-    _gendgps(jobids; (; seedcs, seed, git, plots)...)
+    git = _analyse_gencondsets(jobid, Ks; seed=seedcs, plots=plots)
+    _gendgps(jobid; (; seedcs, seed, git, plots)...)
 
     return nothing
 end

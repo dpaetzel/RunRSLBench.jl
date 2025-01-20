@@ -8,30 +8,23 @@ using RSLModels.Models
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
 
-function DrWatson._wsave(filename, model::Model, args...; kwargs...)
+function DrWatson._wsave(filename, model::Models.Model, args...; kwargs...)
     return serialize(filename, model)
 end
 
 # `seedcs` is short for `seed_condset`.
-function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
+function _gendgps(jobid; seedcs=1, seed=2, git, plots=true)
     set_mytheme!()
 
-    # Not that nice, in theory it could may be useful to have `_gendpgs` be able
-    # to work with condsets created at a different commit than the current one
-    # used to run `_gendgps`.
-    if isnothing(git)
-        git = gitdescribe()
-    end
-
     @info "Loading selected condsets …"
-    df = condsets(jobids; seed=seedcs, git=git)
+    df = Experiments.selectedcondsets(jobid; seed=seedcs, git=git)
     @rename! df :shacondset = :sha
 
     rng = Random.Xoshiro(seed)
     # Draw a seed for each condset.
     seeds_dgp = rand(rng, 0:typemax(Int), nrow(df))
 
-    dpath = fpath_tasks(jobids, seedcs, seed, git)
+    dpath = fpath_dgps(jobid, seedcs, seed, git)
     @info "Completing DGPs and serializing to $dpath …"
     for (cs, shacondset, seeddgp) in zip(df.condset, df.shacondset, seeds_dgp)
         dgp = draw_model(rng, cs)
@@ -46,7 +39,7 @@ function _gendgps(jobids; seedcs=1, seed=2, git=nothing, plots=true)
     # Thanks, https://stackoverflow.com/a/53645744 .
     unzip(a) = map(x -> getfield.(a, x), fieldnames(eltype(a)))
     seeddgp, dgp =
-        unzip(Experiments.dgp.(Ref(jobids), seedcs, seed, git, df.shacondset))
+        unzip(Experiments.dgp.(jobid, seedcs, seed, git, df.shacondset))
     df[!, :seeddgp] = seeddgp
     df[!, :dgp] = dgp
 

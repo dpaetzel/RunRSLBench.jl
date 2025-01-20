@@ -10,6 +10,7 @@ using Reexport
 @reexport using DataFrames
 @reexport using DataFramesMeta
 @reexport using DrWatson
+@reexport using ProgressMeter
 @reexport using TOML
 
 using AlgebraOfGraphics: AlgebraOfGraphics
@@ -20,12 +21,7 @@ using Serialization
 using RSLModels.Models: Model, draw_data
 
 export AOG,
-    path_gencondsets,
-    fpath_selection,
-    fpath_tasks,
-    getordraw_data,
-    condsets,
-    csv_header_types_gencondsets
+    path_gencondsets, fpath_selection, fpath_dgps, csv_header_types_gencondsets
 
 const AOG = AlgebraOfGraphics
 
@@ -48,85 +44,94 @@ const AOG = AlgebraOfGraphics
 
 # Where the output of `gencondsets.jl` for the given job ID is stored.
 function path_gencondsets(jobid)
-    return datadir("sims", savename("gencondsets", Dict(:jobid => jobid)))
+    return datadir(
+        "10-dgps",
+        "gencondsets",
+        savename("gencondsets", Dict(:jobid => jobid)),
+    )
 end
 
-const dname_selection = "analyse_gencondsets"
+function path_gencondsets(jobid::AbstractArray)
+    return error("Only a single JobID is supported here")
+end
+
+const dname_selection = "selection"
 const fname_selection = "selection"
+const dpath_selection = datadir("10-dgps", "gendgps", dname_selection)
 
 # Where the metadata CSV denoting the selection of condsets produced by the
 # given parameters are stored.
 function fpath_selection(jobid::String, seed, git)
-    return datadir(
-        "sims_pro",
-        dname_selection,
-        savename(fname_selection, (@dict jobid seed git), "csv"),
-    )
+    return dpath_selection *
+           "/" *
+           savename(fname_selection, (@dict jobid seed git), "csv")
 end
 
-function fpath_selection(jobids::Vector{String}, seed, git)
-    let jobids = join(jobids, ",")
-        datadir(
-            "sims_pro",
-            dname_selection,
-            savename(fname_selection, (@dict jobids seed git), "csv"),
-        )
-    end
-end
-
-# TODO Rename to fpath_dgps
 # `seedcs` is short for `seed_condset`.
-function fpath_tasks(jobid::String, seedcs, seed, git)
+function fpath_dgps(jobid::String, seedcs, seed, git)
     return datadir(
-        "sims_pro",
+        "10-dgps",
         "gendgps",
+        "dgps",
         savename("dgps", (@dict jobid seedcs seed git)),
     )
 end
 
-function fpath_tasks(jobids::Vector{String}, seedcs, seed, git)
-    let jobids = join(jobids, ",")
-        datadir(
-            "sims_pro",
-            "gendgps",
-            savename("dgps", (@dict jobids seedcs seed git)),
-        )
+function readgencondsets(jobid; dropcensored=true, verbosity=0)
+    path = path_gencondsets(jobid)
+    df = if isdir(path)
+        combined_df = DataFrame()
+
+        fnames = filter(path .* "/" .* readdir(path)) do fpath
+            return isfile(fpath) && endswith(fpath, ".csv")
+        end
+        if verbosity > 0
+            @info "Loading $(length(fnames)) CSV files from directory \"$path\" …"
+        end
+        @showprogress desc = "Loading CSVs …" enabled = verbosity > 9 for f in
+                                                                          fnames
+            fpath = joinpath(path, f)
+            df = DataFrame(
+                CSV.File(
+                    fpath;
+                    header=collect(keys(csv_header_types_gencondsets)),
+                    types=collect(values(csv_header_types_gencondsets)),
+                ),
+            )
+            combined_df = vcat(combined_df, df)
+        end
+
+        if verbosity > 0
+            @info "Loaded $(length(fnames)) CSV files from directory \"$path\"."
+        end
+        combined_df
+    else
+        error("readgencondsets: Provided path is not a directory: $path")
     end
+
+    # When generating the data for this, we cancel trials at some number of
+    # rules to not waste time with configurations that we're not interested in.
+    # We can filter these based on whether the coverage condition is fulfilled
+    # (if we cancel early, the coverage condition is not yet fulfilled).
+    # Filtering these out may of course result in some of the configurations
+    # having less trials than others. This could be done more elegantly but
+    # fully serves our purpose for now.
+    if dropcensored
+        nrow_before = nrow(df)
+        df = df[df.rate_coverage .>= df.rate_coverage_min, :]
+        if verbosity > 0
+            @info "Dropped $(nrow_before - nrow(df)) data points due to " *
+                  "censoring, i.e. `rate_coverage` not achieving " *
+                  "`rate_coverage_min` (before: $nrow_before, after: " *
+                  "$(nrow(df)))."
+        end
+    end
+
+    return df
 end
 
-# function getordraw_data(seed, dgp, N)
-#     produce_or_load(
-#         (@dict dgp seed N),
-#         datadir("sims_pro", "datasets");
-#         prefix="dataset",
-#         suffix="jls",
-#     ) do _
-#         rng = Random.Xoshiro(seed)
-#         return
-#     end
-# end
-
-"""
-If `git==nothing`, return the most recent selection (without condsets or DGPs).
-"""
-function selection(jobids, seed; git=nothing)
-    # TODO Deduplicate this with code that saves it
-    fpath = if isnothing(git)
-        @warn "No Git commit specified, reading most recent condset selection"
-        sort(
-            # `join` prepends `$dname_selection` to each entry.
-            readdir(datadir("sims_pro", dname_selection); join=true);
-            by=x -> stat(x).mtime,
-            rev=true,
-        )[1]
-    else
-        fpath_selection(jobids, seed, git)
-    end
-
-    # Note that it holds that `parameters.seed == seed` and `parameters.jobids ≈
-    # join(jobids, ",")`. If `!isnothing(git)`, then this shouldn't do anything.
-    (_, parameters, _) = parse_savename(fpath)
-    git = parameters["git"]
+function selection(jobid, seed; git)
+    fpath = fpath_selection(jobid, seed, git)
 
     df = DataFrame(CSV.File(fpath))
     # Fix types at least for the columns part of `csv_header_types_gencondsets`
@@ -137,32 +142,30 @@ function selection(jobids, seed; git=nothing)
     for (key, val) in pairs(csv_header_types_gencondsets)
         @transform! df $key = val.($key)
     end
-    return (jobids, seed, git, df)
+    return df
 end
 
 """
 Load the selected condsets for the given job ID, seed (used during selection)
 and `gitdescribe()` info.
 """
-function condsets(jobids; seed=1, git=nothing)
-    (_, _, git, df) = selection(jobids, seed; git=git)
+function selectedcondsets(jobid; seed=1, git)
+    df = selection(jobid, seed; git=git)
 
     df[!, :condset] = @. deserialize(
-        path_gencondsets(df.jobid) * "/condsets/" * df.sha * ".jls",
+        path_gencondsets(jobid) * "/condsets/" * df.sha * ".jls",
     )
 
     return df
 end
 
-function dgps(jobids; seedcs=1, seed=2, git=nothing)
-    # TODO Allow loading most recent DGPs in this case (i.e. based on Git from
-    # DGPs and not on Git from condsets to avoid below error)
-    (_, _, git, df) = selection(jobids, seedcs; git=git)
+function dgps(jobid; seedcs=1, seed=2, git)
+    df = selection(jobid, seedcs; git=git)
 
     try
         # Thanks, https://stackoverflow.com/a/53645744 .
         unzip(a) = map(x -> getfield.(a, x), fieldnames(eltype(a)))
-        seeddgp, dgp_ = unzip(dgp.(Ref(jobids), seedcs, seed, git, df.sha))
+        seeddgp, dgp_ = unzip(dgp.(jobid, seedcs, seed, git, df.sha))
         df[!, :seeddgp] = seeddgp
         df[!, :dgp] = dgp_
     catch e
@@ -175,8 +178,8 @@ function dgps(jobids; seedcs=1, seed=2, git=nothing)
     return df, git
 end
 
-function dgp(jobids, seedcs, seed, git, shacondset)
-    dpath = fpath_tasks(jobids, seedcs, seed, git)
+function dgp(jobid, seedcs, seed, git, shacondset)
+    dpath = fpath_dgps(jobid, seedcs, seed, git)
     # This is one of the most ugliest pieces of code ever written. It is
     # necessary because we store the `dgpseed` alongside the `shacondset` in the
     # file name and can thus not simply select the file to load by `shacondset`

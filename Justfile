@@ -55,6 +55,11 @@ gencondsets_fabs DX rcm jobid="": (setup jobid)
         scripts/thesis/10-dgps/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
 
 
+gendgps jobid: (setup jobid)
+    julia --project=. \
+        scripts/thesis/10-dgps/gendgps.jl {{jobid}}
+
+
 rundton alg variant idx name_run: (setup name_run)
     julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
