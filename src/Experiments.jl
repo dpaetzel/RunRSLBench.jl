@@ -10,6 +10,7 @@ using Reexport
 @reexport using DataFrames
 @reexport using DataFramesMeta
 @reexport using DrWatson
+@reexport using TOML
 
 using AlgebraOfGraphics: AlgebraOfGraphics
 using CSV: CSV

@@ -49,6 +49,23 @@ include("gencondsetscriterion.jl")
     dpath = path_gencondsets(jobid)
     mkpath(dpath)
     mkpath("$dpath/condsets")
+    fpath_meta = "$dpath/meta.toml"
+    if isfile(fpath_meta)
+        m3ta = TOML.parsefile(fpath_meta)
+        @assert m3ta["gitcommit"] == gitdescribe()
+        @assert m3ta["jobid"] == jobid
+        @assert m3ta["seed"] == seed
+    else
+        m3ta = Dict(
+            "date" => now(),
+            "jobid" => jobid,
+            "seed" => seed,
+            "gitcommit" => gitdescribe(),
+        )
+        open(fpath_meta, "w") do f
+            return TOML.print(f, m3ta)
+        end
+    end
 
     seeds = rand(Random.Xoshiro(seed), 0:typemax(Int), n_iter_max)
 
