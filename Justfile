@@ -42,7 +42,7 @@ gencondsets DX rcm jobid="": (setup jobid)
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
     julia --procs=$procs --project=. \
-        scripts/thesis/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
+        scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
 
 
 gencondsets_fabs DX rcm jobid="": (setup jobid)
@@ -52,11 +52,11 @@ gencondsets_fabs DX rcm jobid="": (setup jobid)
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
     julia --procs=$procs --project=. \
-        scripts/thesis/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
+        scripts/thesis/10-dgps/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
 
 
 rundton alg variant idx name_run: (setup name_run)
-    julia --project=. scripts/thesis/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
+    julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
 
 # Fetch the latest simulation results.

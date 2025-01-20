@@ -1,5 +1,7 @@
+module KNNDensities
+
 using AlgebraOfGraphics
-using MakieCore
+using Makie
 using Random
 using Distributions
 using Dictionaries: dictionary
@@ -78,3 +80,5 @@ function _testknndensity()
 
     return nothing
 end
+
+end # module KNNDensities

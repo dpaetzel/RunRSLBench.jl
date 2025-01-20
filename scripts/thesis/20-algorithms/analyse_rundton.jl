@@ -1,14 +1,15 @@
 using Accessors
 using AlgebraOfGraphics
-using Dictionaries
 using CairoMakie
 using Combinatorics
 using DataFrames
 using DataFramesMeta
+using Dictionaries
 using DrWatson
 using KittyTerminalImages
 using LaTeXStrings
 using MLFlowUtils
+using ProgressMeter
 using Serialization
 using StatsBase
 
@@ -315,9 +316,59 @@ function analyse(; plots=true)
         @info "Pearson correlation between K and hypervolume for each combination " *
               "of DX and rate_coverage_min:\n" *
               string(sort(df_cors, [:rate_coverage_min, :DX, :alg]))
+    end # disabled mae/nrules Pareto front/hypervolume code
+
+    if false
+        mlfrun = mlfruns[1]
+        diss = gethistory(mlf, mlfrun, "alg.diss")
+        nrules = gethistory(mlf, mlfrun, "alg.nrules")
+        mae = gethistory(mlf, mlfrun, "alg.mae")
+        dfmetrics = vcat(diss, mae, nrules)
+
+        data(@orderby dfmetrics :step) *
+        mapping(:step, :value; color=:key) *
+        visual(Lines) |>
+        draw |>
+        display
     end
 
+    Main.@infiltrate
+    error("Infiltrated")
+
+    # HERE
+    # This was serialized as "dfdiss.jls".
+    if false
+        runid_dgpsha = @chain df begin
+            @subset $"params.dgp.DX" .== "5"
+            @subset $"params.dgp.K" .== "2"
+            @subset $"params.dgp.rate_coverage_min" .== "0.8"
+            @subset $"params.algorithm" .== "SupRB"
+            @select Cols("run_id", "params.dgp.sha_condset")
+        end
+        dfdiss = DataFrame()
+        @showprogress for row in eachrow(runid_dgpsha)
+            local hst = gethistory(mlf, row.run_id, "alg.diss")
+            local df = DataFrame(fill(row, nrow(hst)))
+            df = hcat(df, hst)
+            append!(dfdiss, df)
+        end
+    end
+
+    # NEXT Add colors by values of the SupRB parameters? Can do a join using run_id and df?!
+
+    display(draw(data(dfdiss) * mapping(:step, :value) * visual(Lines)))
+
     return nothing
+end
+
+function gethistory(mlf, mlfrun::MLFlowRun, key)
+    return gethistory(mlf, mlfrun.info.run_id, key)
+end
+
+function gethistory(mlf, runid, key)
+    endpoint = "metrics/get-history"
+    response = MLFlowClient.mlfget(mlf, endpoint; run_id=runid, metric_key=key)
+    return DataFrame(response["metrics"])
 end
 
 function dominates(va, vb; compare=(<))

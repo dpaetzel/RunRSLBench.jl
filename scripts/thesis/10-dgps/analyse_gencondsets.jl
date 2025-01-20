@@ -17,10 +17,10 @@ using Tables
 using RSLModels.Intervals
 
 using RunRSLBench.Experiments
+using RunRSLBench.KNNDensities
 using RunRSLBench.Plots
 
 include("gencondsetscriterion.jl")
-include("knndensity.jl")
 
 """
 Returns `i` if `bounds[i] <= x < bounds[i+1]`.
