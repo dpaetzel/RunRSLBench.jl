@@ -4,6 +4,7 @@ using CairoMakie
 using Combinatorics
 using DataFrames
 using DataFramesMeta
+using Dates
 using Dictionaries
 using DrWatson
 using KittyTerminalImages
@@ -14,40 +15,100 @@ using Serialization
 using StatsBase
 
 using RunRSLBench.Plots
+using RunRSLBench.Utils
+using LandscapeSimple
 
 const AOG = AlgebraOfGraphics
+
+include("configsuprb.jl")
+
+const dname = datadir("20-algorithms", "analyse_rundton")
 
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
 
-function analyse(; plots=true)
-    @warn "Must fix not counting default rule in K"
-    urlmlf = if gethostname() == "anaxagoras"
-        "http://localhost:5001/api"
-    else
-        "http://localhost:5000/api"
+macro showall(arg)
+    return quote
+        show(stdout, "text/plain", $(esc(arg)))
     end
-    mlf = getmlf(; url=urlmlf)
+end
 
-    expname = "rundton"
-    # jobid = "644959" # too short, a single config per
-    # jobid = "645566" # still running 2024-11-26 15:14
-    # jobid = "645620"
-    # jobid = "646832" # (Sklearn) DTs and XCSF and only 32 configs but some got OOM
-    # jobid = "647439" # DTs and XCSF and only 32 configs with more RAM to not OOM
-    jobid = "648503" # DTs, XCSF, SupRB, 16 configs
+# TODO Consider to put this into MLFlowUtils
+"""
+Better types, automatedly. Apply as `mapcols!(parseth, df)` to your `DataFrame`.
 
+Unlikely to yield strange things but always check, e.g. by `show(stdout,
+"text/plain", describe(df))`!
+"""
+function parseth(col)
+    if eltype(col) != String
+        return col
+    end
+
+    colnew = try
+        parse.(Int, col)
+    catch error
+        try
+            parse.(Float64, col)
+        catch error
+            return col
+        end
+    end
+end
+
+function printprogress(
+    ndatasets_started,
+    nruns_finished;
+    ndatasets_total=200,
+    m=4,
+    nrep=3,
+    ntrain=3,
+)
+    # Print some quick statistics how much data we have so far.
+    nrunsper = 2^m * ntrain * nrep
+    compl_started =
+        round(nruns_finished / (nrunsper * ndatasets_started) * 100; digits=2)
+    compl_total =
+        round(nruns_finished / (nrunsper * ndatasets_total) * 100; digits=2)
+    @info "For the $ndatasets_started datasets that runs already started for, " *
+          "we're at $compl_started % ($nruns_finished/$(nrunsper * ndatasets_started))."
+    @info "For the total $ndatasets_total datasets, we're at $compl_total %."
+end
+
+function corswith(df, with="duration")
+    # Compute all correlations to `duration`. I'm aware that I have to be
+    # careful when doing such a thing to not HARK accidentally.
+    df_realonly = df[:, eltype.(eachcol(df)) .<: Real]
+    cors =
+        cor.(
+            Ref(Dates.value.(df[:, with]) ./ 1000),
+            (eachcol(Float64.(df_realonly))),
+        )
+    perm = sortperm(cors)
+    cors = names(df_realonly)[perm] .=> cors[perm]
+    for param in
+        filter(x -> occursin(r"params.(?!dgp|study)", x), names(df_realonly))
+        display(draw(data(df) * mapping(with, param) * visual(Scatter)))
+        println()
+    end
+end
+
+function loadorfetchdata(mlf, jobid; reload=false)
     fpath = datadir(
         "sims_pro",
         "analyse_rundton",
         savename("mlfrunsdf", (; jobid), "jls"),
     )
-    (; mlfruns, df) = if isfile(fpath)
+    (; mlfruns, df) = if !reload && isfile(fpath)
         @info "Deserializing existing DataFrame …"
         deserialize(fpath)
     else
-        @info "Serialized DataFrame not found, loading afresh from MLflow …"
+        if reload
+            @info "Reload requested, loading afresh from MLflow …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from MLflow …"
+        end
         mlfexp = getexperiment(mlf, expname)
         mlfruns = searchruns(
             mlf,
@@ -60,29 +121,292 @@ function analyse(; plots=true)
         safesave(fpath, nt)
         nt
     end
+    return (; mlfruns, df)
+end
 
-    # counts = countmap(df.var"params.sha_condset")
-    # alltags = (@optic _.data.tags).(mlfruns)
-    # alltagnames = [get.(ts, "key", nothing) for ts in alltags]
-    # uniquetagnames = unique(reduce(vcat, alltagnames))
-    # propertynames.((@optic _.data.params).(mlfruns))
-    # keys.((@optic _.data.params).(mlfruns))
-    # unique(reduce(vcat, keys.((@optic _.data.params).(mlfruns))))
+"""
+This is expensive, consider running it in isolation/in the background by doing:
 
-    # Print some quick statistics how much data we have so far.
+```
+julia> mlf = getmlf(; url="http://localhost:5001/api")
+julia> (; mlfruns, df) = loadorfetchdata(mlf, "655846");
+julia> fetchhistories(mlf, df; dname=dname)
+```
+"""
+function fetchhistories(mlf, df; dname=dname)
+    # TODO Try safesave instead of mkpath & serialize
+    mkpath(dname)
+    # TODO Load this from disk and check which ones are missing and load only
+    # those
+    # Each of these @showprogress loops takes ~0.5s * nrow(df) time which is a
+    # lot.
+    for metric in ["alg.diss", "alg.mae", "alg.nrules"]
+        runid_dgpsha = @chain df begin
+            @subset $"params.algorithm" .== "SupRB"
+            @select Cols("run_id", "params.dgp.sha_condset")
+        end
+        dfmetric = DataFrame()
+        @showprogress for row in eachrow(runid_dgpsha)
+            local hst = gethistory(mlf, row.run_id, metric)
+            dfmetric_run = DataFrame(fill(row, nrow(hst)))
+            dfmetric_run = hcat(dfmetric_run, hst)
+            append!(dfmetric, dfmetric_run)
+        end
+        serialize(dname * "/$metric.jls", dfmetric)
+    end
+    # runid_dgpsha = @chain df begin
+    #     @subset $"params.algorithm" .== "SupRB"
+    #     @select Cols("run_id", "params.dgp.sha_condset")
+    # end
+    # dfmae = DataFrame()
+    # @showprogress for row in eachrow(runid_dgpsha)
+    #     local hst = gethistory(mlf, row.run_id, "alg.mae")
+    #     local df = DataFrame(fill(row, nrow(hst)))
+    #     df = hcat(df, hst)
+    #     append!(dfmae, df)
+    # end
+    # serialize(dname * "/dfmae.jls", dfmae)
+
+    # runid_dgpsha = @chain df begin
+    #     @subset $"params.algorithm" .== "SupRB"
+    #     @select Cols("run_id", "params.dgp.sha_condset")
+    # end
+    # dfnrules = DataFrame()
+    # @showprogress for row in eachrow(runid_dgpsha)
+    #     local hst = gethistory(mlf, row.run_id, "alg.nrules")
+    #     local df = DataFrame(fill(row, nrow(hst)))
+    #     df = hcat(df, hst)
+    #     append!(dfnrules, df)
+    # end
+    # return serialize(dname * "/dfnrules.jls", dfnrules)
+end
+
+"""
+Add indices for the DGPs per `K` to be able to grid the plots properly (i.e. for
+each combination of `DX`, `K` and `rate_coverage_min`, add an index that counts
+DGPs from 1 to some number).
+"""
+function add_dgpidx(dfhistories)
+    seedmaps = @chain dfhistories begin
+        @by ["params.dgp.DX", "params.dgp.K", "params.dgp.rate_coverage_min"] begin
+            :seedmap = Dict(
+                unique($"params.dgp.sha_condset") .=>
+                    1:length(unique($"params.dgp.sha_condset")),
+            )
+        end
+    end
+    seedmaps = Dict(seedmaps.var"params.dgp.K" .=> seedmaps.seedmap)
+    dfhistories = @transform dfhistories @byrow :idx_dgp =
+        seedmaps[$"params.dgp.K"][$"params.dgp.sha_condset"]
+    # Sanity check: For each `sha_condset`, the `idx_dgp` should always be the
+    # same. Note that this does not check whether `idx_dgp` differs between
+    # different `sha_condset` for the same `K`. This is checked by the below
+    # more extensive sanity check which is rather expensive to compute.
+    @chain dfhistories begin
+        @groupby ["params.dgp.sha_condset", "idx_dgp"]
+        combine(_) do sdf
+            @assert length(unique(sdf.idx_dgp)) == 1
+        end
+    end
+    if false
+        # More extensive sanity check but it takes too long to run each time
+        # since `sdf` is tens of thousands long.
+        @chain dfhistories begin
+            @groupby ["params.dgp.K"]
+            combine(_) do sdf
+                println(nrow(sdf))
+                for (row1, row2) in combinations(eachrow(sdf), 2)
+                    if row1.var"params.dgp.sha_condset" !=
+                       row2.var"params.dgp.sha_condset"
+                        @assert row1.var"idx_dgp" != row2.var"idx_dgp"
+                    else
+                        @assert row1.var"idx_dgp" == row2.var"idx_dgp"
+                    end
+                end
+            end
+        end
+    end
+    return dfhistories
+end
+
+# jobid = "644959" # too short, a single config per
+# jobid = "645566" # still running 2024-11-26 15:14
+# jobid = "645620"
+# jobid = "646832" # (Sklearn) DTs and XCSF and only 32 configs but some got OOM
+# jobid = "647439" # DTs and XCSF and only 32 configs with more RAM to not OOM
+# jobid = "648503" # DTs, XCSF, SupRB, 16 configs
+# jobid = "655846" # just SupRB
+function analyse(jobid; plots=true, reload=false, secondaryplots=false)
+    @warn "Must fix not counting default rule in K"
+    urlmlf = if gethostname() == "anaxagoras"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+
+    expname = "rundton"
+
+    (; mlfruns, df) = loadorfetchdata(mlf, jobid; reload=reload)
+
+    # Fix types. Unlikely to yield strange things but always check, e.g. by
+    # `show(stdout, "text/plain", describe(df))`!
+    mapcols!(parseth, df)
+
+    # Print some progress stats.
     ndatasets_started = length(unique(df.var"params.dgp.sha_condset"))
-    ndatasets_total = 200
-    m = 4
-    ntrain = 3
-    nrep = 3
-    nrunsper = 2^m * ntrain * nrep
-    compl_started =
-        round(nrow(df) / (nrunsper * ndatasets_started) * 100; digits=2)
-    compl_total =
-        round(nrow(df) / (nrunsper * ndatasets_total) * 100; digits=2)
-    @info "For the $ndatasets_started datasets that runs already started for, " *
-          "we're at $compl_started %."
-    @info "For the total $ndatasets_total datasets, we're at $compl_total %."
+    nruns_finished = nrow(df)
+    printprogress(ndatasets_started, nruns_finished)
+
+    if secondaryplots
+        corswith(df, "duration")
+    end
+
+    # Plot duration distribution.
+    if plots
+        fig = draw(
+            data(df) *
+            mapping("duration" => (x -> Dates.value(x) / 1000 / 60)) *
+            AOG.histogram(; bins=15);
+            axis=(; title=join(unique(df.var"params.algorithm"), ", ")),
+        )
+        display(fig)
+        safesave(
+            plotsdir(
+                "analyse_rundton",
+                savename("HistDuration", (; jobid), "pdf"),
+            ),
+            fig,
+        )
+        println()
+    end
+
+    # Much too expensive to do every time.
+    if false
+        fetchhistories()
+    end
+
+    @warn "Using old dfmae.jls. If you passed `reload`: This not yet has " *
+          "any effect on dfmae.jls!"
+    dfdiss = deserialize(dname * "/dfdiss.jls")
+    dfmae = deserialize(dname * "/dfmae.jls")
+    dfnrules = deserialize(dname * "/dfnrules.jls")
+    # TODO New interface:
+    # dfdiss = deserialize(dname * "/alg.diss.jls")
+    # dfmae = deserialize(dname * "/alg.mae.jls")
+    # dfnrules = deserialize(dname * "/alg.nrules.jls")
+
+    dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
+    dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
+    dfnrules = innerjoin(dfnrules, df; on=["run_id", "params.dgp.sha_condset"])
+    dfhistories = vcat(dfdiss, dfmae, dfnrules)
+
+    # For more straightforward grids in AOG plots.
+    dfhistories = add_dgpidx(dfhistories)
+
+    # For each iteration on each dataset, stats of distribution of the 9 results
+    # (nreps=3, ntrain=3) obtained.
+    # TODO Consider to also pool DGPs (5 for each K) but only if there are not
+    # massive differences between them
+    dfhistories_stats = @chain dfhistories begin
+        @subset $"params.dgp.rate_coverage_min" .== 0.5
+        # Group by DGP and HP configuration. Then group by metric (`"key"`) and
+        # algorithm step.
+        @by [
+            "params.dgp.DX",
+            "params.dgp.K",
+            "params.dgp.rate_coverage_min",
+            "params.dgp.sha_condset",
+            "idx_dgp",
+            "params.idxconfig",
+            "key",
+            "step",
+            # Add all the changeable HPs as well for later access (we inherently
+            # group by these already due to grouping by `params.idxconfig`).
+            string.(
+                keys(
+                    # TODO Change this to "params.alg" after rundton was run
+                    # once more
+                    prefixnt(
+                        hpsvary(SupRB, "default", (;), 300).hps_vary,
+                        "params.",
+                    ),
+                )
+            )...,
+        ] begin
+            :median = median(:value)
+            :mean = mean(:value)
+            :perc25 = quantile(:value, 0.25)
+            :perc75 = quantile(:value, 0.75)
+        end
+        @orderby :step
+    end
+
+    for colorizeby in [
+        "params.rule_generation__mutation__sigma_factor",
+        "params.rule_generation__init__fitness__alpha",
+    ]
+        for metric in unique(dfhistories_stats.key)
+            stat = "median"
+            statpretty = uppercase(stat[1]) * stat[2:end]
+            # Remove the "alg." prefix and make uppercase.
+            metricpretty = uppercase(metric[5]) * metric[6:end]
+            fig = draw(
+                # data(@subset dfhistories $"params.dgp.rate_coverage_min" .== 0.8) *
+                # NOTE We only have 0.5 thingys exclusively right now anyways b/c runs
+                # are not done yet.
+                data(@subset dfhistories_stats :key .== metric) * (
+                    mapping(
+                        "step",
+                        stat;
+                        linestyle="params.idxconfig" => nonnumeric,
+                        color=colorizeby,
+                        row="params.dgp.K" => (x -> "K=$x"),
+                        col="idx_dgp" => (x -> "DGP #$x"),
+                        # subtitle="params.idxconfig" => (x -> length(x)),
+                        # layout="params.dgp.sha_condset",
+                    ) * visual(Lines)
+                ),
+                # This is an ugly hack to be able to draw one line per `idxconfig`
+                # and at the same time colorize with the chosen continuous parameter
+                # value.
+                scales(; LineStyle=(; palette=[:solid]));
+                # smooth();
+                figure=(; size=(800, 600)),
+                # palette=(;);
+                axis=(; xlabel="Step", ylabel=statpretty * " " * metricpretty),
+            )
+            display(fig)
+            println()
+            safesave(
+                plotsdir(
+                    "analyse_rundton",
+                    savename(
+                        "$statpretty$metricpretty",
+                        (; jobid, colorizeby),
+                        "pdf",
+                    ),
+                ),
+                fig,
+            )
+        end
+    end
+
+    # DX = 5
+    # rcm = 0.5
+    # metric = "alg.nrules"
+    # stat = "median"
+    # fig = Figure()
+    # dfhistories_stats_groups =
+    #     @groupby dfhistories_stats ["params.dgp.K", "idx_dgp"]
+    # nK = length(unique(dfhistories_stats.var"params.dgp.K"))
+    # nDGPs = length(unique(dfhistories_stats.var"idx_dgp"))
+    # idxs = gridindices(nK * nDGPs; ncolumns=nDGPs)
+    # for … in zip(dfhistories_stats_groups, idxs)
+    # This does not cut it yet b/c ordering may not be respected.
+    # end
+
+    return
 
     # TODO Becomes unnecessary when we have the `idxconfig` column
     # Compile a list of the parameter names in order to group by
@@ -368,7 +692,15 @@ end
 function gethistory(mlf, runid, key)
     endpoint = "metrics/get-history"
     response = MLFlowClient.mlfget(mlf, endpoint; run_id=runid, metric_key=key)
-    return DataFrame(response["metrics"])
+    vals = get(response, "metrics", missing)
+    return if ismissing(vals)
+        @warn "No history for that metric, did you provide it correctly? " *
+              "Recall that `gethistory` requires the name without the " *
+              "`metrics.` prefix"
+        DataFrame()
+    else
+        DataFrame(vals)
+    end
 end
 
 function dominates(va, vb; compare=(<))

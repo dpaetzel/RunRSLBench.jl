@@ -1,3 +1,7 @@
+module Utils
+
+export prefixnt
+
 function nonprimitivetostring(value)
     # todo symbols are dropped this way
     # maybe serialize the julia way after all?
@@ -17,3 +21,9 @@ function check_param(dict1, dict2, k; name1="dict1", name2="dict2")
         """
     end
 end
+
+function prefixnt(nt, prefix)
+    return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
+end
+
+end # module Utils

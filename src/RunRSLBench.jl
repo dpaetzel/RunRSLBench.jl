@@ -1,5 +1,7 @@
 module RunRSLBench
 
+include("Utils.jl")
+
 include("Experiments.jl")
 include("Plots.jl")
 include("KNNDensities.jl")
