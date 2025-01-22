@@ -55,10 +55,6 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     end
 end
 
-function prefixnt(nt, prefix)
-    return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
-end
-
 function getdgps()
     # 648728 was run on 2025-01-09.
     jobid = "648728"
@@ -203,9 +199,9 @@ function doit(
                     )...,
                     # Now all the fixed and tunable parameters.
                     algorithm=alg,
-                    hps_fixed...,
-                    config...,
-                    info...,
+                    prefixnt(hps_fixed, "alg.")...,
+                    prefixnt(config, "alg.")...,
+                    prefixnt(info, "info.")...,
                     # Simplify grouping the results by config.
                     idxconfig=idxconfig,
                 ) do mlf, mlfrun, params
