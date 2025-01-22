@@ -229,6 +229,77 @@ function add_dgpidx(dfhistories)
     return dfhistories
 end
 
+function ploteth(
+    dfhistories_stats;
+    DX=5,
+    rcm=0.5,
+    metric="alg.nrules",
+    statistic="median",
+    colorby="params.rule_generation__init__fitness__alpha",
+    band=false,
+)
+    Ks = sort(unique(dfhistories_stats.var"params.dgp.K"))
+    idx_dgps = sort(unique(dfhistories_stats.var"idx_dgp"))
+    fig = Figure(; size=(900, 600))
+    colmin = minimum(dfhistories_stats[:, colorby])
+    colmax = maximum(dfhistories_stats[:, colorby])
+    colorrange = (colmin, colmax)
+    for (idxK, K) in enumerate(Ks)
+        for (idx_idx_dgp, idx_dgp) in enumerate(idx_dgps)
+            local ax =
+                Axis(fig[idxK, idx_idx_dgp]; title="K=$K, DGP#$idx_idx_dgp")
+            local dfuiae = @chain dfhistories_stats begin
+                @subset $"params.dgp.DX" .== DX
+                @subset $"params.dgp.rate_coverage_min" .== rcm
+                @subset $"params.dgp.K" .== K
+                @subset $"idx_dgp" .== idx_dgp
+                @subset $"key" .== metric
+                @orderby $"step"
+            end
+            for idxconfig in unique(dfuiae.var"params.idxconfig")
+                local dfuiae_single =
+                    @subset dfuiae $"params.idxconfig" .== idxconfig
+                if !band
+                    lines!(
+                        ax,
+                        dfuiae_single.var"step",
+                        dfuiae_single[:, statistic];
+                        colorrange=colorrange,
+                        color=only(unique(dfuiae_single[:, colorby])),
+                    )
+                else
+                    band!(
+                        ax,
+                        dfuiae_single.var"step",
+                        dfuiae_single.var"perc25",
+                        dfuiae_single.var"perc75";
+                        alpha=0.8,
+                        # colorrange=colorrange,
+                        color=only(
+                            Makie.numbers_to_colors(
+                                unique(dfuiae_single[:, colorby]),
+                                to_colormap(:viridis),
+                                identity,
+                                Vec2(colorrange),
+                                Makie.automatic,
+                                Makie.automatic,
+                                RGBAf(0, 0, 0, 0),
+                            ),
+                        ),
+                    )
+                end
+            end
+        end
+    end
+    Colorbar(fig[begin:end, end + 1]; limits=colorrange, label=colorby)
+    if !band
+        Label(fig[begin - 1, begin:end], metric)
+    else
+        Label(fig[begin - 1, begin:end], "25% and 75% Quantiles")
+    end
+    return fig
+end
+
 # jobid = "644959" # too short, a single config per
 # jobid = "645566" # still running 2024-11-26 15:14
 # jobid = "645620"
@@ -286,15 +357,16 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         fetchhistories()
     end
 
-    @warn "Using old dfmae.jls. If you passed `reload`: This not yet has " *
-          "any effect on dfmae.jls!"
-    dfdiss = deserialize(dname * "/dfdiss.jls")
-    dfmae = deserialize(dname * "/dfmae.jls")
-    dfnrules = deserialize(dname * "/dfnrules.jls")
+    @warn "Using old alg.*.jls. If you passed `reload`: This does not yet " *
+          "have any effect on alg.*.jls and the history data will be " *
+          "outdated!"
+    # dfdiss = deserialize(dname * "/dfdiss.jls")
+    # dfmae = deserialize(dname * "/dfmae.jls")
+    # dfnrules = deserialize(dname * "/dfnrules.jls")
     # TODO New interface:
-    # dfdiss = deserialize(dname * "/alg.diss.jls")
-    # dfmae = deserialize(dname * "/alg.mae.jls")
-    # dfnrules = deserialize(dname * "/alg.nrules.jls")
+    dfdiss = deserialize(dname * "/alg.diss.jls")
+    dfmae = deserialize(dname * "/alg.mae.jls")
+    dfnrules = deserialize(dname * "/alg.nrules.jls")
 
     dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
     dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
@@ -342,40 +414,16 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         @orderby :step
     end
 
-    for colorizeby in [
+    stat = "median"
+    for colorby in [
         "params.rule_generation__mutation__sigma_factor",
         "params.rule_generation__init__fitness__alpha",
     ]
-        for metric in unique(dfhistories_stats.key)
-            stat = "median"
+        for metric in ["alg.nrules", "alg.mae", "alg.diss"]
             statpretty = uppercase(stat[1]) * stat[2:end]
             # Remove the "alg." prefix and make uppercase.
             metricpretty = uppercase(metric[5]) * metric[6:end]
-            fig = draw(
-                # data(@subset dfhistories $"params.dgp.rate_coverage_min" .== 0.8) *
-                # NOTE We only have 0.5 thingys exclusively right now anyways b/c runs
-                # are not done yet.
-                data(@subset dfhistories_stats :key .== metric) * (
-                    mapping(
-                        "step",
-                        stat;
-                        linestyle="params.idxconfig" => nonnumeric,
-                        color=colorizeby,
-                        row="params.dgp.K" => (x -> "K=$x"),
-                        col="idx_dgp" => (x -> "DGP #$x"),
-                        # subtitle="params.idxconfig" => (x -> length(x)),
-                        # layout="params.dgp.sha_condset",
-                    ) * visual(Lines)
-                ),
-                # This is an ugly hack to be able to draw one line per `idxconfig`
-                # and at the same time colorize with the chosen continuous parameter
-                # value.
-                scales(; LineStyle=(; palette=[:solid]));
-                # smooth();
-                figure=(; size=(800, 600)),
-                # palette=(;);
-                axis=(; xlabel="Step", ylabel=statpretty * " " * metricpretty),
-            )
+            fig = ploteth(dfhistories_stats; (; colorby, metric)...)
             display(fig)
             println()
             safesave(
@@ -383,28 +431,27 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
                     "analyse_rundton",
                     savename(
                         "$statpretty$metricpretty",
-                        (; jobid, colorizeby),
+                        (; jobid, colorby),
                         "pdf",
                     ),
+                ),
+                fig,
+            )
+            fig = ploteth(dfhistories_stats; band=true, (; colorby)...)
+            display(fig)
+            println()
+            safesave(
+                plotsdir(
+                    "analyse_rundton",
+                    savename("Band$metricpretty", (; jobid, colorby), "pdf"),
                 ),
                 fig,
             )
         end
     end
 
-    # DX = 5
-    # rcm = 0.5
-    # metric = "alg.nrules"
-    # stat = "median"
-    # fig = Figure()
-    # dfhistories_stats_groups =
-    #     @groupby dfhistories_stats ["params.dgp.K", "idx_dgp"]
-    # nK = length(unique(dfhistories_stats.var"params.dgp.K"))
-    # nDGPs = length(unique(dfhistories_stats.var"idx_dgp"))
-    # idxs = gridindices(nK * nDGPs; ncolumns=nDGPs)
-    # for … in zip(dfhistories_stats_groups, idxs)
-    # This does not cut it yet b/c ordering may not be respected.
-    # end
+    Main.@infiltrate
+    error("Infiltrated")
 
     return
 
