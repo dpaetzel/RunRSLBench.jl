@@ -437,36 +437,93 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         @orderby :step
     end
 
-    stat = "median"
-    for colorby in [
-        "params.rule_generation__mutation__sigma_factor",
-        "params.rule_generation__init__fitness__alpha",
-    ]
-        for metric in ["alg.nrules", "alg.mae", "alg.diss"]
-            statpretty = uppercase(stat[1]) * stat[2:end]
-            # Remove the "alg." prefix and make uppercase.
-            metricpretty = uppercase(metric[5]) * metric[6:end]
-            fig = ploteth(dfhistories_stats; (; colorby, metric)...)
+    # Plot histories.
+    if plots
+        statistic = "median"
+        for colorby in [
+            "params.rule_generation__mutation__sigma_factor",
+            "params.rule_generation__init__fitness__alpha",
+        ]
+            for metric in [
+                "alg.nrules",
+                "alg.mae",
+                "alg.diss",
+                "alg.diss.perrule",
+                "alg.internal.elitist_fitness",
+            ]
+                statpretty = uppercase(statistic[1]) * statistic[2:end]
+                # Remove the "alg." prefix and make uppercase.
+                metricpretty = uppercase(metric[5]) * metric[6:end]
+                fig = ploteth(
+                    dfhistories_stats;
+                    (; colorby, metric, statistic)...,
+                )
+                display(fig)
+                println()
+                safesave(
+                    plotsdir(
+                        "analyse_rundton",
+                        savename(
+                            "$statpretty$metricpretty",
+                            (; jobid, colorby),
+                            "pdf",
+                        ),
+                    ),
+                    fig,
+                )
+                fig = ploteth(
+                    dfhistories_stats;
+                    band=true,
+                    (; colorby, metric)...,
+                )
+                display(fig)
+                println()
+                safesave(
+                    plotsdir(
+                        "analyse_rundton",
+                        savename(
+                            "Band$metricpretty",
+                            (; jobid, colorby),
+                            "pdf",
+                        ),
+                    ),
+                    fig,
+                )
+            end
+        end
+    end
+
+    # Plot correlation between dissimilarity and the fitness__alpha parameter.
+    if plots
+        for metric in [
+            "metrics.dissimilarity",
+            "metrics.nrules_nondefault",
+            "metrics.mae",
+            "metrics.dissimilarity.perrule",
+        ]
+            @warn "May have to test correlation without the outlier as well or build better model"
+            fig = draw(
+                data(df) *
+                mapping(
+                    metric,
+                    "params.rule_generation__init__fitness__alpha";
+                    col="params.dgp.K" => nonnumeric,
+                    row="idx_dgp" => nonnumeric,
+                ) *
+                (visual(Scatter; marker='+') + linear());
+                facet=(; linkxaxes=:none),
+                figure=(; size=(900, 600)),
+            )
             display(fig)
             println()
             safesave(
                 plotsdir(
                     "analyse_rundton",
                     savename(
-                        "$statpretty$metricpretty",
-                        (; jobid, colorby),
+                        "ScatterCorrelationToFitnessAlpha",
+                        (; jobid, metric),
                         "pdf",
                     ),
-                ),
-                fig,
-            )
-            fig = ploteth(dfhistories_stats; band=true, (; colorby)...)
-            display(fig)
-            println()
-            safesave(
-                plotsdir(
-                    "analyse_rundton",
-                    savename("Band$metricpretty", (; jobid, colorby), "pdf"),
                 ),
                 fig,
             )
@@ -476,11 +533,10 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     Main.@infiltrate
     error("Infiltrated")
 
-    return
-
     # TODO Becomes unnecessary when we have the `idxconfig` column
     # Compile a list of the parameter names in order to group by
     # parametrization.
+    return
     params = filter(
         n ->
             startswith(n, "params.") &&
