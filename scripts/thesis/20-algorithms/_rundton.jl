@@ -55,7 +55,7 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     end
 end
 
-function getdgps()
+function getdgps(; shuffle=false)
     # 648728 was run on 2025-01-09.
     jobid = "648728"
     # A selection was made at this Git commit on 2025-01-20.
@@ -64,6 +64,11 @@ function getdgps()
     seeddgp = 2
     dgps, git_dgps =
         Experiments.dgps(jobid; seedcs=seedcs, seed=seeddgp, git=git)
+    if shuffle
+        dgps = dgps[shuffle(1:nrow(dgps)), :]
+    else
+        sort!(dgps, [:DX, :rate_coverage_min, :K, :rate_overlap])
+    end
     return (; dgps, git_dgps)
 end
 
@@ -80,11 +85,12 @@ function doit(
     idx_dgp::Int=1;
     name_run::String="",
     testonly::Bool=false,
+    shuffledgps::Bool=false,
 )
     set_mytheme!()
 
     # Load the DGP.
-    (; dgps, git_dgps) = getdgps()
+    (; dgps, git_dgps) = getdgps(; shuffle=shuffledgps)
     row_dgp = dgps[idx_dgp, :]
     dgp = row_dgp.dgp
 
