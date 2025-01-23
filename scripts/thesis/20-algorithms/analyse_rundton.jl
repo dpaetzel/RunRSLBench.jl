@@ -71,9 +71,10 @@ function printprogress(
         round(nruns_finished / (nrunsper * ndatasets_started) * 100; digits=2)
     compl_total =
         round(nruns_finished / (nrunsper * ndatasets_total) * 100; digits=2)
-    @info "For the $ndatasets_started datasets that runs already started for, " *
-          "we're at $compl_started % ($nruns_finished/$(nrunsper * ndatasets_started))."
-    @info "For the total $ndatasets_total datasets, we're at $compl_total %."
+    @info "Assuming m=$m, nrep=$nrep, ntrain=$ntrain, ndatasets_total=$ndatasets_total.\n" *
+          "For the $ndatasets_started datasets that runs already started for, " *
+          "we're at $compl_started % ($nruns_finished/$(nrunsper * ndatasets_started)).\n" *
+          "For the total $ndatasets_total datasets, we're at $compl_total %."
 end
 
 function corswith(df, with="duration")
@@ -140,7 +141,8 @@ function fetchhistories(mlf, df; dname=dname)
     # those
     # Each of these @showprogress loops takes ~0.5s * nrow(df) time which is a
     # lot.
-    for metric in ["alg.diss", "alg.mae", "alg.nrules"]
+    for metric in
+        ["alg.diss", "alg.mae", "alg.nrules", "alg.internal.elitist_fitness"]
         runid_dgpsha = @chain df begin
             @subset $"params.algorithm" .== "SupRB"
             @select Cols("run_id", "params.dgp.sha_condset")
@@ -293,9 +295,9 @@ function ploteth(
     end
     Colorbar(fig[begin:end, end + 1]; limits=colorrange, label=colorby)
     if !band
-        Label(fig[begin - 1, begin:end], metric)
+        Label(fig[begin - 1, begin:end], "$statistic of $metric")
     else
-        Label(fig[begin - 1, begin:end], "25% and 75% Quantiles")
+        Label(fig[begin - 1, begin:end], "25% and 75% Quantiles of $metric")
     end
     return fig
 end
@@ -327,7 +329,7 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     # Print some progress stats.
     ndatasets_started = length(unique(df.var"params.dgp.sha_condset"))
     nruns_finished = nrow(df)
-    printprogress(ndatasets_started, nruns_finished)
+    printprogress(ndatasets_started, nruns_finished; m=7)
 
     if secondaryplots
         corswith(df, "duration")
@@ -367,14 +369,22 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     dfdiss = deserialize(dname * "/alg.diss.jls")
     dfmae = deserialize(dname * "/alg.mae.jls")
     dfnrules = deserialize(dname * "/alg.nrules.jls")
+    dfinternalelitistfitness =
+        deserialize(dname * "/alg.internal.elitist_fitness.jls")
 
     dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
     dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
     dfnrules = innerjoin(dfnrules, df; on=["run_id", "params.dgp.sha_condset"])
-    dfhistories = vcat(dfdiss, dfmae, dfnrules)
 
     # For more straightforward grids in AOG plots.
     dfhistories = add_dgpidx(dfhistories)
+    dfinternalelitistfitness = innerjoin(
+        dfinternalelitistfitness,
+        df;
+        on=["run_id", "params.dgp.sha_condset"],
+    )
+    dfhistories =
+        vcat(dfdiss, dfmae, dfnrules, dfdissnorm, dfinternalelitistfitness)
 
     # For each iteration on each dataset, stats of distribution of the 9 results
     # (nreps=3, ntrain=3) obtained.
