@@ -163,7 +163,7 @@ function doit(
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
 
     # Generate `2^m` configurations deterministically.
-    m = 7
+    m = 5
     seedconfigs = 31
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
