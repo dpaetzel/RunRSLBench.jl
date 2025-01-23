@@ -18,6 +18,7 @@ using RSLModels.ScoresLiterate
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
+using RunRSLBench.Utils
 
 include("configdt.jl")
 include("configdtregressor.jl")
