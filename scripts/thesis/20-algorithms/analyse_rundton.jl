@@ -326,6 +326,12 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(parseth, df)
 
+    # For more straightforward grids in AOG plots.
+    df = add_dgpidx(df)
+
+    df[!, "metrics.dissimilarity.perrule"] =
+        df.var"metrics.dissimilarity" ./ df.var"metrics.nrules_incldefault"
+
     # Print some progress stats.
     ndatasets_started = length(unique(df.var"params.dgp.sha_condset"))
     nruns_finished = nrow(df)
@@ -372,12 +378,19 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     dfinternalelitistfitness =
         deserialize(dname * "/alg.internal.elitist_fitness.jls")
 
+    # This is a very ugly solution but ain't got no time right now.
+    # TODO Sanity check this
+    dfdiss = sort(dfdiss, Not("value"))
+    dfnrules = sort(dfnrules, Not("value"))
+    dfdissnorm = deepcopy(dfdiss)
+    dfdissnorm.value = dfdiss.value ./ dfnrules.value
+    dfdissnorm.key = fill("alg.diss.perrule", nrow(dfdissnorm))
+
     dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
     dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
     dfnrules = innerjoin(dfnrules, df; on=["run_id", "params.dgp.sha_condset"])
-
-    # For more straightforward grids in AOG plots.
-    dfhistories = add_dgpidx(dfhistories)
+    dfdissnorm =
+        innerjoin(dfdissnorm, df; on=["run_id", "params.dgp.sha_condset"])
     dfinternalelitistfitness = innerjoin(
         dfinternalelitistfitness,
         df;
