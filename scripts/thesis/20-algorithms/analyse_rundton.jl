@@ -204,6 +204,10 @@ function add_dgpidx(dfhistories)
         end
     end
     seedmaps = Dict(seedmaps.var"params.dgp.K" .=> seedmaps.seedmap)
+    error(
+        "This is broken in the next step and I dunno why, but I don't " *
+        "need it rn",
+    )
     dfhistories = @transform dfhistories @byrow :idx_dgp =
         seedmaps[$"params.dgp.K"][$"params.dgp.sha_condset"]
     # Sanity check: For each `sha_condset`, the `idx_dgp` should always be the
@@ -330,8 +334,9 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(parseth, df)
 
-    # For more straightforward grids in AOG plots.
-    df = add_dgpidx(df)
+    # For more straightforward grids in AOG plots. Don't need it rn.
+    # df = add_dgpidx(df)
+    _df = deepcopy(df)
 
     df[!, "metrics.dissimilarity.perrule"] =
         df.var"metrics.dissimilarity" ./ df.var"metrics.nrules_incldefault"
