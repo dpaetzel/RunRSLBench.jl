@@ -160,33 +160,8 @@ function fetchhistories(mlf, df; dname=dname)
             append!(dfmetric, dfmetric_run)
         end
         # TODO Deduplicate fname with deserialize below
-        serialize(dname * "/$jobid_$metric.jls", dfmetric)
+        serialize(dname * "/$(jobid)_$metric.jls", dfmetric)
     end
-    # runid_dgpsha = @chain df begin
-    #     @subset $"params.algorithm" .== "SupRB"
-    #     @select Cols("run_id", "params.dgp.sha_condset")
-    # end
-    # dfmae = DataFrame()
-    # @showprogress for row in eachrow(runid_dgpsha)
-    #     local hst = gethistory(mlf, row.run_id, "alg.mae")
-    #     local df = DataFrame(fill(row, nrow(hst)))
-    #     df = hcat(df, hst)
-    #     append!(dfmae, df)
-    # end
-    # serialize(dname * "/dfmae.jls", dfmae)
-
-    # runid_dgpsha = @chain df begin
-    #     @subset $"params.algorithm" .== "SupRB"
-    #     @select Cols("run_id", "params.dgp.sha_condset")
-    # end
-    # dfnrules = DataFrame()
-    # @showprogress for row in eachrow(runid_dgpsha)
-    #     local hst = gethistory(mlf, row.run_id, "alg.nrules")
-    #     local df = DataFrame(fill(row, nrow(hst)))
-    #     df = hcat(df, hst)
-    #     append!(dfnrules, df)
-    # end
-    # return serialize(dname * "/dfnrules.jls", dfnrules)
 end
 
 """
