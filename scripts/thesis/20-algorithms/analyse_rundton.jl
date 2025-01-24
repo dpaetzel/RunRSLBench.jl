@@ -95,7 +95,7 @@ function corswith(df, with="duration")
     end
 end
 
-function loadorfetchdata(mlf, jobid; reload=false)
+function loadorfetchdata(mlf, jobid; expname="rundton", reload=false)
     fpath = datadir(
         "sims_pro",
         "analyse_rundton",
@@ -135,6 +135,11 @@ julia> fetchhistories(mlf, df; dname=dname)
 ```
 """
 function fetchhistories(mlf, df; dname=dname)
+    jobids = get.(split.(df.run_name, "_"), 1, missing)
+    if any(jobids .!= jobids[1])
+        error("Different JobIDs are not supported yet by `fetchhistories`")
+    end
+    jobid = jobids[1]
     # TODO Try safesave instead of mkpath & serialize
     mkpath(dname)
     # TODO Load this from disk and check which ones are missing and load only
@@ -154,7 +159,8 @@ function fetchhistories(mlf, df; dname=dname)
             dfmetric_run = hcat(dfmetric_run, hst)
             append!(dfmetric, dfmetric_run)
         end
-        serialize(dname * "/$metric.jls", dfmetric)
+        # TODO Deduplicate fname with deserialize below
+        serialize(dname * "/$jobid_$metric.jls", dfmetric)
     end
     # runid_dgpsha = @chain df begin
     #     @subset $"params.algorithm" .== "SupRB"
@@ -231,7 +237,7 @@ function add_dgpidx(dfhistories)
     return dfhistories
 end
 
-function ploteth(
+function plothistories(
     dfhistories_stats;
     DX=5,
     rcm=0.5,
@@ -318,8 +324,6 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    expname = "rundton"
-
     (; mlfruns, df) = loadorfetchdata(mlf, jobid; reload=reload)
 
     # Fix types. Unlikely to yield strange things but always check, e.g. by
@@ -362,136 +366,140 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
 
     # Much too expensive to do every time.
     if false
-        fetchhistories()
+        fetchhistories(mlf, df)
     end
 
-    @warn "Using old alg.*.jls. If you passed `reload`: This does not yet " *
-          "have any effect on alg.*.jls and the history data will be " *
-          "outdated!"
-    # dfdiss = deserialize(dname * "/dfdiss.jls")
-    # dfmae = deserialize(dname * "/dfmae.jls")
-    # dfnrules = deserialize(dname * "/dfnrules.jls")
-    # TODO New interface:
-    dfdiss = deserialize(dname * "/alg.diss.jls")
-    dfmae = deserialize(dname * "/alg.mae.jls")
-    dfnrules = deserialize(dname * "/alg.nrules.jls")
-    dfinternalelitistfitness =
-        deserialize(dname * "/alg.internal.elitist_fitness.jls")
+    analysehistory = false
+    if analysehistory
+        @warn "Using old alg.*.jls. If you passed `reload`: This does not yet " *
+              "have any effect on alg.*.jls and the history data will be " *
+              "outdated!"
+        # dfdiss = deserialize(dname * "/dfdiss.jls")
+        # dfmae = deserialize(dname * "/dfmae.jls")
+        # dfnrules = deserialize(dname * "/dfnrules.jls")
+        # TODO New interface:
+        dfdiss = deserialize(dname * "/$jobid_alg.diss.jls")
+        dfmae = deserialize(dname * "/$jobid_alg.mae.jls")
+        dfnrules = deserialize(dname * "/$jobid_alg.nrules.jls")
+        dfinternalelitistfitness =
+            deserialize(dname * "/$jobid_alg.internal.elitist_fitness.jls")
 
-    # This is a very ugly solution but ain't got no time right now.
-    # TODO Sanity check this
-    dfdiss = sort(dfdiss, Not("value"))
-    dfnrules = sort(dfnrules, Not("value"))
-    dfdissnorm = deepcopy(dfdiss)
-    dfdissnorm.value = dfdiss.value ./ dfnrules.value
-    dfdissnorm.key = fill("alg.diss.perrule", nrow(dfdissnorm))
+        # This is a very ugly solution but ain't got no time right now.
+        # TODO Sanity check this
+        dfdiss = sort(dfdiss, Not("value"))
+        dfnrules = sort(dfnrules, Not("value"))
+        dfdissnorm = deepcopy(dfdiss)
+        dfdissnorm.value = dfdiss.value ./ dfnrules.value
+        dfdissnorm.key = fill("alg.diss.perrule", nrow(dfdissnorm))
 
-    dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
-    dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
-    dfnrules = innerjoin(dfnrules, df; on=["run_id", "params.dgp.sha_condset"])
-    dfdissnorm =
-        innerjoin(dfdissnorm, df; on=["run_id", "params.dgp.sha_condset"])
-    dfinternalelitistfitness = innerjoin(
-        dfinternalelitistfitness,
-        df;
-        on=["run_id", "params.dgp.sha_condset"],
-    )
-    dfhistories =
-        vcat(dfdiss, dfmae, dfnrules, dfdissnorm, dfinternalelitistfitness)
+        dfdiss = innerjoin(dfdiss, df; on=["run_id", "params.dgp.sha_condset"])
+        dfmae = innerjoin(dfmae, df; on=["run_id", "params.dgp.sha_condset"])
+        dfnrules =
+            innerjoin(dfnrules, df; on=["run_id", "params.dgp.sha_condset"])
+        dfdissnorm =
+            innerjoin(dfdissnorm, df; on=["run_id", "params.dgp.sha_condset"])
+        dfinternalelitistfitness = innerjoin(
+            dfinternalelitistfitness,
+            df;
+            on=["run_id", "params.dgp.sha_condset"],
+        )
+        dfhistories =
+            vcat(dfdiss, dfmae, dfnrules, dfdissnorm, dfinternalelitistfitness)
 
-    # For each iteration on each dataset, stats of distribution of the 9 results
-    # (nreps=3, ntrain=3) obtained.
-    # TODO Consider to also pool DGPs (5 for each K) but only if there are not
-    # massive differences between them
-    dfhistories_stats = @chain dfhistories begin
-        @subset $"params.dgp.rate_coverage_min" .== 0.5
-        # Group by DGP and HP configuration. Then group by metric (`"key"`) and
-        # algorithm step.
-        @by [
-            "params.dgp.DX",
-            "params.dgp.K",
-            "params.dgp.rate_coverage_min",
-            "params.dgp.sha_condset",
-            "idx_dgp",
-            "params.idxconfig",
-            "key",
-            "step",
-            # Add all the changeable HPs as well for later access (we inherently
-            # group by these already due to grouping by `params.idxconfig`).
-            string.(
-                keys(
-                    # TODO Change this to "params.alg" after rundton was run
-                    # once more
-                    prefixnt(
-                        hpsvary(SupRB, "default", (;), 300).hps_vary,
-                        "params.",
-                    ),
-                )
-            )...,
-        ] begin
-            :median = median(:value)
-            :mean = mean(:value)
-            :perc25 = quantile(:value, 0.25)
-            :perc75 = quantile(:value, 0.75)
+        # For each iteration on each dataset, stats of distribution of the 9 results
+        # (nreps=3, ntrain=3) obtained.
+        # TODO Consider to also pool DGPs (5 for each K) but only if there are not
+        # massive differences between them
+        dfhistories_stats = @chain dfhistories begin
+            @subset $"params.dgp.rate_coverage_min" .== 0.5
+            # Group by DGP and HP configuration. Then group by metric (`"key"`) and
+            # algorithm step.
+            @by [
+                "params.dgp.DX",
+                "params.dgp.K",
+                "params.dgp.rate_coverage_min",
+                "params.dgp.sha_condset",
+                "idx_dgp",
+                "params.idxconfig",
+                "key",
+                "step",
+                # Add all the changeable HPs as well for later access (we inherently
+                # group by these already due to grouping by `params.idxconfig`).
+                string.(
+                    keys(
+                        # TODO Change this to "params.alg" after rundton was run
+                        # once more
+                        prefixnt(
+                            hpsvary(SupRB, "default", (;), 300).hps_vary,
+                            "params.",
+                        ),
+                    )
+                )...,
+            ] begin
+                :median = median(:value)
+                :mean = mean(:value)
+                :perc25 = quantile(:value, 0.25)
+                :perc75 = quantile(:value, 0.75)
+            end
+            @orderby :step
         end
-        @orderby :step
-    end
 
-    # Plot histories.
-    if plots
-        statistic = "median"
-        for colorby in [
-            "params.rule_generation__mutation__sigma_factor",
-            "params.rule_generation__init__fitness__alpha",
-        ]
-            for metric in [
-                "alg.nrules",
-                "alg.mae",
-                "alg.diss",
-                "alg.diss.perrule",
-                "alg.internal.elitist_fitness",
+        # Plot histories.
+        if plots
+            statistic = "median"
+            for colorby in [
+                "params.rule_generation__mutation__sigma_factor",
+                "params.rule_generation__init__fitness__alpha",
             ]
-                statpretty = uppercase(statistic[1]) * statistic[2:end]
-                # Remove the "alg." prefix and make uppercase.
-                metricpretty = uppercase(metric[5]) * metric[6:end]
-                fig = ploteth(
-                    dfhistories_stats;
-                    (; colorby, metric, statistic)...,
-                )
-                display(fig)
-                println()
-                safesave(
-                    plotsdir(
-                        "analyse_rundton",
-                        savename(
-                            "$statpretty$metricpretty",
-                            (; jobid, colorby),
-                            "pdf",
+                for metric in [
+                    "alg.nrules",
+                    "alg.mae",
+                    "alg.diss",
+                    "alg.diss.perrule",
+                    "alg.internal.elitist_fitness",
+                ]
+                    statpretty = uppercase(statistic[1]) * statistic[2:end]
+                    # Remove the "alg." prefix and make uppercase.
+                    metricpretty = uppercase(metric[5]) * metric[6:end]
+                    fig = plothistories(
+                        dfhistories_stats;
+                        (; colorby, metric, statistic)...,
+                    )
+                    display(fig)
+                    println()
+                    safesave(
+                        plotsdir(
+                            "analyse_rundton",
+                            savename(
+                                "$statpretty$metricpretty",
+                                (; jobid, colorby),
+                                "pdf",
+                            ),
                         ),
-                    ),
-                    fig,
-                )
-                fig = ploteth(
-                    dfhistories_stats;
-                    band=true,
-                    (; colorby, metric)...,
-                )
-                display(fig)
-                println()
-                safesave(
-                    plotsdir(
-                        "analyse_rundton",
-                        savename(
-                            "Band$metricpretty",
-                            (; jobid, colorby),
-                            "pdf",
+                        fig,
+                    )
+                    fig = plothistories(
+                        dfhistories_stats;
+                        band=true,
+                        (; colorby, metric)...,
+                    )
+                    display(fig)
+                    println()
+                    safesave(
+                        plotsdir(
+                            "analyse_rundton",
+                            savename(
+                                "Band$metricpretty",
+                                (; jobid, colorby),
+                                "pdf",
+                            ),
                         ),
-                    ),
-                    fig,
-                )
+                        fig,
+                    )
+                end
             end
         end
-    end
+    end # if analyehistories
 
     # Plot correlation between dissimilarity and the fitness__alpha parameter.
     if plots
