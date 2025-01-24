@@ -196,20 +196,22 @@ DGPs from 1 to some number).
 """
 function add_dgpidx(dfhistories)
     seedmaps = @chain dfhistories begin
-        @by ["params.dgp.DX", "params.dgp.K", "params.dgp.rate_coverage_min"] begin
+        @by ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"] begin
             :seedmap = Dict(
-                unique($"params.dgp.sha_condset") .=>
-                    1:length(unique($"params.dgp.sha_condset")),
+                sort(unique($"params.dgp.sha_condset")) .=>
+                    1:length(sort(unique($"params.dgp.sha_condset"))),
             )
         end
     end
-    seedmaps = Dict(seedmaps.var"params.dgp.K" .=> seedmaps.seedmap)
-    error(
-        "This is broken in the next step and I dunno why, but I don't " *
-        "need it rn",
+    seedmaps = Dict(
+        (
+            seedmaps.var"params.dgp.DX" .=>
+                seedmaps.var"params.dgp.rate_coverage_min" .=>
+                    seedmaps.var"params.dgp.K"
+        ) .=> seedmaps.seedmap,
     )
     dfhistories = @transform dfhistories @byrow :idx_dgp =
-        seedmaps[$"params.dgp.K"][$"params.dgp.sha_condset"]
+        seedmaps[($"params.dgp.DX" => $"params.dgp.rate_coverage_min" => $"params.dgp.K")][$"params.dgp.sha_condset"]
     # Sanity check: For each `sha_condset`, the `idx_dgp` should always be the
     # same. Note that this does not check whether `idx_dgp` differs between
     # different `sha_condset` for the same `K`. This is checked by the below
@@ -335,7 +337,7 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     mapcols!(parseth, df)
 
     # For more straightforward grids in AOG plots. Don't need it rn.
-    # df = add_dgpidx(df)
+    df = add_dgpidx(df)
     _df = deepcopy(df)
 
     df[!, "metrics.dissimilarity.perrule"] =
@@ -508,40 +510,185 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
 
     # Plot correlation between dissimilarity and the fitness__alpha parameter.
     if plots
-        for metric in [
-            "metrics.dissimilarity",
-            "metrics.nrules_nondefault",
-            "metrics.mae",
-            "metrics.dissimilarity.perrule",
-        ]
-            @warn "May have to test correlation without the outlier as well or build better model"
+        for rcm in unique(df.var"params.dgp.rate_coverage_min")
+            for metric in [
+                "metrics.dissimilarity",
+                "metrics.nrules_nondefault",
+                "metrics.mae",
+                "metrics.dissimilarity.perrule",
+            ]
+                @warn "May have to test correlation without the outlier as well or build better model"
+                fig = draw(
+                    data(@subset df $"params.dgp.rate_coverage_min" .== rcm) *
+                    mapping(
+                        metric,
+                        "params.alg.rule_generation__init__fitness__alpha";
+                        col="params.dgp.DX" => nonnumeric,
+                        row="params.dgp.K" => nonnumeric,
+                        color="idx_dgp" => nonnumeric,
+                    ) *
+                    (visual(Scatter; marker='+') + linear());
+                    facet=(; linkxaxes=:none),
+                    figure=(; size=(900, 600), title="rcm=$rcm"),
+                )
+                display(fig)
+                println()
+                safesave(
+                    plotsdir(
+                        "analyse_rundton",
+                        savename(
+                            "ScatterCorrelationToFitnessAlpha",
+                            (; jobid, metric, rcm),
+                            "pdf",
+                        ),
+                    ),
+                    fig,
+                )
+            end # for metric in …
+        end # for rcm in …
+    end # if plots
+
+    if plots
+        # Convscore vs K.
+        corKconvscore = cor(df.var"params.dgp.K", df.var"metrics.convscore")
+        fig = draw(
+            data(df) *
+            mapping("params.dgp.K", "metrics.convscore") *
+            # mapping("params.dgp.rate_overlap", "metrics.convscore") *
+            # mapping("params.dgp.rate_overlap", "params.dgp.K") *
+            (visual(Scatter) + linear());
+            figure=(; title="cor(K, convscore) = $corKconvscore"),
+        )
+        display(fig)
+    end # if plots
+
+    # Not required after `params.alg.` prefix was intro'd.
+    # @warn "Remove `params = …` after intro'ing `params.alg.` prefix"
+    # params = filter(
+    #     n ->
+    #         startswith(n, "params.") &&
+    #             !startswith(n, "params.dgp.") &&
+    #             !startswith(n, "params.study.") &&
+    #             n != "params.hash_params",
+    #     names(df),
+    # )
+
+    dgpgrouping = [
+        "params.dgp.DX",
+        "params.dgp.rate_coverage_min",
+        "params.dgp.K",
+        "params.dgp.sha_condset",
+        "idx_dgp",
+    ]
+    # Collapse the 3x3 runs per config, keep the elitist fitness's median as the
+    # metric.
+    dffitnessstats = @chain df begin
+        # @by vcat(dgpgrouping, params) begin
+        @by Cols(dgpgrouping, r"params\.alg\.", "params.idxconfig") begin
+            $"metrics.alg.internal.elitist_fitness.median" =
+                median($"metrics.alg.internal.elitist_fitness")
+            $"metrics.alg.internal.elitist_fitness.IQR_rel" =
+                (
+                    quantile($"metrics.alg.internal.elitist_fitness", 0.75) .- quantile(
+                        $"metrics.alg.internal.elitist_fitness",
+                        0.25,
+                    )
+                ) ./ median($"metrics.alg.internal.elitist_fitness")
+        end
+    end
+    # @info "Highest relative IQR of elitist fitness: $(maximum(dffitnessstats.IQRrel))"
+    # @info "Lowest relative IQR of elitist fitness: $(minimum(dffitnessstats.IQRrel))"
+
+    # Rescale medians by minimum and maximum median on respective DGP. First,
+    # get the minimum and maximum median per DGP, then join that with the
+    # `dffitnessstats` DataFrame (resulting in repeating those values as often
+    # as needed). Then, compute a relative median.
+    dffitnessstats = innerjoin(
+        dffitnessstats,
+        (@by dffitnessstats dgpgrouping begin
+            $"metrics.alg.internal.elitist_fitness.median.min_perdgp" =
+                minimum($"metrics.alg.internal.elitist_fitness.median")
+            $"metrics.alg.internal.elitist_fitness.median.max_perdgp" =
+                maximum($"metrics.alg.internal.elitist_fitness.median")
+        end);
+        on=dgpgrouping,
+    )
+    # Adding the relative median is now simple.
+    dffitnessstats =
+        @transform dffitnessstats $"metrics.alg.internal.elitist_fitness.median.relative_perdgp" =
+            (
+                $"metrics.alg.internal.elitist_fitness.median" .-
+                $"metrics.alg.internal.elitist_fitness.median.min_perdgp"
+            ) ./ (
+                $"metrics.alg.internal.elitist_fitness.median.max_perdgp" .-
+                $"metrics.alg.internal.elitist_fitness.median.min_perdgp"
+            )
+
+    for DX in unique(dffitnessstats.var"params.dgp.DX")
+        for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
+            @warn "Gotta rather/additionally scale with DGP fit"
             fig = draw(
-                data(df) *
+                data(@chain dffitnessstats begin
+                    @subset $"params.dgp.DX" .== DX
+                    @subset $"params.dgp.rate_coverage_min" .== rcm
+                end) *
                 mapping(
-                    metric,
-                    "params.rule_generation__init__fitness__alpha";
-                    col="params.dgp.K" => nonnumeric,
-                    row="idx_dgp" => nonnumeric,
+                    "idx_dgp",
+                    "params.idxconfig",
+                    "metrics.alg.internal.elitist_fitness.median.relative_perdgp";
+                    layout="params.dgp.K" => nonnumeric,
                 ) *
-                (visual(Scatter; marker='+') + linear());
-                facet=(; linkxaxes=:none),
-                figure=(; size=(900, 600)),
+                visual(Heatmap);
+                figure=(; title="DX=$DX, rcm=$rcm"),
             )
             display(fig)
             println()
-            safesave(
-                plotsdir(
-                    "analyse_rundton",
-                    savename(
-                        "ScatterCorrelationToFitnessAlpha",
-                        (; jobid, metric),
-                        "pdf",
-                    ),
-                ),
-                fig,
-            )
+        end # for rcm in …
+    end # for DX in …
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    # For each DGP, lookup the configuration with the highest elitist fitness
+    # median (over 3x3 runs) and create a DataFrame containing these configs.
+    #
+    # This is problematic because it could be that the best config isn't a
+    # clear-cut winner and there may be some config that “works for all the DGPs
+    # for one K” even if the median winners do not agree.
+    if false
+        dfbestconfigidxs = @chain dffitnessstats begin
+            @by dgpgrouping begin
+                $"params.idxconfig.highestmedian" =
+                    $"params.idxconfig"[argmax($"median")]
+            end
         end
+        dfbestconfigs = innerjoin(
+            df,
+            dfbestconfigidxs;
+            on=vcat(
+                dgpgrouping,
+                ["params.idxconfig" => "params.idxconfig.highestmedian"],
+            ),
+        )
+        # Collapse all metrics to their medians.
+        metrics = filter(x -> occursin(r"^metrics\.", x), names(dfbestconfigs))
+        dfbestconfigs = @chain dfbestconfigs begin
+            @groupby vcat(dgpgrouping, params)
+            combine(metrics .=> median .=> (*).(metrics, Ref(".median")))
+        end
+        sort!(dfbestconfigs)
+        # Remove stuff that is the same for all.
+        prettyprint = @select dfbestconfigs Not(
+            "params.dgp.DX",
+            "params.dgp.rate_coverage_min",
+            "params.dgp.sha_condset",
+            "params.early_stopping_patience",
+            "params.verbose",
+            "params.rule_generation__delay",
+        )
     end
+
+    # I need ranks and not just the best for each.
 
     Main.@infiltrate
     error("Infiltrated")
