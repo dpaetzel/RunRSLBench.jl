@@ -697,75 +697,196 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
             $"metrics.dgp.suprbfitness"
     end
 
-    for DX in unique(dffitnessstats.var"params.dgp.DX")
-        for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
-            try
-                fig = draw(
-                    data(@chain dffitnessstats begin
-                            @subset $"params.dgp.DX" .== DX
-                            @subset $"params.dgp.rate_coverage_min" .== rcm
-                        end) *
-                    mapping(
-                        "idx_dgp",
-                        "params.idxconfig",
-                        "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
-                        layout="params.dgp.K" => nonnumeric,
-                    ) *
-                    visual(Heatmap);
-                    figure=(; title="DX=$DX, rcm=$rcm"),
+    # Compute the highest average fitness config by averaging fitnesses over
+    # DGPs (i.e. adding a 6th “pseudo DGP” whose fitness values are the averages
+    # of the other fitness values).
+    idx_dgp_pseudo = maximum(dffitnessstats.idx_dgp) + 1
+    dffitnesssum = @chain dffitnessstats begin
+        # 4 * 2 * 5 * 32
+        @groupby [
+            "params.dgp.DX",
+            "params.dgp.rate_coverage_min",
+            "params.dgp.K",
+            "params.idxconfig",
+        ]
+        @combine begin
+            $"metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp" =
+                sum(
+                    $"metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp",
+                ) / length(
+                    $"metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp",
                 )
-                display(fig)
-                println()
-            catch except
-                if occursin(
-                    r"reducing over an empty collection is not allowed",
-                    sprint(showerror, except),
-                )
-                    @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
-                else
-                    rethrow()
-                end
-            end
-        end # for rcm in …
-    end # for DX in …
+            $"idx_dgp" = idx_dgp_pseudo
+        end
+    end
+    # Add the rest of the metadata. I would expect this to be around 1/5 as
+    # large as dffitnessstats because we only have idx_dgp=7 and not 1:5.
+    dffitnesssum = innerjoin(
+        dffitnesssum,
+        unique(
+            @select dffitnessstats Not(
+                r"metrics\..*",
+                # r"params.alg\..*",
+                "idx_dgp",
+                "params.dgp.sha_condset",
+            )
+        );
+        on=[
+            "params.dgp.DX",
+            "params.dgp.rate_coverage_min",
+            "params.dgp.K",
+            "params.idxconfig",
+            # "idx_dgp",
+        ],
+    )
+    dffitnessstats_ = deepcopy(dffitnessstats)
+    append!(dffitnessstats, dffitnesssum; cols=:union)
 
-    for DX in unique(dffitnessstats.var"params.dgp.DX")
-        for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
-            try
-                fig = draw(
-                    data(@chain dffitnessstats begin
-                            @subset $"params.dgp.DX" .== DX
-                            @subset $"params.dgp.rate_coverage_min" .== rcm
-                        end) *
-                    mapping(
-                        "idx_dgp",
-                        "params.idxconfig",
-                        # "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
-                        "metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness" => "Fitness(elitist) > Fitness(DGP)";
-                        layout="params.dgp.K" => nonnumeric,
-                    ) *
-                    visual(Heatmap);
-                    figure=(; title="DX=$DX, rcm=$rcm"),
-                )
-                display(fig)
-                println()
-            catch except
-                if occursin(
-                    r"reducing over an empty collection is not allowed",
-                    sprint(showerror, except),
-                ) || occursin(
-                    r"Can't interpolate in a range where cmin == cmax. This " *
-                    "can happen, for example, if a colorrange is set automatically " *
-                    "but there's only one unique value present.",
-                    sprint(showerror, except),
-                )
-                    @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
-                else
-                    rethrow()
+    # Sort the configurations for each `DX, rcm, K` combination by the mean
+    # fitness over the 5 DGPs considered. This should result in the last column
+    # in the heatmap to be a nice color gradient.
+    dffitnessstats = @chain dffitnessstats begin
+        @groupby ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"]
+        combine(_) do sdf
+            # Sort by idxconfig first to get the correct permutation.
+            sdf_idxdgp7_sorted = sort(
+                (@subset sdf :idx_dgp .== idx_dgp_pseudo),
+                "params.idxconfig",
+            )
+            # A vector of indices into `sort((@subset sdf :idx_dgp .== 7),
+            # "params.idxconfig"` such that accessing that DataFrame in order at
+            # those indices the result is sorted wrt the metric.
+            sortperm_idxconfig = sortperm(
+                sdf_idxdgp7_sorted,
+                "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp",
+            )
+            # This is necessary if `"params.idxconfig"` is not simply
+            # 1:something but may contain holes. `sortmap[i]` now tells us where
+            # index `i` should go so that the result is sorted wrt the metric.
+            sortmap = Dict(
+                sdf_idxdgp7_sorted[sortperm_idxconfig, "params.idxconfig"] .=> sdf_idxdgp7_sorted[:, "params.idxconfig"],
+            )
+
+            return @transform sdf $"params.idxconfig.sorted" =
+                get.(Ref(sortmap), $"params.idxconfig", missing)
+        end
+    end
+
+    if plots
+        for DX in unique(dffitnessstats.var"params.dgp.DX")
+            for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
+                try
+                    fig = draw(
+                        data(
+                            @chain dffitnessstats begin
+                                @subset $"params.dgp.DX" .== DX
+                                @subset $"params.dgp.rate_coverage_min" .==
+                                        rcm
+                            end
+                        ) *
+                        mapping(
+                            "idx_dgp",
+                            "params.idxconfig.sorted",
+                            "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
+                            layout="params.dgp.K" => nonnumeric,
+                        ) *
+                        visual(Heatmap);
+                        figure=(; title="DX=$DX, rcm=$rcm"),
+                        axis=(;
+                            xticks=(
+                                minimum(dffitnessstats.var"idx_dgp"):maximum(
+                                    dffitnessstats.var"idx_dgp",
+                                ),
+                                vcat(
+                                    string.(
+                                        minimum(dffitnessstats.var"idx_dgp"):(maximum(
+                                            dffitnessstats.var"idx_dgp",
+                                        ) - 1)
+                                    ),
+                                    L"\mu",
+                                ),
+                            )
+                        ),
+                    )
+                    display(fig)
+                    println()
+                catch except
+                    if occursin(
+                        r"reducing over an empty collection is not allowed",
+                        sprint(showerror, except),
+                    )
+                        #     || occursin(
+                        #     r"Found duplicate x/y coordinates",
+                        #     sprint(showerror, except),
+                        # )
+                        @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
+                    else
+                        rethrow()
+                    end
                 end
-            end
-        end # for rcm in …
-    end # for DX in …
+            end # for rcm in …
+        end # for DX in …
+    end # if plots
+
+    if plots
+        for DX in unique(dffitnessstats.var"params.dgp.DX")
+            for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
+                dffitnessstats_ = @chain dffitnessstats begin
+                    @subset $"params.dgp.DX" .== DX
+                    @subset $"params.dgp.rate_coverage_min" .== rcm
+                end
+                try
+                    fig = draw(
+                        data(dffitnessstats_) *
+                        mapping(
+                            "idx_dgp",
+                            "params.idxconfig.sorted",
+                            # "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
+                            "metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness" => "Fitness(elitist) > Fitness(DGP)";
+                            layout="params.dgp.K" => nonnumeric,
+                        ) *
+                        # Doesn't solve it, apparently?
+                        # visual(Heatmap; colorrange=(true, false));
+                        visual(Heatmap);
+                        figure=(; title="DX=$DX, rcm=$rcm"),
+                    )
+                    display(fig)
+                    println()
+                catch except
+                    if occursin(
+                        r"reducing over an empty collection is not allowed",
+                        sprint(showerror, except),
+                    ) || occursin(
+                        r"Can't interpolate in a range where cmin == cmax. This " *
+                        "can happen, for example, if a colorrange is set automatically " *
+                        "but there's only one unique value present.",
+                        sprint(showerror, except),
+                    )
+                        @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
+                        try
+                            display(
+                                @chain dffitnessstats_ begin
+                                    @by ["params.dgp.K"] begin
+                                        :min = minimum(
+                                            $"metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness",
+                                        )
+                                        :max = maximum(
+                                            $"metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness",
+                                        )
+                                        :nrow = length("params.dgp.K")
+                                    end
+                                end
+                            )
+                        catch _
+                            @error "(Can't even summarize min/max/nrow for this config.)"
+                        end
+                    else
+                        rethrow()
+                    end
+                end
+            end # for rcm in …
+        end # for DX in …
+    end # if plots
 
     Main.@infiltrate
     error("Infiltrated")
