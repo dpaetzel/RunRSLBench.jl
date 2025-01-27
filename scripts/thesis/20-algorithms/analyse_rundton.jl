@@ -129,9 +129,7 @@ end
 This is expensive, consider running it in isolation/in the background by doing:
 
 ```
-julia> mlf = getmlf(; url="http://localhost:5001/api")
-julia> (; mlfruns, df) = loadorfetchdata(mlf, "655846");
-julia> fetchhistories(mlf, df; dname=dname)
+julia> fetchhistories("655846")
 ```
 """
 function fetchhistories(mlf, df; dname=dname)
@@ -162,6 +160,16 @@ function fetchhistories(mlf, df; dname=dname)
         # TODO Deduplicate fname with deserialize below
         serialize(dname * "/$(jobid)_$metric.jls", dfmetric)
     end
+end
+function fetchhistories(jobid)
+    urlmlf = if gethostname() == "anaxagoras"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+    (; mlfruns, df) = loadorfetchdata(mlf, jobid; reload=true)
+    return fetchhistories(mlf, df)
 end
 
 """
@@ -289,6 +297,17 @@ function plothistories(
     return fig
 end
 
+"""
+SupRB's default fitness function.
+"""
+function suprbfitness(error_, complexity_, max_genome_length_; alpha=0.3)
+    N = max_genome_length_
+    cnorm = 1 - complexity_ / N
+    beta = 2
+    pacc = exp(-beta * error_)
+    return ((1 + alpha^2) * pacc * cnorm) / (alpha^2 * pacc + cnorm) * 100
+end
+
 # jobid = "644959" # too short, a single config per
 # jobid = "645566" # still running 2024-11-26 15:14
 # jobid = "645620"
@@ -315,8 +334,37 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     df = add_dgpidx(df)
     _df = deepcopy(df)
 
-    df[!, "metrics.dissimilarity.perrule"] =
-        df.var"metrics.dissimilarity" ./ df.var"metrics.nrules_incldefault"
+    df = @chain df begin
+        @transform $"metrics.dissimilarity.perrule" =
+            $"metrics.dissimilarity" ./ $"metrics.nrules_incldefault"
+
+        # This is simply copied from how SupRB computes it.
+        @transform $"params.alg.max_genome_length" =
+            $"params.alg.n_rules" .* $"params.alg.n_iter" .+
+            $"params.alg.n_initial_rules"
+
+        @transform $"metrics.alg.recomputed.elitist_fitness" =
+            suprbfitness.(
+                $"metrics.alg.internal.elitist_error",
+                $"metrics.alg.internal.elitist_complexity",
+                $"params.alg.max_genome_length",
+            )
+
+        @transform $"metrics.alg.recomputed.elitist_fitness.error" =
+            $"metrics.alg.recomputed.elitist_fitness" .-
+            $"metrics.alg.internal.elitist_fitness"
+    end
+
+    minrecfiterr = round(
+        minimum(df.var"metrics.alg.recomputed.elitist_fitness.error");
+        sigdigits=3,
+    )
+    maxrecfiterr = round(
+        maximum(df.var"metrics.alg.recomputed.elitist_fitness.error");
+        sigdigits=3,
+    )
+    @info "SupRB elitist fitness recomputation is within an error of " *
+          "[min, max] = [$minrecfiterr, $maxrecfiterr]"
 
     # Print some progress stats.
     ndatasets_started = length(unique(df.var"params.dgp.sha_condset"))
@@ -493,32 +541,55 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
                 "metrics.dissimilarity.perrule",
             ]
                 @warn "May have to test correlation without the outlier as well or build better model"
-                fig = draw(
-                    data(@subset df $"params.dgp.rate_coverage_min" .== rcm) *
-                    mapping(
-                        metric,
-                        "params.alg.rule_generation__init__fitness__alpha";
-                        col="params.dgp.DX" => nonnumeric,
-                        row="params.dgp.K" => nonnumeric,
-                        color="idx_dgp" => nonnumeric,
-                    ) *
-                    (visual(Scatter; marker='+') + linear());
-                    facet=(; linkxaxes=:none),
-                    figure=(; size=(900, 600), title="rcm=$rcm"),
-                )
-                display(fig)
-                println()
-                safesave(
-                    plotsdir(
-                        "analyse_rundton",
-                        savename(
-                            "ScatterCorrelationToFitnessAlpha",
-                            (; jobid, metric, rcm),
-                            "pdf",
+                try
+                    fig = draw(
+                        data(
+                            @subset df $"params.dgp.rate_coverage_min" .== rcm
+                        ) *
+                        mapping(
+                            metric,
+                            "params.alg.rule_generation__init__fitness__alpha";
+                            col="params.dgp.DX" => nonnumeric,
+                            row="params.dgp.K" => nonnumeric,
+                            color="idx_dgp" => nonnumeric,
+                        ) *
+                        (visual(Scatter; marker='+') + linear());
+                        facet=(; linkxaxes=:none),
+                        figure=(; size=(900, 600), title="rcm=$rcm"),
+                    )
+                    display(fig)
+                    println()
+                    safesave(
+                        plotsdir(
+                            "analyse_rundton",
+                            savename(
+                                "ScatterCorrelationToFitnessAlpha",
+                                (; jobid, metric, rcm),
+                                "pdf",
+                            ),
                         ),
-                    ),
-                    fig,
-                )
+                        fig,
+                    )
+                catch except
+                    @error "Could not plot $metric correlations for " *
+                           "rcm=$rcm, likely due to too little data " *
+                           "(probably one subset with length 1)\n" *
+                           "`df` grouped by DX, rcm, K, idx_dgp yields " *
+                           "groups of these lengths:\n" *
+                           string(
+                               @chain df begin
+                                   @subset $"params.dgp.rate_coverage_min" .==
+                                           rcm
+                                   @by [
+                                       "params.dgp.DX",
+                                       "params.dgp.K",
+                                       "idx_dgp",
+                                   ] begin
+                                       $"nrow" = length($"params.dgp.DX")
+                                   end
+                               end
+                           )
+                end
             end # for metric in …
         end # for rcm in …
     end # if plots
@@ -535,6 +606,7 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
             figure=(; title="cor(K, convscore) = $corKconvscore"),
         )
         display(fig)
+        println()
     end # if plots
 
     # Not required after `params.alg.` prefix was intro'd.
@@ -560,8 +632,13 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     dffitnessstats = @chain df begin
         # @by vcat(dgpgrouping, params) begin
         @by Cols(dgpgrouping, r"params\.alg\.", "params.idxconfig") begin
+            $"metrics.dgp.rmse.median" = median($"metrics.dgp.rmse")
             $"metrics.alg.internal.elitist_fitness.median" =
                 median($"metrics.alg.internal.elitist_fitness")
+            $"metrics.alg.internal.elitist_complexity.median" =
+                median($"metrics.alg.internal.elitist_complexity")
+            $"metrics.alg.internal.elitist_error.median" =
+                median($"metrics.alg.internal.elitist_error")
             $"metrics.alg.internal.elitist_fitness.IQR_rel" =
                 (
                     quantile($"metrics.alg.internal.elitist_fitness", 0.75) .- quantile(
@@ -589,8 +666,8 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         on=dgpgrouping,
     )
     # Adding the relative median is now simple.
-    dffitnessstats =
-        @transform dffitnessstats $"metrics.alg.internal.elitist_fitness.median.relative_perdgp" =
+    dffitnessstats = @chain dffitnessstats begin
+        @transform $"metrics.alg.internal.elitist_fitness.median.minmax_perdgp" =
             (
                 $"metrics.alg.internal.elitist_fitness.median" .-
                 $"metrics.alg.internal.elitist_fitness.median.min_perdgp"
@@ -598,26 +675,89 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
                 $"metrics.alg.internal.elitist_fitness.median.max_perdgp" .-
                 $"metrics.alg.internal.elitist_fitness.median.min_perdgp"
             )
+        @transform $"metrics.dgp.suprbfitness" =
+            suprbfitness.(
+                $"metrics.dgp.rmse.median",
+                $"params.dgp.K",
+                $"params.alg.max_genome_length",
+            )
+
+        @transform $"metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp" =
+            $"metrics.alg.internal.elitist_fitness.median" ./
+            $"metrics.dgp.suprbfitness"
+
+        @transform $"metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness" =
+            $"metrics.alg.internal.elitist_fitness.median" .>
+            $"metrics.dgp.suprbfitness"
+    end
 
     for DX in unique(dffitnessstats.var"params.dgp.DX")
         for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
-            @warn "Gotta rather/additionally scale with DGP fit"
-            fig = draw(
-                data(@chain dffitnessstats begin
-                    @subset $"params.dgp.DX" .== DX
-                    @subset $"params.dgp.rate_coverage_min" .== rcm
-                end) *
-                mapping(
-                    "idx_dgp",
-                    "params.idxconfig",
-                    "metrics.alg.internal.elitist_fitness.median.relative_perdgp";
-                    layout="params.dgp.K" => nonnumeric,
-                ) *
-                visual(Heatmap);
-                figure=(; title="DX=$DX, rcm=$rcm"),
-            )
-            display(fig)
-            println()
+            try
+                fig = draw(
+                    data(@chain dffitnessstats begin
+                            @subset $"params.dgp.DX" .== DX
+                            @subset $"params.dgp.rate_coverage_min" .== rcm
+                        end) *
+                    mapping(
+                        "idx_dgp",
+                        "params.idxconfig",
+                        "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
+                        layout="params.dgp.K" => nonnumeric,
+                    ) *
+                    visual(Heatmap);
+                    figure=(; title="DX=$DX, rcm=$rcm"),
+                )
+                display(fig)
+                println()
+            catch except
+                if occursin(
+                    r"reducing over an empty collection is not allowed",
+                    sprint(showerror, except),
+                )
+                    @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
+                else
+                    rethrow()
+                end
+            end
+        end # for rcm in …
+    end # for DX in …
+
+    for DX in unique(dffitnessstats.var"params.dgp.DX")
+        for rcm in unique(dffitnessstats.var"params.dgp.rate_coverage_min")
+            try
+                fig = draw(
+                    data(@chain dffitnessstats begin
+                            @subset $"params.dgp.DX" .== DX
+                            @subset $"params.dgp.rate_coverage_min" .== rcm
+                        end) *
+                    mapping(
+                        "idx_dgp",
+                        "params.idxconfig",
+                        # "metrics.alg.internal.elitist_fitness.median.suprbfitnessrelative_perdgp";
+                        "metrics.alg.internal.elitist_fitness.median.gt_dgpsuprbfitness" => "Fitness(elitist) > Fitness(DGP)";
+                        layout="params.dgp.K" => nonnumeric,
+                    ) *
+                    visual(Heatmap);
+                    figure=(; title="DX=$DX, rcm=$rcm"),
+                )
+                display(fig)
+                println()
+            catch except
+                if occursin(
+                    r"reducing over an empty collection is not allowed",
+                    sprint(showerror, except),
+                ) || occursin(
+                    r"Can't interpolate in a range where cmin == cmax. This " *
+                    "can happen, for example, if a colorrange is set automatically " *
+                    "but there's only one unique value present.",
+                    sprint(showerror, except),
+                )
+                    @error "Some group is too small for (DX=$DX, rcm=$rcm), skipping …"
+                else
+                    rethrow()
+                end
+            end
         end # for rcm in …
     end # for DX in …
 
