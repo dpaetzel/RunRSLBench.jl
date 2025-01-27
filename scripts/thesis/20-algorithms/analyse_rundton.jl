@@ -179,11 +179,17 @@ DGPs from 1 to some number).
 """
 function add_dgpidx(dfhistories)
     seedmaps = @chain dfhistories begin
-        @by ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"] begin
-            :seedmap = Dict(
-                sort(unique($"params.dgp.sha_condset")) .=>
-                    1:length(sort(unique($"params.dgp.sha_condset"))),
+        @groupby ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"]
+        combine(_) do sdf
+            # `unique` keeps the order so that the result is still sorted wrt
+            # `rate_coverlap`.
+            uiae = unique(
+                sort(sdf, "params.dgp.rate_overlap")[
+                    :,
+                    "params.dgp.sha_condset",
+                ],
             )
+            return (; seedmap=Dict(uiae .=> 1:length(uiae)))
         end
     end
     seedmaps = Dict(
