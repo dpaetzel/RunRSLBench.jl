@@ -400,25 +400,56 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         println()
     end
 
-    # Much too expensive to do every time.
-    if false
-        fetchhistories(mlf, df)
+    display(
+        draw(
+            data(df) *
+            visual(BoxPlot) *
+            mapping(
+                "params.dgp.DX",
+                "duration" =>
+                    (x -> Dates.value(x) ./ 1000 / 60) => "Duration [min]";
+                # color="params.dgp.K" => nonnumeric,
+            );
+            axis=(;
+                xticks=unique(df.var"params.dgp.DX"),
+                yscale=log10,
+                yticks=[10, 20, 40, 80, 160, 320],
+            ),
+        ),
+    )
+    println()
+    dfdurations = @chain df begin
+        @transform :duration =
+            convert.(Float64, Dates.value.(:duration)) ./ 1000 ./ 60
+        @by ["params.dgp.DX"] begin
+            :mean_duration = mean(:duration)
+            :median_duration = median(:duration)
+            :perc25_duration = quantile(:duration, 0.25)
+            :perc75_duration = quantile(:duration, 0.75)
+            :perc10_duration = quantile(:duration, 0.1)
+            :perc90_duration = quantile(:duration, 0.9)
+        end
     end
 
     analysehistory = false
     if analysehistory
-        @warn "Using old alg.*.jls. If you passed `reload`: This does not yet " *
-              "have any effect on alg.*.jls and the history data will be " *
-              "outdated!"
+        # Much too expensive to do every time.
+        if false
+            fetchhistories(mlf, df)
+        else
+            @warn "Using old alg.*.jls. If you passed `reload`: This does not yet " *
+                  "have any effect on alg.*.jls and the history data will be " *
+                  "outdated!"
+        end
         # dfdiss = deserialize(dname * "/dfdiss.jls")
         # dfmae = deserialize(dname * "/dfmae.jls")
         # dfnrules = deserialize(dname * "/dfnrules.jls")
         # TODO New interface:
-        dfdiss = deserialize(dname * "/$jobid_alg.diss.jls")
-        dfmae = deserialize(dname * "/$jobid_alg.mae.jls")
-        dfnrules = deserialize(dname * "/$jobid_alg.nrules.jls")
+        dfdiss = deserialize(dname * "/$(jobid)_alg.diss.jls")
+        dfmae = deserialize(dname * "/$(jobid)_alg.mae.jls")
+        dfnrules = deserialize(dname * "/$(jobid)_alg.nrules.jls")
         dfinternalelitistfitness =
-            deserialize(dname * "/$jobid_alg.internal.elitist_fitness.jls")
+            deserialize(dname * "/$(jobid)_alg.internal.elitist_fitness.jls")
 
         # This is a very ugly solution but ain't got no time right now.
         # TODO Sanity check this
