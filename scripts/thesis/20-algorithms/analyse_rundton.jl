@@ -336,6 +336,9 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(parseth, df)
 
+    @warn "Throwing away all DX>=9!"
+    df = @subset df $"params.dgp.DX" .< 9
+
     # For more straightforward grids in AOG plots. Don't need it rn.
     df = add_dgpidx(df)
     _df = deepcopy(df)
@@ -570,63 +573,69 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
 
     # Plot correlation between dissimilarity and the fitness__alpha parameter.
     if plots
-        for rcm in unique(df.var"params.dgp.rate_coverage_min")
-            for metric in [
-                "metrics.dissimilarity",
-                "metrics.nrules_nondefault",
-                "metrics.mae",
-                "metrics.dissimilarity.perrule",
-            ]
-                @warn "May have to test correlation without the outlier as well or build better model"
-                try
-                    fig = draw(
-                        data(
-                            @subset df $"params.dgp.rate_coverage_min" .== rcm
-                        ) *
-                        mapping(
-                            metric,
-                            "params.alg.rule_generation__init__fitness__alpha";
-                            col="params.dgp.DX" => nonnumeric,
-                            row="params.dgp.K" => nonnumeric,
-                            color="idx_dgp" => nonnumeric,
-                        ) *
-                        (visual(Scatter; marker='+') + linear());
-                        facet=(; linkxaxes=:none),
-                        figure=(; size=(900, 600), title="rcm=$rcm"),
-                    )
-                    display(fig)
-                    println()
-                    safesave(
-                        plotsdir(
-                            "analyse_rundton",
-                            savename(
-                                "ScatterCorrelationToFitnessAlpha",
-                                (; jobid, metric, rcm),
-                                "pdf",
-                            ),
-                        ),
-                        fig,
-                    )
-                catch except
-                    @error "Could not plot $metric correlations for " *
-                           "rcm=$rcm, likely due to too little data " *
-                           "(probably one subset with length 1)\n" *
-                           "`df` grouped by DX, rcm, K, idx_dgp yields " *
-                           "groups of these lengths:\n" *
-                           string(
-                               @chain df begin
-                                   @subset $"params.dgp.rate_coverage_min" .==
+        for param in [
+            "params.alg.rule_generation__init__fitness__alpha",
+            "params.alg.rule_generation__mutation__sigma_factor",
+        ]
+            for rcm in unique(df.var"params.dgp.rate_coverage_min")
+                for metric in [
+                    "metrics.dissimilarity",
+                    "metrics.nrules_nondefault",
+                    "metrics.mae",
+                    "metrics.dissimilarity.perrule",
+                ]
+                    @warn "May have to test correlation without the outlier as well or build better model"
+                    try
+                        fig = draw(
+                            data(
+                                @subset df $"params.dgp.rate_coverage_min" .==
                                            rcm
-                                   @by [
-                                       "params.dgp.DX",
-                                       "params.dgp.K",
-                                       "idx_dgp",
-                                   ] begin
-                                       $"nrow" = length($"params.dgp.DX")
+                            ) *
+                            mapping(
+                                metric,
+                                param;
+                                col="params.dgp.DX" => nonnumeric,
+                                row="params.dgp.K" => nonnumeric,
+                                color="idx_dgp" => nonnumeric,
+                            ) *
+                            (visual(Scatter; marker='+') + linear());
+                            facet=(; linkxaxes=:none),
+                            figure=(; size=(900, 600), title="rcm=$rcm"),
+                        )
+                        display(fig)
+                        println()
+                        safesave(
+                            plotsdir(
+                                "analyse_rundton",
+                                savename(
+                                    "ScatterCorrelationToFitnessAlpha",
+                                    (; jobid, metric, rcm),
+                                    "pdf",
+                                ),
+                            ),
+                            fig,
+                        )
+                    catch except
+                        @error "Could not plot $metric correlations for " *
+                               "rcm=$rcm, likely due to too little data " *
+                               "(probably one subset with length 1)\n" *
+                               "`df` grouped by DX, rcm, K, idx_dgp yields " *
+                               "groups of these lengths:\n" *
+                               string(
+                                   @chain df begin
+                                       @subset $"params.dgp.rate_coverage_min" .==
+                                               rcm
+                                       @by [
+                                           "params.dgp.DX",
+                                           "params.dgp.K",
+                                           "idx_dgp",
+                                       ] begin
+                                           $"nrow" = length($"params.dgp.DX")
+                                       end
                                    end
-                               end
-                           )
-                end
+                               )
+                    end
+                end # for param in …
             end # for metric in …
         end # for rcm in …
     end # if plots
