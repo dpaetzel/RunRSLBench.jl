@@ -28,6 +28,8 @@ setup name_run:
         sleep 1
     end
     echo "Acquired lock $fpath_lock."
+    and julia --project=. --eval "using Pkg; Pkg.update(\"RSLModels\")"
+    and julia --project=. --eval "using Pkg; Pkg.update(\"MGARegressors\")"
     and julia --project=. --eval "using Pkg; Pkg.instantiate()"
     and julia --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
     echo "Relinquishing lock $fpath_lock …"
