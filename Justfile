@@ -69,20 +69,25 @@ rundton alg variant idx name_run: (setup name_run)
 # Fetch the latest simulation results.
 fetch:
     @# Make sure that we don't mess up existing files.
-    chmod a-w -R data/sims
+    fd --type f . data --exec chmod a-w '{}'
     @# Abuse my own root access for faster transfers.
-    rsync -avh --rsync-path="sudo -u hoffmada rsync" ocadmin@oc222.informatik.uni-augsburg.de:{{remote_data_dir}}/sims/ data/sims
+    rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps
     @# Make sure that we don't mess up existing files.
-    chmod a-w -R data/sims
+    fd --type f . data --exec chmod a-w '{}'
 
 
 # Push locally processed data to Slurm cluster.
-push:
-    @# Create dir if it does not exist yet.
-    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada mkdir -p {{remote_data_dir}}/sims_pro/
+# push:
     @# Make sure that we don't mess up existing files.
-    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada chmod a-w -R {{remote_data_dir}}/sims_pro/
-    @# Abuse my own root access for faster transfers.
-    rsync -avh --rsync-path="sudo -u hoffmada rsync" data/sims_pro/ ocadmin@oc222.informatik.uni-augsburg.de:{{remote_data_dir}}/sims_pro/
-    @# Make sure that we don't mess up existing files.
-    ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada chmod a-w -R {{remote_data_dir}}/sims_pro/
+    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada fish -c "cd /home/hoffmada; fd --type f . {{remote_data_dir}} --exec chmod a-w '{}'"
+    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}}; fd --type f . . --exec chmod a-w '{}'"
+    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}} && pwd"
+    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}} && pwd"
+
+    # # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de "sudo -u hoffmada "
+    # @# Create dir if it does not exist yet.
+    # ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada mkdir -p {{remote_data_dir}}/10-dgps/gencondsets/
+    # @# Abuse my own root access for faster transfers.
+    # rsync -avh --rsync-path="sudo -u hoffmada rsync" data/10-dgps ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps
+    # @# Make sure that we don't mess up existing files.
+    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada fd --type f . {{remote_data_dir}} --exec chmod a-w '{}'
