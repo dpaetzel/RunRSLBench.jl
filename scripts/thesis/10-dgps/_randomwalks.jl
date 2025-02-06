@@ -132,18 +132,8 @@ end
 function doitonce()
     DX = 2
 
-    seed = 1
     rate_coverage_min = 0.8f0
 
-    rate_std = 0.05f0
-    p_rmadd = 0.1f0
-
-    rngmodel = Random.Xoshiro(seed)
-    rngdata = Random.Xoshiro(seed + 1)
-    rngwalk = Random.Xoshiro(seed + 2)
-
-    N = 50
-    nsteps = 50
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -160,12 +150,67 @@ function doitonce()
     end
     dgp = only(dfdgp.dgp)
 
+    seed = 1
+    N = 50
+    conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
+    (; Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs) =
+        walk(seed, dgp, N; conf...)
+
+    nplot = length(Ks)
+    fig = Figure()
+    ax = Axis(fig[1, 1]; title="K")
+    lines!(ax, 1:nplot, Ks[1:nplot]; label="K")
+    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
+    lines!(
+        ax,
+        1:nplot,
+        ps_nwdgpe[1:nplot];
+        label="p(AE ≯ $(conf.worse_factor) DGPAE)",
+    )
+    ax = Axis(fig[2, 1]; title="SupRB fitness")
+    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
+    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
+    # idx_nsmall = findall(.>(-100), negaiccs)
+    # idx_small = findall(.<=(-100), negaiccs)
+    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
+    scatter!(
+        ax,
+        1:nplot,
+        negaiccs_clamp;
+        label="max(NegAICc, -100)",
+        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
+        color=ifelse.(
+            negaiccs_clamp .> -100,
+            Makie.wong_colors()[1],
+            Makie.wong_colors()[2],
+        ),
+    )
+    display(fig)
+
+    return nothing
+end
+
+function walk(
+    seed,
+    dgp,
+    N;
+    nsteps=50,
+    rate_std=0.05f0,
+    p_rmadd=0.1f0,
+    worse_factor=1,
+    visualize=false,
+)
+    rngmodel = Random.Xoshiro(seed)
+    rngdata = Random.Xoshiro(seed + 1)
+    rngwalk = Random.Xoshiro(seed + 2)
+
     # Generate data.
     X, y, _ = draw_data(rngdata, dgp, N)
     X_test, y_test, _ = draw_data(rngdata, dgp, 10 * N)
 
     # Prepare performance measurements.
-    worse_factor = 1
     ypred_test = output_mean(dgp, X_test)
     # p(not worse than worse_factor DGP error)
     function p_nwdgpe(ypred_test_)
@@ -184,6 +229,7 @@ function doitonce()
     # Setup logging.
     condsets::Vector{Vector{Intervals.Interval{Float32}}} =
         [deepcopy(condset0)]
+    Ks::Vector{Int} = [length(condset0)]
     dissims::Vector{Float32} = [0.0f0]
     ps_nwdgpe::Vector{Float32} = [p_nwdgpe(ypred_test)]
     suprbfitnesss::Vector{Float32} =
@@ -207,6 +253,7 @@ function doitonce()
 
         # Log step.
         push!(condsets, condsetcurr)
+        push!(Ks, length(condsetcurr))
         push!(
             dissims,
             round(
@@ -222,59 +269,34 @@ function doitonce()
         push!(negaiccs, negaicc(modelcurr))
     end # for step
 
-    nplot = 16
-    fig = Figure(; size=(600, 450))
-    grididxs = gridindices(nplot; ncolumns=4)
-    for (idx, grididx) in enumerate(grididxs)
-        ax = Axis(
-            fig[grididx...];
-            title=L"d_X(\Psi^{(1)}, \Psi^{(2)}) = %$(dissims[idx])",
-            xticks=[0, 1],
-            yticks=[0, 1],
-        )
-        scatter!(ax, X[1, :], X[2, :]; marker='+', colormap=:greys, color=y)
-        for cond in condsets[idx]
-            poly!(ax, cond; args_poly_condset...)
+    if visualize
+        nplot = 16
+        fig = Figure(; size=(600, 450))
+        grididxs = gridindices(nplot; ncolumns=4)
+        for (idx, grididx) in enumerate(grididxs)
+            ax = Axis(
+                fig[grididx...];
+                title=L"d_X(\Psi^{(1)}, \Psi^{(2)}) = %$(dissims[idx])",
+                xticks=[0, 1],
+                yticks=[0, 1],
+            )
+            scatter!(
+                ax,
+                X[1, :],
+                X[2, :];
+                marker='+',
+                colormap=:greys,
+                color=y,
+            )
+            for cond in condsets[idx]
+                poly!(ax, cond; args_poly_condset...)
+            end
         end
+        display(fig)
+        println()
     end
-    display(fig)
-    println()
 
-    nplot = length(condsets)
-    fig = Figure()
-    ax = Axis(fig[1, 1]; title="K")
-    Ks = length.(condsets[1:nplot])
-    lines!(ax, 1:nplot, Ks; label="K")
-    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    ax = Axis(fig[1, 3]; title="p(AE ≯ $worse_factor DGPAE)")
-    lines!(
-        ax,
-        1:nplot,
-        ps_nwdgpe[1:nplot];
-        label="p(AE ≯ $worse_factor DGPAE)",
-    )
-    ax = Axis(fig[2, 1]; title="SupRB fitness")
-    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
-    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
-    # idx_nsmall = findall(.>(-100), negaiccs)
-    # idx_small = findall(.<=(-100), negaiccs)
-    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
-    scatter!(
-        ax,
-        1:nplot,
-        negaiccs_clamp;
-        label="max(NegAICc, -100)",
-        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
-        color=ifelse.(
-            negaiccs_clamp .> -100,
-            Makie.wong_colors()[1],
-            Makie.wong_colors()[2],
-        ),
-    )
-    display(fig)
-
-    return nothing
+    return (; Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
 end
 
 function doit()
