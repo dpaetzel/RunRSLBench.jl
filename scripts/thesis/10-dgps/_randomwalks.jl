@@ -153,9 +153,14 @@ function doitonce()
     seed = 1
     N = 50
     conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
-    (; Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs) =
-        walk(seed, dgp, N; conf...)
+    logs = walk(seed, dgp, N; conf...)
 
+    plotone(; conf, logs...)
+
+    return nothing
+end
+
+function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
     nplot = length(Ks)
     fig = Figure()
     ax = Axis(fig[1, 1]; title="K")
@@ -187,9 +192,7 @@ function doitonce()
             Makie.wong_colors()[2],
         ),
     )
-    display(fig)
-
-    return nothing
+    return display(fig)
 end
 
 function walk(
