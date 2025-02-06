@@ -166,6 +166,7 @@ function walk(
     # Setup logging.
     condsets::Vector{Vector{Intervals.Interval{Float32}}} =
         [deepcopy(condset0)]
+    steps::Vector{Int} = [0]
     Ks::Vector{Int} = [length(condset0)]
     dissims::Vector{Float32} = [0.0f0]
     ps_nwdgpe::Vector{Float32} = [p_nwdgpe(ypred_test)]
@@ -190,6 +191,7 @@ function walk(
 
         # Log step.
         push!(condsets, condsetcurr)
+        push!(steps, step)
         push!(Ks, length(condsetcurr))
         push!(
             dissims,
@@ -233,7 +235,7 @@ function walk(
         println()
     end
 
-    return (; Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+    return (; steps, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
 end
 
 function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
@@ -271,6 +273,37 @@ function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
     return display(fig)
 end
 
+function plotmany!(ax, conf, df, field=:Ks)
+
+    # Plot the individual walks as well.
+    #
+    # Note that there exists `series` in Makie but that is dumb to use (have to
+    # transform the data to use it).
+    for idwalk in unique(df.idwalk)
+        df_ = @subset df :idwalk .== idwalk
+        scatterlines!(
+            ax,
+            df_.steps,
+            df_[:, field];
+            # TODO Fix alpha not being respected
+            alpha=0.1,
+            color=:grey,
+            marker='+',
+            linewidth=0.5,
+        )
+    end
+
+    dfstats = @by df :steps begin
+        :mean = mean($field)
+        :median = median($field)
+        :perc25 = quantile($field, 0.25)
+        :perc75 = quantile($field, 0.75)
+    end
+    scatterlines!(ax, dfstats.steps, dfstats.mean; marker='+', linewidth=2)
+
+    return ax
+end
+
 function doitonce()
     DX = 2
 
@@ -298,6 +331,57 @@ function doitonce()
     logs = walk(seed, dgp, N; conf...)
 
     plotone(; conf, logs...)
+
+    return nothing
+end
+
+function doonemanytimes()
+    DX = 2
+
+    rate_coverage_min = 0.8f0
+
+    df = DataFrame()
+
+    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
+    jobid = "657231"
+    dfdgps, _ = Experiments.dgps(jobid; git=git)
+
+    # Filter 2D DGPs with rcm=0.8.
+    dfdgps = @subset dfdgps $"DX" .== 2 .&&
+                   $"rate_coverage_min" .== 0.8f0 .&&
+                   $"K" .== 2
+    dfdgp = @subset dfdgps $"rate_overlap" .== median($"rate_overlap")
+    if nrow(dfdgp) != 1
+        error("median not unambiguous")
+    end
+    dgp = only(dfdgp.dgp)
+
+    N = 50
+    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
+
+    dflogs = DataFrame()
+    for idwalk in 1:10
+        logs = walk(idwalk, dgp, N; conf...)
+        dflogs_ = DataFrame(logs)
+        dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
+        append!(dflogs, dflogs_; cols=:union)
+    end
+
+    fig = Figure()
+    ax = Axis(fig[1, 1]; title="K")
+    plotmany!(ax, conf, dflogs, :Ks)
+    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    plotmany!(ax, conf, dflogs, :dissims)
+    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
+    plotmany!(ax, conf, dflogs, :ps_nwdgpe)
+    ax = Axis(fig[2, 1]; title="SupRB fitness")
+    plotmany!(ax, conf, dflogs, :suprbfitnesss)
+    ax = Axis(fig[2, 2]; title="max(NegAICc, -200)")
+    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs, -200)
+    plotmany!(ax, conf, dflogs, :negaiccs_clamp)
+
+    display(fig)
+    println()
 
     return nothing
 end
