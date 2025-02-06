@@ -11,6 +11,7 @@ using Accessors
 using DataFrames
 using DataFramesMeta
 using Distributions
+using MLJ
 using Random
 using StatsBase
 
@@ -21,13 +22,33 @@ using RSLModels.Utils
 
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
+using RunRSLBench.SklearnDT
+using RunRSLBench.SupRB
 
 using MGARegressors
 const MGA = MGARegressors
 
+# E.g. defined like this in munoz2021.
+function nmae(ŷ, y)
+    return sum(abs.(y .- ŷ)) / sum(abs.(y .- mean(y)))
+end
+
+function mae(ŷ, y)
+    return sum(abs.(y .- ŷ)) / length(y)
+end
+
 # TODO Deduplicate with compare_draw_summaries.jl
 function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
     return serialize(filename, df)
+end
+
+function getdgp(rngmodel, DX; rate_coverage_min=0.8f0)
+    @warn "getdgp is deprecated, I use the DGP set from Experiments.dgp now"
+    condset0 = getcondset(rngmodel, DX, rate_coverage_min)
+    while length(condset0) != 2
+        condset0 = getcondset(rngmodel, DX, rate_coverage_min)
+    end
+    return dgp = draw_model(rngmodel, condset0)
 end
 
 # TODO Deduplicate with compare_draw_summaries.jl
@@ -77,6 +98,24 @@ end
 function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax)
     condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
 
+    # Note that the size after a number of steps will be binomially distributed.
+    #
+    # ADD+RM=0
+    # NADD+RM=-1
+    # ADD+NRM=+1
+    # NADD+NRM=0
+    # x = let x = 10
+    #     for _ in 1:100
+    #         if x > 1 && rand() < 0.1
+    #             x -= 1
+    #         end
+    #         if rand() < 0.1
+    #             x += 1
+    #         end
+    #     end
+    #     x
+    # end
+
     if length(condsetnext) > 1 && rand(rng) < p_rmadd
         idx = rand(rng, eachindex(condsetnext))
         deleteat!(condsetnext, idx)
@@ -90,7 +129,7 @@ function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax)
     return condsetnext
 end
 
-function doitonce2D()
+function doitonce()
     DX = 2
 
     seed = 1
@@ -103,24 +142,56 @@ function doitonce2D()
     rngdata = Random.Xoshiro(seed + 1)
     rngwalk = Random.Xoshiro(seed + 2)
 
-    N = 100
-    nsteps = 30
+    N = 50
+    nsteps = 50
     df = DataFrame()
 
-    condset0 = getcondset(rngmodel, DX, rate_coverage_min)
-    while length(condset0) != 2
-        condset0 = getcondset(rngmodel, DX, rate_coverage_min)
+    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
+    jobid = "657231"
+    dfdgps, _ = Experiments.dgps(jobid; git=git)
+
+    # Filter 2D DGPs with rcm=0.8.
+    dfdgps = @subset dfdgps $"DX" .== 2 .&&
+                   $"rate_coverage_min" .== 0.8f0 .&&
+                   $"K" .== 2
+    dfdgp = @subset dfdgps $"rate_overlap" .== median($"rate_overlap")
+    if nrow(dfdgp) != 1
+        error("median not unambiguous")
     end
-    dgp = draw_model(rngmodel, condset0)
-    X, y, _ = draw_data_perrule(rngdata, dgp, N; defrulequota=0.33)
+    dgp = only(dfdgp.dgp)
+
+    # Generate data.
+    X, y, _ = draw_data(rngdata, dgp, N)
+    X_test, y_test, _ = draw_data(rngdata, dgp, 10 * N)
+
+    # Prepare performance measurements.
+    worse_factor = 1
+    ypred_test = output_mean(dgp, X_test)
+    # p(not worse than worse_factor DGP error)
+    function p_nwdgpe(ypred_test_)
+        return count(ypred_test_ .<= worse_factor .* ypred_test) /
+               length(ypred_test)
+    end
+
+    condset0 = filter(c -> !c.isdefault, dgp.conditions)
     K = length(condset0)
 
+    # Fitness function configuration.
+    @warn "Choose max_genome_length=40 more wisely"
+    max_genome_length = 40
+    negaicc = MGA.mkffunc(MGA.NegAICFitness(X_test, y_test))
+
+    # Setup logging.
     condsets::Vector{Vector{Intervals.Interval{Float32}}} =
         [deepcopy(condset0)]
     dissims::Vector{Float32} = [0.0f0]
+    ps_nwdgpe::Vector{Float32} = [p_nwdgpe(ypred_test)]
+    suprbfitnesss::Vector{Float32} =
+        [suprbfitness(dgp, X_test, y_test, max_genome_length)]
+    negaiccs::Vector{Float32} = [negaicc(dgp)]
 
     condsetcurr = deepcopy(condset0)
-    for step in 1:nsteps
+    @showprogress for step in 1:nsteps
         # Make a step.
         condsetprev = condsetcurr
         condsetcurr = onestep(
@@ -132,6 +203,8 @@ function doitonce2D()
             xmax=dgp.x_max,
         )
 
+        modelcurr, _ = fitmodel(condsetcurr, X, y)
+
         # Log step.
         push!(condsets, condsetcurr)
         push!(
@@ -141,11 +214,17 @@ function doitonce2D()
                 sigdigits=2,
             ),
         )
+        push!(ps_nwdgpe, p_nwdgpe(output_mean(modelcurr, X_test)))
+        push!(
+            suprbfitnesss,
+            suprbfitness(modelcurr, X_test, y_test, max_genome_length),
+        )
+        push!(negaiccs, negaicc(modelcurr))
     end # for step
 
-    nplots = 16
+    nplot = 16
     fig = Figure(; size=(600, 450))
-    grididxs = gridindices(nplots; ncolumns=4)
+    grididxs = gridindices(nplot; ncolumns=4)
     for (idx, grididx) in enumerate(grididxs)
         ax = Axis(
             fig[grididx...];
@@ -153,7 +232,7 @@ function doitonce2D()
             xticks=[0, 1],
             yticks=[0, 1],
         )
-        scatter!(ax, X[1, :], X[2, :]; marker='+', color=:grey)
+        scatter!(ax, X[1, :], X[2, :]; marker='+', colormap=:greys, color=y)
         for cond in condsets[idx]
             poly!(ax, cond; args_poly_condset...)
         end
@@ -161,16 +240,38 @@ function doitonce2D()
     display(fig)
     println()
 
+    nplot = length(condsets)
     fig = Figure()
-    ax = Axis(fig[1, 1])
-    lines!(ax, 1:length(condsets), length.(condsets); label="K")
+    ax = Axis(fig[1, 1]; title="K")
+    Ks = length.(condsets[1:nplot])
+    lines!(ax, 1:nplot, Ks; label="K")
+    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    ax = Axis(fig[1, 3]; title="p(AE ≯ $worse_factor DGPAE)")
     lines!(
         ax,
-        1:length(dissims),
-        dissims;
-        label=L"d_X(\Psi^{(1)}, \Psi^{(2)})",
+        1:nplot,
+        ps_nwdgpe[1:nplot];
+        label="p(AE ≯ $worse_factor DGPAE)",
     )
-    axislegend(ax; position=:lt)
+    ax = Axis(fig[2, 1]; title="SupRB fitness")
+    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
+    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
+    # idx_nsmall = findall(.>(-100), negaiccs)
+    # idx_small = findall(.<=(-100), negaiccs)
+    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
+    scatter!(
+        ax,
+        1:nplot,
+        negaiccs_clamp;
+        label="max(NegAICc, -100)",
+        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
+        color=ifelse.(
+            negaiccs_clamp .> -100,
+            Makie.wong_colors()[1],
+            Makie.wong_colors()[2],
+        ),
+    )
     display(fig)
 
     return nothing
