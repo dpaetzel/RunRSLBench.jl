@@ -129,72 +129,6 @@ function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax)
     return condsetnext
 end
 
-function doitonce()
-    DX = 2
-
-    rate_coverage_min = 0.8f0
-
-    df = DataFrame()
-
-    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
-    jobid = "657231"
-    dfdgps, _ = Experiments.dgps(jobid; git=git)
-
-    # Filter 2D DGPs with rcm=0.8.
-    dfdgps = @subset dfdgps $"DX" .== 2 .&&
-                   $"rate_coverage_min" .== 0.8f0 .&&
-                   $"K" .== 2
-    dfdgp = @subset dfdgps $"rate_overlap" .== median($"rate_overlap")
-    if nrow(dfdgp) != 1
-        error("median not unambiguous")
-    end
-    dgp = only(dfdgp.dgp)
-
-    seed = 1
-    N = 50
-    conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
-    logs = walk(seed, dgp, N; conf...)
-
-    plotone(; conf, logs...)
-
-    return nothing
-end
-
-function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
-    nplot = length(Ks)
-    fig = Figure()
-    ax = Axis(fig[1, 1]; title="K")
-    lines!(ax, 1:nplot, Ks[1:nplot]; label="K")
-    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
-    lines!(
-        ax,
-        1:nplot,
-        ps_nwdgpe[1:nplot];
-        label="p(AE ≯ $(conf.worse_factor) DGPAE)",
-    )
-    ax = Axis(fig[2, 1]; title="SupRB fitness")
-    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
-    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
-    # idx_nsmall = findall(.>(-100), negaiccs)
-    # idx_small = findall(.<=(-100), negaiccs)
-    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
-    scatter!(
-        ax,
-        1:nplot,
-        negaiccs_clamp;
-        label="max(NegAICc, -100)",
-        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
-        color=ifelse.(
-            negaiccs_clamp .> -100,
-            Makie.wong_colors()[1],
-            Makie.wong_colors()[2],
-        ),
-    )
-    return display(fig)
-end
-
 function walk(
     seed,
     dgp,
@@ -300,6 +234,72 @@ function walk(
     end
 
     return (; Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+end
+
+function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+    nplot = length(Ks)
+    fig = Figure()
+    ax = Axis(fig[1, 1]; title="K")
+    lines!(ax, 1:nplot, Ks[1:nplot]; label="K")
+    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
+    lines!(
+        ax,
+        1:nplot,
+        ps_nwdgpe[1:nplot];
+        label="p(AE ≯ $(conf.worse_factor) DGPAE)",
+    )
+    ax = Axis(fig[2, 1]; title="SupRB fitness")
+    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
+    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
+    # idx_nsmall = findall(.>(-100), negaiccs)
+    # idx_small = findall(.<=(-100), negaiccs)
+    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
+    scatter!(
+        ax,
+        1:nplot,
+        negaiccs_clamp;
+        label="max(NegAICc, -100)",
+        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
+        color=ifelse.(
+            negaiccs_clamp .> -100,
+            Makie.wong_colors()[1],
+            Makie.wong_colors()[2],
+        ),
+    )
+    return display(fig)
+end
+
+function doitonce()
+    DX = 2
+
+    rate_coverage_min = 0.8f0
+
+    df = DataFrame()
+
+    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
+    jobid = "657231"
+    dfdgps, _ = Experiments.dgps(jobid; git=git)
+
+    # Filter 2D DGPs with rcm=0.8.
+    dfdgps = @subset dfdgps $"DX" .== 2 .&&
+                   $"rate_coverage_min" .== 0.8f0 .&&
+                   $"K" .== 2
+    dfdgp = @subset dfdgps $"rate_overlap" .== median($"rate_overlap")
+    if nrow(dfdgp) != 1
+        error("median not unambiguous")
+    end
+    dgp = only(dfdgp.dgp)
+
+    seed = 1
+    N = 50
+    conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
+    logs = walk(seed, dgp, N; conf...)
+
+    plotone(; conf, logs...)
+
+    return nothing
 end
 
 function doit()
