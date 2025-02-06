@@ -4,9 +4,10 @@ using MLJModelInterface: MLJModelInterface
 const MMI = MLJModelInterface
 using PyCall
 using Random
+using RSLModels.Models
 using Tables
 
-export SupRBRegressor, SupRBResult
+export SupRBRegressor, SupRBResult, suprbfitness
 
 const PYSupRB = PyNULL()
 const PYES1xLambda = PyNULL()
@@ -225,5 +226,24 @@ MMI.fitted_params(model::SupRBRegressor, fitresult) = fitresult
 # Serialization).
 # MMI.save(filename, model::SomeModel, fitresult; kwargs...) = fitresult
 # MMI.restore(filename, model::SomeModel, serializable_fitresult) -> serializable_fitresult
+
+"""
+SupRB's default fitness function.
+
+Note that SupRB computes `max_genome_length` statically from hyperparameters as
+`n_rules * n_iter .+ n_initial_rules`.
+"""
+function suprbfitness(mse, nrules_ndef, max_genome_length; alpha=0.3)
+    cnorm = 1 - nrules_ndef / max_genome_length
+    beta = 2
+    pacc = exp(-beta * mse)
+    return ((1 + alpha^2) * pacc * cnorm) / (alpha^2 * pacc + cnorm) * 100
+end
+
+function suprbfitness(dgp, X, y, max_genome_length; alpha=0.3)
+    mse = sum((output_mean(dgp, X) .- y) .^ 2) / length(y)
+    nrules_ndef = count([!cond.isdefault for cond in dgp.conditions])
+    return suprbfitness(mse, nrules_ndef, max_genome_length; alpha=alpha)
+end
 
 end

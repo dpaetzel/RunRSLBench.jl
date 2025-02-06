@@ -303,17 +303,6 @@ function plothistories(
     return fig
 end
 
-"""
-SupRB's default fitness function.
-"""
-function suprbfitness(error_, complexity_, max_genome_length_; alpha=0.3)
-    N = max_genome_length_
-    cnorm = 1 - complexity_ / N
-    beta = 2
-    pacc = exp(-beta * error_)
-    return ((1 + alpha^2) * pacc * cnorm) / (alpha^2 * pacc + cnorm) * 100
-end
-
 # jobid = "644959" # too short, a single config per
 # jobid = "645566" # still running 2024-11-26 15:14
 # jobid = "645620"
