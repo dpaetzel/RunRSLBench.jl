@@ -28,15 +28,6 @@ using RunRSLBench.SupRB
 using MGARegressors
 const MGA = MGARegressors
 
-# E.g. defined like this in munoz2021.
-function nmae(ŷ, y)
-    return sum(abs.(y .- ŷ)) / sum(abs.(y .- mean(y)))
-end
-
-function mae(ŷ, y)
-    return sum(abs.(y .- ŷ)) / length(y)
-end
-
 # TODO Deduplicate with compare_draw_summaries.jl
 function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
     return serialize(filename, df)
@@ -264,15 +255,15 @@ function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
     )
     ax = Axis(fig[2, 1]; title="SupRB fitness")
     lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
-    ax = Axis(fig[2, 2]; title="max(NegAICc, -100)")
+    ax = Axis(fig[2, 2]; title="max(NegAICc/N, -100)")
     # idx_nsmall = findall(.>(-100), negaiccs)
     # idx_small = findall(.<=(-100), negaiccs)
-    negaiccs_clamp = max.(negaiccs[1:nplot], -100)
+    negaiccs_clamp = max.(negaiccs[1:nplot] ./ N, -100)
     scatter!(
         ax,
         1:nplot,
         negaiccs_clamp;
-        label="max(NegAICc, -100)",
+        label="max(NegAICc/N, -100)",
         marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
         color=ifelse.(
             negaiccs_clamp .> -100,
@@ -283,23 +274,38 @@ function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
     return display(fig)
 end
 
-function plotmany!(ax, conf, df, field=:Ks; dfrefits=nothing)
-    # Plot the individual walks as well.
-    #
-    # Note that there exists `series` in Makie but that is dumb to use (have to
-    # transform the data to use it).
-    for idwalk in unique(df.idwalk)
-        df_ = @subset df :idwalk .== idwalk
-        scatterlines!(
-            ax,
-            df_.steps,
-            df_[:, field];
-            # TODO Fix alpha not being respected
-            alpha=0.1,
-            color=:grey,
-            marker='+',
-            linewidth=0.5,
-        )
+"""
+Summary can be one of `:median` or `:mean`. Note that if you have `iqr=true`
+then `:median` makes more sense.
+"""
+function plot_nwalks_1dgp!(
+    ax,
+    conf,
+    df,
+    field=:Ks;
+    summary=:median,
+    all=true,
+    iqr=false,
+    dfrefits=nothing,
+)
+    if all
+        # Plot the individual walks as well.
+        #
+        # Note that there exists `series` in Makie but that is dumb to use (have to
+        # transform the data to use it).
+        for idwalk in unique(df.idwalk)
+            df_ = @subset df :idwalk .== idwalk
+            scatterlines!(
+                ax,
+                df_.steps,
+                df_[:, field];
+                # TODO Fix alpha not being respected
+                alpha=0.1,
+                color=:grey,
+                marker='+',
+                linewidth=0.5,
+            )
+        end
     end
 
     dfstats = @by df :steps begin
@@ -308,13 +314,40 @@ function plotmany!(ax, conf, df, field=:Ks; dfrefits=nothing)
         :perc25 = quantile($field, 0.25)
         :perc75 = quantile($field, 0.75)
     end
-    scatterlines!(ax, dfstats.steps, dfstats.mean; marker='+', linewidth=2)
-    @warn "Add perc25/75 and/or median"
+    scatterlines!(
+        ax,
+        dfstats.steps,
+        dfstats[:, summary];
+        marker='+',
+        linewidth=2,
+    )
+
+    if iqr
+        band!(ax, dfstats.steps, dfstats.perc25, dfstats.perc75; alpha=0.3)
+    end
 
     if !isnothing(dfrefits)
         scatter!(ax, fill(0, nrow(dfrefits)), dfrefits[:, field])
     end
 
+    return ax
+end
+
+function plot_nwalks_ndgps!(ax, conf, df, field=:Ks)
+    @chain df begin
+        @groupby [:iddgp]
+        combine(_) do sdf
+            return plot_nwalks_1dgp!(
+                ax,
+                conf,
+                sdf,
+                field;
+                all=false,
+                iqr=true,
+                summary=:median,
+            )
+        end
+    end
     return ax
 end
 
@@ -349,7 +382,7 @@ function doitonce()
     return nothing
 end
 
-function doonemanytimes(; DX=2, rate_coverage_min=0.8f0)
+function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -366,8 +399,6 @@ function doonemanytimes(; DX=2, rate_coverage_min=0.8f0)
     end
     dgp = only(dfdgp.dgp)
 
-    N = 50
-    nwalks = 20
     conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
 
     dflogs = DataFrame()
@@ -382,20 +413,20 @@ function doonemanytimes(; DX=2, rate_coverage_min=0.8f0)
 
     fig = Figure()
     ax = Axis(fig[1, 1]; title="K")
-    plotmany!(ax, conf, dflogs, :Ks; dfrefits=dfrefits)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :Ks; dfrefits=dfrefits)
 
     ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    plotmany!(ax, conf, dflogs, :dissims; dfrefits=dfrefits)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :dissims; dfrefits=dfrefits)
 
     ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
-    plotmany!(ax, conf, dflogs, :ps_nwdgpe; dfrefits=dfrefits)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :ps_nwdgpe; dfrefits=dfrefits)
 
     ax = Axis(fig[2, 1]; title="SupRB fitness")
-    plotmany!(ax, conf, dflogs, :suprbfitnesss; dfrefits=dfrefits)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :suprbfitnesss; dfrefits=dfrefits)
 
-    ax = Axis(fig[2, 2]; title="max(NegAICc, -200)")
-    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs, -200)
-    plotmany!(ax, conf, dflogs, :negaiccs_clamp)
+    ax = Axis(fig[2, 2]; title="max(NegAICc/N, -200)")
+    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs ./ N, -200)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :negaiccs_clamp)
 
     display(fig)
     println()
@@ -403,100 +434,62 @@ function doonemanytimes(; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function doit()
-    seed = 2
-    rate_coverage_min = 0.8f0
-
-    rngmodel = Random.Xoshiro(seed)
-    rngdata = Random.Xoshiro(seed + 1)
-    rngwalk = Random.Xoshiro(seed + 2)
-
-    # TODO This
-    # jobid = "648728"
-    # # A selection was made at this Git commit on 2025-01-20.
-    # git = "0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty"
-    # seedcs = 1
-    # seeddgp = 2
-    # dgps, git_dgps =
-    #     Experiments.dgps(jobid; seedcs=seedcs, seed=seeddgp, git=git)
-    # Main.@infiltrate
-    # error("Infiltrated")
-
-    nsteps = 100
-    nwalks = 20
+function doseveralmanytimes(;
+    nwalks,
+    N,
+    DX=2,
+    rate_coverage_min=0.8f0,
+    negaicc_cutoff=-200,
+)
     df = DataFrame()
-    DX = 2
 
-    @showprogress for _ in 1:20
-        condset = getcondset(rngmodel, DX, rate_coverage_min)
-        while length(condset) ∉ [1, 2, 4, 9, 20]
-            condset = getcondset(rngmodel, DX, rate_coverage_min)
+    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
+    jobid = "657231"
+    dfdgps, _ = Experiments.dgps(jobid; git=git)
+
+    # Add a shorter DGP ID and ensure it's unique.
+    @transform! dfdgps :id = first.(:sha, 6)
+    @assert length(unique(dfdgps.id)) == nrow(dfdgps)
+
+    # Filter 2D DGPs with rcm=0.8.
+    dfdgps = @subset dfdgps $"DX" .== DX .&&
+                   $"rate_coverage_min" .== rate_coverage_min .&&
+                   $"K" .== 2
+
+    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
+
+    dflogs = DataFrame()
+    # dfrefits = DataFrame()
+    for row in eachrow(dfdgps)
+        for idwalk in 1:nwalks
+            logs, refits = walk(idwalk, row.dgp, N; conf...)
+            dflogs_ = DataFrame(logs)
+            dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
+            dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
+            append!(dflogs, dflogs_; cols=:union)
+            # append!(dfrefits, pairs(refits); cols=:union)
         end
-        dgp = draw_model(rngmodel, condset)
-        K = length(condset)
-        for N in [20, 50, 100, 200, 400]
-            # X, y, _ = draw_data(rngdata, dgp, 100)
-            # X, y, _ = draw_data_perrule(rngdata, dgp, 100)
-            X, y, _ = draw_data_perrule(rngdata, dgp, N; defrulequota=0.33)
-            for idwalk in 1:nwalks
-                push!(
-                    df,
-                    merge(
-                        (; DX, K, N, idwalk),
-                        (;
-                            step=0,
-                            dissim=ScoresLiterate.dissim(condset, condset, X),
-                        ),
-                    );
-                    cols=:union,
-                )
-                for step in 1:nsteps
-                    error("Have to mutate prev condset_ and not condset")
-                    condset_ = MGA.mutate_all_bounds(
-                        rngwalk,
-                        condset,
-                        0.0001f0,
-                        dgp.x_min,
-                        dgp.x_max,
-                    )
-                    push!(
-                        df,
-                        merge(
-                            (; DX, K, N, idwalk, step),
-                            (;
-                                dissim=ScoresLiterate.dissim(
-                                    condset,
-                                    condset_,
-                                    X,
-                                ),
-                            ),
-                        );
-                        cols=:union,
-                    )
-                end # for step
-            end # for idwalk
-        end # for N
     end
 
-    display(
-        AOG.draw(
-            AOG.data(@chain df begin
-                @by [:DX, :K, :N, :step] begin
-                    :dissim_mean = mean(:dissim)
-                end
-            end) *
-            # AOG.mapping(:step, :dissim_mean; color=:idwalk => AOG.nonnumeric) *
-            AOG.mapping(
-                :step,
-                :dissim_mean;
-                color=:N => AOG.nonnumeric,
-                col=:DX => prettyval(:DX),
-                row=:K => prettyval(:K),
-            ) *
-            AOG.visual(Lines);
-            facet=(; linkyaxes=:none),
-        ),
-    )
+    fig = Figure()
+    ax = Axis(fig[1, 1]; title="K")
+    plot_nwalks_ndgps!(ax, conf, dflogs, :Ks)
+
+    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    plot_nwalks_ndgps!(ax, conf, dflogs, :dissims)
+
+    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
+    plot_nwalks_ndgps!(ax, conf, dflogs, :ps_nwdgpe)
+
+    ax = Axis(fig[2, 1]; title="SupRB fitness")
+    plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
+
+    ax = Axis(fig[2, 2]; title="max(NegAICc/N, $negaicc_cutoff)")
+    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs ./ N, negaicc_cutoff)
+    plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_clamp)
+
+    display(fig)
+    println()
 
     return nothing
 end
