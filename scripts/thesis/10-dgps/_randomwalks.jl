@@ -139,7 +139,10 @@ function walk(
     worse_factor=1,
     visualize=false,
 )
-    rngmodel = Random.Xoshiro(seed)
+    condset0 = dgp.conditions
+    condset0_ndef = filter(c -> !c.isdefault, condset0)
+    K = length(condset0_ndef)
+
     rngdata = Random.Xoshiro(seed + 1)
     rngwalk = Random.Xoshiro(seed + 2)
 
@@ -155,51 +158,57 @@ function walk(
                length(ypred_test)
     end
 
-    condset0 = filter(c -> !c.isdefault, dgp.conditions)
-    K = length(condset0)
-
     # Fitness function configuration.
-    @warn "Choose max_genome_length=40 more wisely"
     max_genome_length = 40
     negaicc = MGA.mkffunc(MGA.NegAICFitness(X_test, y_test))
 
+    # Perform a refit of the initial model to gauge the influence of the
+    # refitting on the metrics.
+    dgp_refit, _ = fitmodel(condset0_ndef, X, y)
+    refits = (;
+        Ks=K,
+        dissims=ScoresLiterate.dissim(condset0, dgp_refit.conditions, X),
+        ps_nwdgpe=p_nwdgpe(output_mean(dgp_refit, X_test)),
+        suprbfitnesss=suprbfitness(
+            dgp_refit,
+            X_test,
+            y_test,
+            max_genome_length,
+        ),
+        negaiccs=negaicc(dgp_refit),
+    )
+
     # Setup logging.
-    condsets::Vector{Vector{Intervals.Interval{Float32}}} =
+    condsets_ndef::Vector{Vector{Intervals.Interval{Float32}}} =
         [deepcopy(condset0)]
     steps::Vector{Int} = [0]
-    Ks::Vector{Int} = [length(condset0)]
+    Ks::Vector{Int} = [length(condset0_ndef)]
     dissims::Vector{Float32} = [0.0f0]
     ps_nwdgpe::Vector{Float32} = [p_nwdgpe(ypred_test)]
     suprbfitnesss::Vector{Float32} =
         [suprbfitness(dgp, X_test, y_test, max_genome_length)]
     negaiccs::Vector{Float32} = [negaicc(dgp)]
 
-    condsetcurr = deepcopy(condset0)
+    condsetcurr_ndef = deepcopy(condset0_ndef)
     @showprogress for step in 1:nsteps
         # Make a step.
-        condsetprev = condsetcurr
-        condsetcurr = onestep(
+        condsetcurr_ndef = onestep(
             rngwalk,
-            condsetprev,
+            condsetcurr_ndef,
             X;
             (; rate_std, p_rmadd)...,
             xmin=dgp.x_min,
             xmax=dgp.x_max,
         )
 
-        modelcurr, _ = fitmodel(condsetcurr, X, y)
+        modelcurr, _ = fitmodel(condsetcurr_ndef, X, y)
+        condsetcurr = modelcurr.conditions
 
         # Log step.
-        push!(condsets, condsetcurr)
+        push!(condsets_ndef, condsetcurr_ndef)
         push!(steps, step)
-        push!(Ks, length(condsetcurr))
-        push!(
-            dissims,
-            round(
-                ScoresLiterate.dissim(condset0, condsetcurr, X);
-                sigdigits=2,
-            ),
-        )
+        push!(Ks, length(condsetcurr_ndef))
+        push!(dissims, ScoresLiterate.dissim(condset0, condsetcurr, X);)
         push!(ps_nwdgpe, p_nwdgpe(output_mean(modelcurr, X_test)))
         push!(
             suprbfitnesss,
@@ -235,10 +244,11 @@ function walk(
         println()
     end
 
-    return (; steps, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+    return (; steps, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs), refits
 end
 
 function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+    @warn "refits is ain't used in `plotone` yet"
     nplot = length(Ks)
     fig = Figure()
     ax = Axis(fig[1, 1]; title="K")
@@ -273,8 +283,7 @@ function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
     return display(fig)
 end
 
-function plotmany!(ax, conf, df, field=:Ks)
-
+function plotmany!(ax, conf, df, field=:Ks; dfrefits=nothing)
     # Plot the individual walks as well.
     #
     # Note that there exists `series` in Makie but that is dumb to use (have to
@@ -300,6 +309,11 @@ function plotmany!(ax, conf, df, field=:Ks)
         :perc75 = quantile($field, 0.75)
     end
     scatterlines!(ax, dfstats.steps, dfstats.mean; marker='+', linewidth=2)
+    @warn "Add perc25/75 and/or median"
+
+    if !isnothing(dfrefits)
+        scatter!(ax, fill(0, nrow(dfrefits)), dfrefits[:, field])
+    end
 
     return ax
 end
@@ -328,18 +342,14 @@ function doitonce()
     seed = 1
     N = 50
     conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
-    logs = walk(seed, dgp, N; conf...)
+    logs, refits = walk(seed, dgp, N; conf...)
 
     plotone(; conf, logs...)
 
     return nothing
 end
 
-function doonemanytimes()
-    DX = 2
-
-    rate_coverage_min = 0.8f0
-
+function doonemanytimes(; DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -347,8 +357,8 @@ function doonemanytimes()
     dfdgps, _ = Experiments.dgps(jobid; git=git)
 
     # Filter 2D DGPs with rcm=0.8.
-    dfdgps = @subset dfdgps $"DX" .== 2 .&&
-                   $"rate_coverage_min" .== 0.8f0 .&&
+    dfdgps = @subset dfdgps $"DX" .== DX .&&
+                   $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== 2
     dfdgp = @subset dfdgps $"rate_overlap" .== median($"rate_overlap")
     if nrow(dfdgp) != 1
@@ -357,25 +367,32 @@ function doonemanytimes()
     dgp = only(dfdgp.dgp)
 
     N = 50
-    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
+    nwalks = 20
+    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
 
     dflogs = DataFrame()
-    for idwalk in 1:10
-        logs = walk(idwalk, dgp, N; conf...)
+    dfrefits = DataFrame()
+    for idwalk in 1:nwalks
+        logs, refits = walk(idwalk, dgp, N; conf...)
         dflogs_ = DataFrame(logs)
         dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
         append!(dflogs, dflogs_; cols=:union)
+        append!(dfrefits, pairs(refits); cols=:union)
     end
 
     fig = Figure()
     ax = Axis(fig[1, 1]; title="K")
-    plotmany!(ax, conf, dflogs, :Ks)
+    plotmany!(ax, conf, dflogs, :Ks; dfrefits=dfrefits)
+
     ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    plotmany!(ax, conf, dflogs, :dissims)
+    plotmany!(ax, conf, dflogs, :dissims; dfrefits=dfrefits)
+
     ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
-    plotmany!(ax, conf, dflogs, :ps_nwdgpe)
+    plotmany!(ax, conf, dflogs, :ps_nwdgpe; dfrefits=dfrefits)
+
     ax = Axis(fig[2, 1]; title="SupRB fitness")
-    plotmany!(ax, conf, dflogs, :suprbfitnesss)
+    plotmany!(ax, conf, dflogs, :suprbfitnesss; dfrefits=dfrefits)
+
     ax = Axis(fig[2, 2]; title="max(NegAICc, -200)")
     dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs, -200)
     plotmany!(ax, conf, dflogs, :negaiccs_clamp)
