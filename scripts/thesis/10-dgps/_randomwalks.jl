@@ -83,29 +83,34 @@ function getcond(rng, X)
         params_spread=(; a=dist.α, b=dist.β),
         spread_min=spread_min,
     )
+
+    # Retry until at least 2 data points are matched. This is ugly and expensive
+    # but ok for the purposes of this simulation.
+    M = elemof(X, interval)
+    while any(count.(eachcol(M)) .< 2)
+        interval = draw_interval(
+            rng,
+            x;
+            params_spread=(; a=dist.α, b=dist.β),
+            spread_min=spread_min,
+        )
+        M = elemof(X, interval)
+    end
+
     return interval
 end
 
 function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax)
     condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
 
-    # Note that the size after a number of steps will be binomially distributed.
-    #
-    # ADD+RM=0
-    # NADD+RM=-1
-    # ADD+NRM=+1
-    # NADD+NRM=0
-    # x = let x = 10
-    #     for _ in 1:100
-    #         if x > 1 && rand() < 0.1
-    #             x -= 1
-    #         end
-    #         if rand() < 0.1
-    #             x += 1
-    #         end
-    #     end
-    #     x
-    # end
+    # While there are conditions that match less than 2 data points, retry
+    # bound mutation. This is ugly and expensive but for the purposes of this
+    # simulation I don't care.
+    M = elemof(X, condsetnext)
+    while any(count.(eachcol(M)) .< 2)
+        condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
+        M = elemof(X, condsetnext)
+    end
 
     if length(condsetnext) > 1 && rand(rng) < p_rmadd
         idx = rand(rng, eachindex(condsetnext))
@@ -434,13 +439,7 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function doseveralmanytimes(;
-    nwalks,
-    N,
-    DX=2,
-    rate_coverage_min=0.8f0,
-    negaicc_cutoff=-200,
-)
+function doseveralmanytimes(; nwalks, N, DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -478,15 +477,15 @@ function doseveralmanytimes(;
     ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
     plot_nwalks_ndgps!(ax, conf, dflogs, :dissims)
 
-    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
+    ax = Axis(fig[1, 3]; title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})")
     plot_nwalks_ndgps!(ax, conf, dflogs, :ps_nwdgpe)
 
     ax = Axis(fig[2, 1]; title="SupRB fitness")
     plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
 
-    ax = Axis(fig[2, 2]; title="max(NegAICc/N, $negaicc_cutoff)")
-    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs ./ N, negaicc_cutoff)
-    plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_clamp)
+    ax = Axis(fig[2, 2]; title="NegAICc/N")
+    dflogs[!, :negaiccs_over_N] = dflogs.negaiccs ./ N
+    plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_over_N)
 
     display(fig)
     println()
