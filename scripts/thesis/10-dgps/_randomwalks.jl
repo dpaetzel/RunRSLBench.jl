@@ -128,7 +128,7 @@ end
 function walk(
     seed,
     dgp,
-    N;
+    datagen;
     nsteps=50,
     rate_std=0.05f0,
     p_rmadd=0.1f0,
@@ -143,8 +143,23 @@ function walk(
     rngwalk = Random.Xoshiro(seed + 2)
 
     # Generate data.
-    X, y, _ = draw_data(rngdata, dgp, N)
-    X_test, y_test, _ = draw_data(rngdata, dgp, 10 * N)
+    if datagen.type == :uniform
+        X, y, _ = draw_data(rngdata, dgp, datagen.N)
+        X_test, y_test, _ = draw_data(rngdata, dgp, 10 * datagen.N)
+    elseif datagen.type == :perrule
+        X, y, _ = draw_data_perrule(
+            rngdata,
+            dgp,
+            datagen.N;
+            defrulequota=datagen.defrulequota,
+        )
+        X_test, y_test, _ = draw_data_perrule(
+            rngdata,
+            dgp,
+            10 * datagen.N;
+            defrulequota=datagen.defrulequota,
+        )
+    end
 
     # Prepare performance measurements.
     ypred_test = output_mean(dgp, X_test)
@@ -457,38 +472,85 @@ function doseveralmanytimes(; nwalks, N, DX=2, rate_coverage_min=0.8f0)
 
     conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
 
-    dflogs = DataFrame()
-    # dfrefits = DataFrame()
-    for row in eachrow(dfdgps)
-        for idwalk in 1:nwalks
-            logs, refits = walk(idwalk, row.dgp, N; conf...)
-            dflogs_ = DataFrame(logs)
-            dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
-            dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
-            append!(dflogs, dflogs_; cols=:union)
-            # append!(dfrefits, pairs(refits); cols=:union)
+    datagens = [
+        (; type=:uniform, N=50),
+        (; type=:uniform, N=200),
+        (; type=:perrule, N=50, defrulequota=nothing),
+        (; type=:perrule, N=100, defrulequota=nothing),
+        (; type=:perrule, N=50, defrulequota=0.33),
+        (; type=:perrule, N=100, defrulequota=0.33),
+        (; type=:perrule, N=50, defrulequota=0.66),
+        (; type=:perrule, N=100, defrulequota=0.66),
+    ]
+
+    fig = Figure(; size=(1920, 1080))
+    for (col, datagen) in enumerate(datagens)
+        # `tellwidth=false` is important as otherwise the plot widths are
+        # adjusted to the text widths.
+        Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 6)
+
+        dflogs = DataFrame()
+        for row in eachrow(dfdgps)
+            for idwalk in 1:nwalks
+                logs, refits = walk(idwalk, row.dgp, datagen; conf...)
+                dflogs_ = DataFrame(logs)
+                dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
+                dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
+                append!(dflogs, dflogs_; cols=:union)
+            end
         end
+
+        ax = Axis(fig[2, col])#; title="K")
+        plot_nwalks_ndgps!(ax, conf, dflogs, :Ks)
+
+        ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+        plot_nwalks_ndgps!(ax, conf, dflogs, :dissims)
+
+        ax = Axis(fig[4, col])
+        #title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",)
+        plot_nwalks_ndgps!(ax, conf, dflogs, :ps_nwdgpe)
+
+        ax = Axis(fig[5, col])#; title="SupRB fitness")
+        plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
+
+        ax = Axis(fig[6, col])#; title="NegAICc/N")
+        dflogs[!, :negaiccs_over_N] = dflogs.negaiccs ./ N
+        plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_over_N)
+    end
+    for (row, datagen) in enumerate([
+        "K",
+        L"d_X(\Psi^{(1)}, \Psi^{(2)})",
+        L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",
+        "SupRB fitness",
+        "NegAICc/N",
+    ])
+        Label(
+            fig[row + 1, 0],
+            string(datagen);
+            rotation=pi / 2,
+            # `tellheight=false` is important as otherwise the plot heights are
+            # adjusted to the text heights.
+            tellheight=false,
+        )
     end
 
-    fig = Figure()
-    ax = Axis(fig[1, 1]; title="K")
-    plot_nwalks_ndgps!(ax, conf, dflogs, :Ks)
-
-    ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    plot_nwalks_ndgps!(ax, conf, dflogs, :dissims)
-
-    ax = Axis(fig[1, 3]; title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})")
-    plot_nwalks_ndgps!(ax, conf, dflogs, :ps_nwdgpe)
-
-    ax = Axis(fig[2, 1]; title="SupRB fitness")
-    plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
-
-    ax = Axis(fig[2, 2]; title="NegAICc/N")
-    dflogs[!, :negaiccs_over_N] = dflogs.negaiccs ./ N
-    plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_over_N)
-
+    Makie.trim!(fig.layout)
     display(fig)
     println()
+    safesave(
+        plotsdir(
+            "_randomwalks",
+            savename(
+                "doseveralmanytimes",
+                (; DX, rate_coverage_min, nwalks),
+                "pdf",
+            ),
+        ),
+        fig,
+    )
+
+    Main.@infiltrate
+    error("Infiltrated")
 
     return nothing
 end
