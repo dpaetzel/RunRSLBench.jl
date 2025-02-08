@@ -202,7 +202,7 @@ function walk(
     negaiccs::Vector{Float32} = [negaicc(dgp)]
 
     condsetcurr_ndef = deepcopy(condset0_ndef)
-    @showprogress for step in 1:nsteps
+    for step in 1:nsteps
         # Make a step.
         condsetcurr_ndef = onestep(
             rngwalk,
@@ -456,8 +456,6 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
 end
 
 function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
-    df = DataFrame()
-
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
     jobid = "657231"
     dfdgps, _ = Experiments.dgps(jobid; git=git)
@@ -484,41 +482,56 @@ function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
         (; type=:perrule, Nfactor=100, defrulequota=0.66),
     ]
 
-    fig = Figure(; size=(1920, 1080))
-    for (col, datagen) in enumerate(datagens)
-        # `tellwidth=false` is important as otherwise the plot widths are
-        # adjusted to the text widths.
-        Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 10)
-
-        dflogs = DataFrame()
+    dflog = DataFrame()
+    @showprogress for datagen in datagens
         for row in eachrow(dfdgps)
             for idwalk in 1:nwalks
                 logs, refits = walk(idwalk, row.dgp, datagen; conf...)
                 dflogs_ = DataFrame(logs)
                 dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
                 dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
-                append!(dflogs, dflogs_; cols=:union)
+                for (key, value) in pairs(datagen)
+                    dflogs_[!, key] = fill(value, nrow(dflogs_))
+                end
+                append!(dflog, dflogs_; cols=:union)
             end
         end
+    end
+
+    fig = Figure(; size=(1920, 1080))
+    for (col, datagen) in enumerate(datagens)
+        # Filter `dflog` for the current `datagen` config (this is equivalent to
+        # doing `@subset` for each field in `datagen`).
+        dflog_ = innerjoin(
+            dflog,
+            DataFrame(pairs(datagen));
+            on=collect(keys(datagen)),
+            matchmissing=:equal,
+        )
+
+        # `tellwidth=false` is important as otherwise the plot widths are
+        # adjusted to the text widths.
+        Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 10)
 
         ax = Axis(fig[2, col])#; title="K")
-        plot_nwalks_ndgps!(ax, conf, dflogs, :Ks)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :Ks)
 
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-        plot_nwalks_ndgps!(ax, conf, dflogs, :dissims)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :dissims)
 
         ax = Axis(fig[4, col])
         #title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",)
-        plot_nwalks_ndgps!(ax, conf, dflogs, :ps_nwdgpe)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :ps_nwdgpe)
 
         ax = Axis(fig[5, col])#; title="SupRB fitness")
-        plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss)
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
-        dflogs[!, :negaiccs_over_N] =
-            dflogs.negaiccs ./ (datagen.Nfactor .* 2^DX)
-        plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_over_N)
+        dflog_[!, :negaiccs_over_N] =
+            dflog_.negaiccs ./ (datagen.Nfactor .* 2^DX)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :negaiccs_over_N)
     end
+
     for (row, datagen) in enumerate([
         "K",
         L"d_X(\Psi^{(1)}, \Psi^{(2)})",
