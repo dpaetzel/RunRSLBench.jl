@@ -454,7 +454,7 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function doseveralmanytimes(; nwalks, N, DX=2, rate_coverage_min=0.8f0)
+function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -468,7 +468,7 @@ function doseveralmanytimes(; nwalks, N, DX=2, rate_coverage_min=0.8f0)
     # Filter 2D DGPs with rcm=0.8.
     dfdgps = @subset dfdgps $"DX" .== DX .&&
                    $"rate_coverage_min" .== rate_coverage_min .&&
-                   $"K" .== 2
+                   $"K" .== K
 
     conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
 
@@ -533,6 +533,12 @@ function doseveralmanytimes(; nwalks, N, DX=2, rate_coverage_min=0.8f0)
             tellheight=false,
         )
     end
+    Label(
+        fig[1, 0],
+        "DX=$DX,\nK=$K,\nrcm=$rate_coverage_min";
+        tellheight=false,
+        tellwidth=false,
+    )
 
     Makie.trim!(fig.layout)
     display(fig)
