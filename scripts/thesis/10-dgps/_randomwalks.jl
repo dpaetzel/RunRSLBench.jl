@@ -488,7 +488,7 @@ function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
     for (col, datagen) in enumerate(datagens)
         # `tellwidth=false` is important as otherwise the plot widths are
         # adjusted to the text widths.
-        Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 6)
+        Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 10)
 
         dflogs = DataFrame()
         for row in eachrow(dfdgps)
