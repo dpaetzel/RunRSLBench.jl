@@ -138,25 +138,26 @@ function walk(
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
     K = length(condset0_ndef)
+    N = datagen.Nfactor * 2^dimensions(dgp)
 
     rngdata = Random.Xoshiro(seed + 1)
     rngwalk = Random.Xoshiro(seed + 2)
 
     # Generate data.
     if datagen.type == :uniform
-        X, y, _ = draw_data(rngdata, dgp, datagen.N)
-        X_test, y_test, _ = draw_data(rngdata, dgp, 10 * datagen.N)
+        X, y, _ = draw_data(rngdata, dgp, N)
+        X_test, y_test, _ = draw_data(rngdata, dgp, 10 * N)
     elseif datagen.type == :perrule
         X, y, _ = draw_data_perrule(
             rngdata,
             dgp,
-            datagen.N;
+            N;
             defrulequota=datagen.defrulequota,
         )
         X_test, y_test, _ = draw_data_perrule(
             rngdata,
             dgp,
-            10 * datagen.N;
+            10 * N;
             defrulequota=datagen.defrulequota,
         )
     end
@@ -473,14 +474,14 @@ function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
     conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
 
     datagens = [
-        (; type=:uniform, N=50),
-        (; type=:uniform, N=200),
-        (; type=:perrule, N=50, defrulequota=nothing),
-        (; type=:perrule, N=100, defrulequota=nothing),
-        (; type=:perrule, N=50, defrulequota=0.33),
-        (; type=:perrule, N=100, defrulequota=0.33),
-        (; type=:perrule, N=50, defrulequota=0.66),
-        (; type=:perrule, N=100, defrulequota=0.66),
+        (; type=:uniform, Nfactor=50),
+        (; type=:uniform, Nfactor=200),
+        (; type=:perrule, Nfactor=50, defrulequota=nothing),
+        (; type=:perrule, Nfactor=100, defrulequota=nothing),
+        (; type=:perrule, Nfactor=50, defrulequota=0.33),
+        (; type=:perrule, Nfactor=100, defrulequota=0.33),
+        (; type=:perrule, Nfactor=50, defrulequota=0.66),
+        (; type=:perrule, Nfactor=100, defrulequota=0.66),
     ]
 
     fig = Figure(; size=(1920, 1080))
@@ -514,7 +515,8 @@ function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
         plot_nwalks_ndgps!(ax, conf, dflogs, :suprbfitnesss)
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
-        dflogs[!, :negaiccs_over_N] = dflogs.negaiccs ./ N
+        dflogs[!, :negaiccs_over_N] =
+            dflogs.negaiccs ./ (datagen.Nfactor .* 2^DX)
         plot_nwalks_ndgps!(ax, conf, dflogs, :negaiccs_over_N)
     end
     for (row, datagen) in enumerate([
