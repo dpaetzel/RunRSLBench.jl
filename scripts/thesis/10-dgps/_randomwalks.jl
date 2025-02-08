@@ -356,6 +356,7 @@ end
 
 function plot_nwalks_ndgps!(ax, conf, df, field=:Ks)
     @chain df begin
+        @orderby :iddgp
         @groupby [:iddgp]
         combine(_) do sdf
             return plot_nwalks_1dgp!(
