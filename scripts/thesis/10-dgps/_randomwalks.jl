@@ -455,7 +455,13 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
+function doseveralmanytimes(;
+    nwalks,
+    K=2,
+    DX=2,
+    rate_coverage_min=0.8f0,
+    reload=false,
+)
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
     jobid = "657231"
     dfdgps, _ = Experiments.dgps(jobid; git=git)
@@ -481,21 +487,35 @@ function doseveralmanytimes(; nwalks, K=2, DX=2, rate_coverage_min=0.8f0)
         (; type=:perrule, Nfactor=50, defrulequota=0.66),
         (; type=:perrule, Nfactor=100, defrulequota=0.66),
     ]
+    h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
-    dflog = DataFrame()
-    @showprogress for datagen in datagens
-        for row in eachrow(dfdgps)
-            for idwalk in 1:nwalks
-                logs, refits = walk(idwalk, row.dgp, datagen; conf...)
-                dflogs_ = DataFrame(logs)
-                dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
-                dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
-                for (key, value) in pairs(datagen)
-                    dflogs_[!, key] = fill(value, nrow(dflogs_))
+    fpath = datadir("10-dgps", "_randomwalks", savename("dflog", h4sh, "jls"))
+    dflog = if !reload && isfile(fpath)
+        @info "Deserializing existing DataFrame …"
+        deserialize(fpath)
+    else
+        if reload
+            @info "Reload requested, performing random walks …"
+        else
+            @info "Serialized DataFrame not found, performing random walks …"
+        end
+        dflog = DataFrame()
+        @showprogress for datagen in datagens
+            for row in eachrow(dfdgps)
+                for idwalk in 1:nwalks
+                    logs, refits = walk(idwalk, row.dgp, datagen; conf...)
+                    dflogs_ = DataFrame(logs)
+                    dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
+                    dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
+                    for (key, value) in pairs(datagen)
+                        dflogs_[!, key] = fill(value, nrow(dflogs_))
+                    end
+                    append!(dflog, dflogs_; cols=:union)
                 end
-                append!(dflog, dflogs_; cols=:union)
             end
         end
+        safesave(fpath, dflog)
+        dflog
     end
 
     fig = Figure(; size=(1920, 1080))
