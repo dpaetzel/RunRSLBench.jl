@@ -172,6 +172,7 @@ function walk(
     refits = (;
         Ks=K,
         dissims=ScoresLiterate.dissim(condset0, dgp_refit.conditions, X),
+        maes=mae(output_mean(dgp_refit, X_test), y_test),
         suprbfitnesss=suprbfitness(
             dgp_refit,
             X_test,
@@ -187,6 +188,9 @@ function walk(
     steps::Vector{Int} = [0]
     Ks::Vector{Int} = [length(condset0_ndef)]
     dissims::Vector{Float32} = [0.0f0]
+    mae_dgp = mae(output_mean(dgp, X_test), y_test)
+    # maes::Vector{Float32} = [mae_dgp]
+    maes::Vector{Float32} = [refits.maes]
     suprbfitnesss::Vector{Float32} =
         [suprbfitness(dgp, X_test, y_test, max_genome_length)]
     negaiccs::Vector{Float32} = [negaicc(dgp)]
@@ -211,6 +215,7 @@ function walk(
         push!(steps, step)
         push!(Ks, length(condsetcurr_ndef))
         push!(dissims, ScoresLiterate.dissim(condset0, condsetcurr, X);)
+        push!(maes, mae(output_mean(modelcurr, X_test), y_test))
         push!(
             suprbfitnesss,
             suprbfitness(modelcurr, X_test, y_test, max_genome_length),
@@ -245,7 +250,7 @@ function walk(
         println()
     end
 
-    return (; steps, Ks, dissims, suprbfitnesss, negaiccs), refits
+    return (; steps, Ks, dissims, maes, suprbfitnesss, negaiccs), refits
 end
 
 function plotone(; conf, steps, Ks, dissims, suprbfitnesss, negaiccs)
@@ -529,6 +534,10 @@ function doseveralmanytimes(;
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
         plot_nwalks_ndgps!(ax, conf, dflog_, :dissims)
         push!(get!(axs, :dissims, []), ax)
+
+        ax = Axis(fig[4, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+        plot_nwalks_ndgps!(ax, conf, dflog_, :maes)
+        push!(get!(axs, :maes, []), ax)
 
         ax = Axis(fig[5, col])#; title="SupRB fitness")
         plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss)
