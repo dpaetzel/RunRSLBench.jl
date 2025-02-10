@@ -165,10 +165,12 @@ function walk(
 
     # Prepare performance measurements.
     ypred_test = output_mean(dgp, X_test)
-    # p(not worse than worse_factor DGP error)
+    # p(error not worse than worse_factor DGP error)
     function p_nwdgpe(ypred_test_)
-        return count(ypred_test_ .<= worse_factor .* ypred_test) /
-               length(ypred_test)
+        return count(
+            abs.(y_test .- ypred_test_) .<=
+            worse_factor .* abs.(y_test .- ypred_test),
+        ) / length(ypred_test)
     end
 
     # Fitness function configuration.
@@ -505,8 +507,13 @@ function doseveralmanytimes(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf =
-        (; nsteps=49, p_rmadd=0.1f0, worse_factor=1, rate_std, factor_Ntest=10)
+    conf = (;
+        nsteps=49,
+        p_rmadd=0.1f0,
+        worse_factor=1.1,
+        rate_std,
+        factor_Ntest=10,
+    )
 
     datagens = [
         (; Nfactor, type=:uniform),
