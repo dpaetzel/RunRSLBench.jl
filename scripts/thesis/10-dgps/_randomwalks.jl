@@ -518,6 +518,7 @@ function doseveralmanytimes(;
     end
 
     fig = Figure(; size=(1920, 1080))
+    axs = Dict()
     for (col, datagen) in enumerate(datagens)
         # Filter `dflog` for the current `datagen` config (this is equivalent to
         # doing `@subset` for each field in `datagen`).
@@ -534,21 +535,30 @@ function doseveralmanytimes(;
 
         ax = Axis(fig[2, col])#; title="K")
         plot_nwalks_ndgps!(ax, conf, dflog_, :Ks)
+        push!(get!(axs, :Ks, []), ax)
 
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
         plot_nwalks_ndgps!(ax, conf, dflog_, :dissims)
+        push!(get!(axs, :dissims, []), ax)
 
         ax = Axis(fig[4, col])
         #title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",)
         plot_nwalks_ndgps!(ax, conf, dflog_, :ps_nwdgpe)
+        push!(get!(axs, :ps_nwdgpe, []), ax)
 
         ax = Axis(fig[5, col])#; title="SupRB fitness")
         plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss)
+        push!(get!(axs, :suprbfitness, []), ax)
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
         dflog_[!, :negaiccs_over_N] =
             dflog_.negaiccs ./ (datagen.Nfactor .* 2^DX)
         plot_nwalks_ndgps!(ax, conf, dflog_, :negaiccs_over_N)
+        push!(get!(axs, :negaiccs_over_N, []), ax)
+    end
+
+    for v in values(axs)
+        linkyaxes!(v...)
     end
 
     for (row, datagen) in enumerate([
