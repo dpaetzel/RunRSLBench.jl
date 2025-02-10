@@ -134,6 +134,7 @@ function walk(
     p_rmadd=0.1f0,
     worse_factor=1,
     visualize=false,
+    factor_Ntest=20,
 )
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
@@ -146,7 +147,7 @@ function walk(
     # Generate data.
     if datagen.type == :uniform
         X, y, _ = draw_data(rngdata, dgp, N)
-        X_test, y_test, _ = draw_data(rngdata, dgp, 10 * N)
+        X_test, y_test, _ = draw_data(rngdata, dgp, factor_Ntest * N)
     elseif datagen.type == :perrule
         X, y, _ = draw_data_perrule(
             rngdata,
@@ -157,7 +158,7 @@ function walk(
         X_test, y_test, _ = draw_data_perrule(
             rngdata,
             dgp,
-            10 * N;
+            factor_Ntest * N;
             defrulequota=datagen.defrulequota,
         )
     end
@@ -248,7 +249,7 @@ function walk(
                 colormap=:greys,
                 color=y,
             )
-            for cond in condsets[idx]
+            for cond in condsets_ndef[idx]
                 poly!(ax, cond; args_poly_condset...)
             end
         end
@@ -259,39 +260,52 @@ function walk(
     return (; steps, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs), refits
 end
 
-function plotone(; conf, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs)
+function plotone(;
+    conf,
+    steps,
+    Ks,
+    dissims,
+    ps_nwdgpe,
+    suprbfitnesss,
+    negaiccs,
+)
     @warn "refits is ain't used in `plotone` yet"
     nplot = length(Ks)
     fig = Figure()
     ax = Axis(fig[1, 1]; title="K")
-    lines!(ax, 1:nplot, Ks[1:nplot]; label="K")
+    lines!(ax, steps[1:nplot], Ks[1:nplot]; label="K")
     ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-    lines!(ax, 1:nplot, dissims[1:nplot]; label=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
+    lines!(
+        ax,
+        steps[1:nplot],
+        dissims[1:nplot];
+        label=L"d_X(\Psi^{(1)}, \Psi^{(2)})",
+    )
     ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
     lines!(
         ax,
-        1:nplot,
+        steps[1:nplot],
         ps_nwdgpe[1:nplot];
         label="p(AE ≯ $(conf.worse_factor) DGPAE)",
     )
     ax = Axis(fig[2, 1]; title="SupRB fitness")
-    lines!(ax, 1:nplot, suprbfitnesss[1:nplot]; label="SupRB fitness")
-    ax = Axis(fig[2, 2]; title="max(NegAICc/N, -100)")
-    # idx_nsmall = findall(.>(-100), negaiccs)
-    # idx_small = findall(.<=(-100), negaiccs)
-    negaiccs_clamp = max.(negaiccs[1:nplot] ./ N, -100)
-    scatter!(
-        ax,
-        1:nplot,
-        negaiccs_clamp;
-        label="max(NegAICc/N, -100)",
-        marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
-        color=ifelse.(
-            negaiccs_clamp .> -100,
-            Makie.wong_colors()[1],
-            Makie.wong_colors()[2],
-        ),
-    )
+    lines!(ax, steps[1:nplot], suprbfitnesss[1:nplot]; label="SupRB fitness")
+    # ax = Axis(fig[2, 2]; title="max(NegAICc/N, -100)")
+    # # idx_nsmall = findall(.>(-100), negaiccs)
+    # # idx_small = findall(.<=(-100), negaiccs)
+    # negaiccs_clamp = max.(negaiccs[1:nplot] ./ N, -100)
+    # scatter!(
+    #     ax,
+    #     steps[1:nplot],
+    #     negaiccs_clamp;
+    #     label="max(NegAICc/N, -100)",
+    #     marker=ifelse.(negaiccs_clamp .> -100, '+', '.'),
+    #     color=ifelse.(
+    #         negaiccs_clamp .> -100,
+    #         Makie.wong_colors()[1],
+    #         Makie.wong_colors()[2],
+    #     ),
+    # )
     return display(fig)
 end
 
@@ -395,9 +409,16 @@ function doitonce()
     dgp = only(dfdgp.dgp)
 
     seed = 1
-    N = 50
-    conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1)
-    logs, refits = walk(seed, dgp, N; conf...)
+    Nfactor = 50
+    conf = (;
+        nsteps=50,
+        rate_std=0.05f0,
+        p_rmadd=0.1f0,
+        worse_factor=1,
+        factor_Ntest=20,
+    )
+    datagen = (; type=:uniform, Nfactor=50)
+    logs, refits = walk(seed, dgp, datagen; conf..., visualize=true)
 
     plotone(; conf, logs...)
 
@@ -421,7 +442,13 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     end
     dgp = only(dfdgp.dgp)
 
-    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
+    conf = (;
+        nsteps=49,
+        rate_std=0.05f0,
+        p_rmadd=0.1f0,
+        worse_factor=1.01,
+        factor_Ntest=20,
+    )
 
     dflogs = DataFrame()
     dfrefits = DataFrame()
@@ -478,7 +505,8 @@ function doseveralmanytimes(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf = (; nsteps=49, p_rmadd=0.1f0, worse_factor=1, rate_std)
+    conf =
+        (; nsteps=49, p_rmadd=0.1f0, worse_factor=1, rate_std, factor_Ntest=10)
 
     datagens = [
         (; Nfactor, type=:uniform),
