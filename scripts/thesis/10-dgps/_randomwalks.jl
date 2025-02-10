@@ -132,7 +132,6 @@ function walk(
     nsteps=50,
     rate_std=0.05f0,
     p_rmadd=0.1f0,
-    worse_factor=1,
     visualize=false,
     factor_Ntest=20,
 )
@@ -163,16 +162,6 @@ function walk(
         )
     end
 
-    # Prepare performance measurements.
-    ypred_test = output_mean(dgp, X_test)
-    # p(error not worse than worse_factor DGP error)
-    function p_nwdgpe(ypred_test_)
-        return count(
-            abs.(y_test .- ypred_test_) .<=
-            worse_factor .* abs.(y_test .- ypred_test),
-        ) / length(ypred_test)
-    end
-
     # Fitness function configuration.
     max_genome_length = 40
     negaicc = MGA.mkffunc(MGA.NegAICFitness(X_test, y_test))
@@ -183,7 +172,6 @@ function walk(
     refits = (;
         Ks=K,
         dissims=ScoresLiterate.dissim(condset0, dgp_refit.conditions, X),
-        ps_nwdgpe=p_nwdgpe(output_mean(dgp_refit, X_test)),
         suprbfitnesss=suprbfitness(
             dgp_refit,
             X_test,
@@ -199,7 +187,6 @@ function walk(
     steps::Vector{Int} = [0]
     Ks::Vector{Int} = [length(condset0_ndef)]
     dissims::Vector{Float32} = [0.0f0]
-    ps_nwdgpe::Vector{Float32} = [p_nwdgpe(ypred_test)]
     suprbfitnesss::Vector{Float32} =
         [suprbfitness(dgp, X_test, y_test, max_genome_length)]
     negaiccs::Vector{Float32} = [negaicc(dgp)]
@@ -224,7 +211,6 @@ function walk(
         push!(steps, step)
         push!(Ks, length(condsetcurr_ndef))
         push!(dissims, ScoresLiterate.dissim(condset0, condsetcurr, X);)
-        push!(ps_nwdgpe, p_nwdgpe(output_mean(modelcurr, X_test)))
         push!(
             suprbfitnesss,
             suprbfitness(modelcurr, X_test, y_test, max_genome_length),
@@ -259,18 +245,10 @@ function walk(
         println()
     end
 
-    return (; steps, Ks, dissims, ps_nwdgpe, suprbfitnesss, negaiccs), refits
+    return (; steps, Ks, dissims, suprbfitnesss, negaiccs), refits
 end
 
-function plotone(;
-    conf,
-    steps,
-    Ks,
-    dissims,
-    ps_nwdgpe,
-    suprbfitnesss,
-    negaiccs,
-)
+function plotone(; conf, steps, Ks, dissims, suprbfitnesss, negaiccs)
     @warn "refits is ain't used in `plotone` yet"
     nplot = length(Ks)
     fig = Figure()
@@ -282,13 +260,6 @@ function plotone(;
         steps[1:nplot],
         dissims[1:nplot];
         label=L"d_X(\Psi^{(1)}, \Psi^{(2)})",
-    )
-    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
-    lines!(
-        ax,
-        steps[1:nplot],
-        ps_nwdgpe[1:nplot];
-        label="p(AE ≯ $(conf.worse_factor) DGPAE)",
     )
     ax = Axis(fig[2, 1]; title="SupRB fitness")
     lines!(ax, steps[1:nplot], suprbfitnesss[1:nplot]; label="SupRB fitness")
@@ -412,13 +383,7 @@ function doitonce()
 
     seed = 1
     Nfactor = 50
-    conf = (;
-        nsteps=50,
-        rate_std=0.05f0,
-        p_rmadd=0.1f0,
-        worse_factor=1,
-        factor_Ntest=20,
-    )
+    conf = (; nsteps=50, rate_std=0.05f0, p_rmadd=0.1f0, factor_Ntest=20)
     datagen = (; type=:uniform, Nfactor=50)
     logs, refits = walk(seed, dgp, datagen; conf..., visualize=true)
 
@@ -427,7 +392,7 @@ function doitonce()
     return nothing
 end
 
-function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
+function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -444,18 +409,12 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     end
     dgp = only(dfdgp.dgp)
 
-    conf = (;
-        nsteps=49,
-        rate_std=0.05f0,
-        p_rmadd=0.1f0,
-        worse_factor=1.01,
-        factor_Ntest=20,
-    )
+    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, factor_Ntest=20)
 
     dflogs = DataFrame()
     dfrefits = DataFrame()
     for idwalk in 1:nwalks
-        logs, refits = walk(idwalk, dgp, N; conf...)
+        logs, refits = walk(idwalk, dgp, (; type=:uniform, Nfactor); conf...)
         dflogs_ = DataFrame(logs)
         dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
         append!(dflogs, dflogs_; cols=:union)
@@ -469,15 +428,12 @@ function doonemanytimes(nwalks, N; DX=2, rate_coverage_min=0.8f0)
     ax = Axis(fig[1, 2]; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
     plot_nwalks_1dgp!(ax, conf, dflogs, :dissims; dfrefits=dfrefits)
 
-    ax = Axis(fig[1, 3]; title="p(AE ≯ $(conf.worse_factor) DGPAE)")
-    plot_nwalks_1dgp!(ax, conf, dflogs, :ps_nwdgpe; dfrefits=dfrefits)
-
     ax = Axis(fig[2, 1]; title="SupRB fitness")
     plot_nwalks_1dgp!(ax, conf, dflogs, :suprbfitnesss; dfrefits=dfrefits)
 
-    ax = Axis(fig[2, 2]; title="max(NegAICc/N, -200)")
-    dflogs[!, :negaiccs_clamp] = max.(dflogs.negaiccs ./ N, -200)
-    plot_nwalks_1dgp!(ax, conf, dflogs, :negaiccs_clamp)
+    ax = Axis(fig[2, 2]; title="NegAICc/N")
+    dflogs[!, :negaiccs_over_N] = dflogs.negaiccs ./ (Nfactor .* 2^DX)
+    plot_nwalks_1dgp!(ax, conf, dflogs, :negaiccs_over_N)
 
     display(fig)
     println()
@@ -507,13 +463,7 @@ function doseveralmanytimes(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf = (;
-        nsteps=49,
-        p_rmadd=0.1f0,
-        worse_factor=1.1,
-        rate_std,
-        factor_Ntest=10,
-    )
+    conf = (; nsteps=49, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
 
     datagens = [
         (; Nfactor, type=:uniform),
@@ -580,11 +530,6 @@ function doseveralmanytimes(;
         plot_nwalks_ndgps!(ax, conf, dflog_, :dissims)
         push!(get!(axs, :dissims, []), ax)
 
-        ax = Axis(fig[4, col])
-        #title=L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",)
-        plot_nwalks_ndgps!(ax, conf, dflog_, :ps_nwdgpe)
-        push!(get!(axs, :ps_nwdgpe, []), ax)
-
         ax = Axis(fig[5, col])#; title="SupRB fitness")
         plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss)
         push!(get!(axs, :suprbfitness, []), ax)
@@ -603,7 +548,7 @@ function doseveralmanytimes(;
     for (row, datagen) in enumerate([
         "K",
         L"d_X(\Psi^{(1)}, \Psi^{(2)})",
-        L"p(\text{AE ≯ %$(conf.worse_factor) DGPAE})",
+        "",
         "SupRB fitness",
         "NegAICc/N",
     ])
