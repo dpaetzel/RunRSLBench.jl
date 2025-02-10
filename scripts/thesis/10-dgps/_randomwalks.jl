@@ -446,6 +446,169 @@ function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
+function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
+    rng = Random.Xoshiro(1)
+    xmin, xmax = 0.0f0, 1.0f0
+
+    N = Nfactor * 2^DX
+    X = convert.(Float32, rand(rng, DX, N))
+
+    nmatchs = []
+
+    cond0 = getcond(rng, X)
+    m0 = elemof(X, cond0)
+    nmatch0 = count(m0) / N
+    nwalks = 30
+    for idwalk in 1:nwalks
+        push!(
+            nmatchs,
+            (;
+                idwalk,
+                step=0,
+                nmatch=nmatch0,
+                diffnmatch=0.0f0,
+                n_addmatch=0.0f0,
+                n_rmmatch=0.0f0,
+                n_eqmatch=1.0f0,
+            ),
+        )
+
+        cond = deepcopy(cond0)
+        for step in 1:nsteps
+            condnext =
+                only(MGA.mutate_all_bounds(rng, [cond], rate_std, xmin, xmax))
+            # While there the condition matches less than 2 data points, retry bound
+            # mutation. This is ugly and expensive but for the purposes of this
+            # simulation I don't care.
+            m = elemof(X, condnext)
+            # triggered = false
+            while count(m) < 2
+                # triggered = true
+                condnext = only(
+                    MGA.mutate_all_bounds(rng, [cond], rate_std, xmin, xmax),
+                )
+                m = elemof(X, condnext)
+            end
+
+            # Number of data points that the original condition matched but the
+            # new condition does not and vice versa.
+            n_addmatch = count(.!m .&& m0) / N
+            n_rmmatch = count(m .&& .!m0) / N
+            n_eqmatch = count((m .&& m0) .|| (.!m .&& .!m0)) / N
+
+            cond = condnext
+            nmatch = count(m) / N
+            diffnmatch = nmatch - nmatchs[end].nmatch
+            # if triggered
+            #     @warn "Triggered, step=$step nmatch=$nmatch, diffnmatch=$diffnmatch"
+            # end
+            push!(
+                nmatchs,
+                (;
+                    idwalk,
+                    step,
+                    nmatch,
+                    diffnmatch,
+                    n_addmatch,
+                    n_rmmatch,
+                    n_eqmatch,
+                ),
+            )
+        end
+    end
+
+    df = DataFrame(nmatchs)
+
+    # Plot number of data points added/removed to matching (without relating to
+    # the original condition).
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    for idwalk in sort(unique(df.idwalk))
+        df_ = @subset df :idwalk .== idwalk
+        scatterlines!(
+            ax,
+            df_.step,
+            df_.diffnmatch;
+            marker='+',
+            color=:grey,
+            alpha=0.2,
+        )
+    end
+
+    label = replace(
+        string((; rate_std, DX, Nfactor)),
+        r"\(|\)" => "",
+        # ", " => "\n",
+    )
+    Label(fig[0, 1], label; tellwidth=false)
+
+    dfstats = @by df :step begin
+        :mean_diffnmatch = mean(:diffnmatch)
+        :median_diffnmatch = median(:diffnmatch)
+    end
+    scatterlines!(ax, dfstats.step, dfstats.mean_diffnmatch; marker='+')
+
+    # Plot number of data points added/removed to matching related to the
+    # original condition.
+    fig = Figure()
+    ax_add =
+        Axis(fig[1, 1]; title="% matched data points not matched by orig cond")
+    ax_rm =
+        Axis(fig[1, 2]; title="% unmatched data points matched by orig cond")
+    ax_eq =
+        Axis(fig[2, 1]; title="% data points that both agree to (not) match")
+    for idwalk in sort(unique(df.idwalk))
+        df_ = @subset df :idwalk .== idwalk
+        scatterlines!(
+            ax_add,
+            df_.step,
+            df_.n_addmatch;
+            marker='+',
+            color=:grey,
+            alpha=0.2,
+        )
+        df_ = @subset df :idwalk .== idwalk
+        scatterlines!(
+            ax_rm,
+            df_.step,
+            df_.n_rmmatch;
+            marker='+',
+            color=:grey,
+            alpha=0.2,
+        )
+        df_ = @subset df :idwalk .== idwalk
+        scatterlines!(
+            ax_eq,
+            df_.step,
+            df_.n_eqmatch;
+            marker='+',
+            color=:grey,
+            alpha=0.2,
+        )
+    end
+
+    label = replace(
+        string((; rate_std, DX, Nfactor)),
+        r"\(|\)" => "",
+        # ", " => "\n",
+    )
+    Label(fig[0, 1], label; tellwidth=false)
+
+    dfstats = @by df :step begin
+        :mean_n_addmatch = mean(:n_addmatch)
+        :mean_n_rmmatch = mean(:n_rmmatch)
+        :mean_n_eqmatch = mean(:n_eqmatch)
+    end
+    scatterlines!(ax_add, dfstats.step, dfstats.mean_n_addmatch; marker='+')
+    scatterlines!(ax_rm, dfstats.step, dfstats.mean_n_rmmatch; marker='+')
+    scatterlines!(ax_eq, dfstats.step, dfstats.mean_n_eqmatch; marker='+')
+
+    display(current_figure())
+    println()
+
+    return nothing
+end
+
 function doseveralmanytimes(;
     nwalks,
     Nfactor,
