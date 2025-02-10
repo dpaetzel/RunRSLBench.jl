@@ -488,7 +488,11 @@ function doseveralmanytimes(;
     ]
     h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
-    fpath = datadir("10-dgps", "_randomwalks", savename("dflog", h4sh, "jls"))
+    fpath = datadir(
+        "10-dgps",
+        "_randomwalks",
+        savename("dflog", (; hash=h4sh), "jls"),
+    )
     dflog = if !reload && isfile(fpath)
         @info "Deserializing existing DataFrame …"
         deserialize(fpath)
@@ -577,11 +581,14 @@ function doseveralmanytimes(;
             tellheight=false,
         )
     end
+    fullconf = merge((; DX, rate_coverage_min, K, nwalks, Nfactor), conf)
+    label = replace(string(fullconf), r"\(|\)" => "", ", " => "\n")
     Label(
         fig[1, 0],
-        "DX=$DX,\nK=$K,\nrcm=$rate_coverage_min";
+        label;
         tellheight=false,
         tellwidth=false,
+        justification=:right,
     )
 
     Makie.trim!(fig.layout)
@@ -590,17 +597,10 @@ function doseveralmanytimes(;
     safesave(
         plotsdir(
             "_randomwalks",
-            savename(
-                "doseveralmanytimes",
-                (; DX, rate_coverage_min, nwalks),
-                "pdf",
-            ),
+            savename("doseveralmanytimes", fullconf, "pdf"),
         ),
         fig,
     )
-
-    Main.@infiltrate
-    error("Infiltrated")
 
     return nothing
 end
