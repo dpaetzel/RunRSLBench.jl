@@ -458,9 +458,11 @@ end
 
 function doseveralmanytimes(;
     nwalks,
+    Nfactor,
     K=2,
     DX=2,
     rate_coverage_min=0.8f0,
+    rate_std=0.1f0,
     reload=false,
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -476,17 +478,13 @@ function doseveralmanytimes(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf = (; nsteps=49, rate_std=0.05f0, p_rmadd=0.1f0, worse_factor=1.01)
+    conf = (; nsteps=49, p_rmadd=0.1f0, worse_factor=1, rate_std)
 
     datagens = [
-        (; type=:uniform, Nfactor=50),
-        (; type=:uniform, Nfactor=200),
-        (; type=:perrule, Nfactor=50, defrulequota=nothing),
-        (; type=:perrule, Nfactor=100, defrulequota=nothing),
-        (; type=:perrule, Nfactor=50, defrulequota=0.33),
-        (; type=:perrule, Nfactor=100, defrulequota=0.33),
-        (; type=:perrule, Nfactor=50, defrulequota=0.66),
-        (; type=:perrule, Nfactor=100, defrulequota=0.66),
+        (; Nfactor, type=:uniform),
+        (; Nfactor, type=:perrule, defrulequota=0.66),
+        (; Nfactor, type=:perrule, defrulequota=0.33),
+        (; Nfactor, type=:perrule, defrulequota=nothing),
     ]
     h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
