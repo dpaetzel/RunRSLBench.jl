@@ -300,6 +300,7 @@ function plot_nwalks_1dgp!(
     all=true,
     iqr=false,
     dfrefits=nothing,
+    smoothen=1,
 )
     if all
         # Plot the individual walks as well.
@@ -327,6 +328,25 @@ function plot_nwalks_1dgp!(
         :perc25 = quantile($field, 0.25)
         :perc75 = quantile($field, 0.75)
     end
+
+    if smoothen > 1
+        for name in filter(!=("steps"), names(dfstats))
+            v = dfstats[:, name]
+            # Adaptive window.
+            v_smooth = vcat(
+                [
+                    mean(v[1:idx]) for
+                    idx in first(eachindex(v), min(smoothen, length(v)))
+                ],
+                [
+                    mean(v[(idx - smoothen + 1):idx]) for
+                    idx in eachindex(v)[(smoothen + 1):length(v)]
+                ],
+            )
+            dfstats[:, name] = v_smooth
+        end
+    end
+
     scatterlines!(
         ax,
         dfstats.steps,
@@ -346,7 +366,7 @@ function plot_nwalks_1dgp!(
     return ax
 end
 
-function plot_nwalks_ndgps!(ax, conf, df, field=:Ks)
+function plot_nwalks_ndgps!(ax, conf, df, field=:Ks; smoothen=1)
     @chain df begin
         @orderby :iddgp
         @groupby [:iddgp]
@@ -359,6 +379,7 @@ function plot_nwalks_ndgps!(ax, conf, df, field=:Ks)
                 all=false,
                 iqr=true,
                 summary=:median,
+                (; smoothen)...,
             )
         end
     end
@@ -711,6 +732,7 @@ function doseveralmanytimes(;
         dflog
     end
 
+    smoothen = 5
     fig = Figure(; size=(1920, 1080))
     axs = Dict()
     for (col, datagen) in enumerate(datagens)
@@ -732,21 +754,21 @@ function doseveralmanytimes(;
         push!(get!(axs, :Ks, []), ax)
 
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :dissims)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :dissims; (; smoothen)...)
         push!(get!(axs, :dissims, []), ax)
 
         ax = Axis(fig[4, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :maes)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :maes; (; smoothen)...)
         push!(get!(axs, :maes, []), ax)
 
         ax = Axis(fig[5, col])#; title="SupRB fitness")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss; (; smoothen)...)
         push!(get!(axs, :suprbfitness, []), ax)
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
         dflog_[!, :negaiccs_over_N] =
             dflog_.negaiccs ./ (datagen.Nfactor .* 2^DX)
-        plot_nwalks_ndgps!(ax, conf, dflog_, :negaiccs_over_N)
+        plot_nwalks_ndgps!(ax, conf, dflog_, :negaiccs_over_N; (; smoothen)...)
         push!(get!(axs, :negaiccs_over_N, []), ax)
     end
 
@@ -756,10 +778,10 @@ function doseveralmanytimes(;
 
     for (row, datagen) in enumerate([
         "K",
-        L"d_X(\Psi^{(1)}, \Psi^{(2)})",
-        "",
-        "SupRB fitness",
-        "NegAICc/N",
+        L"d_X(\Psi^{(1)}, \Psi^{(2)}) \text{smooth=}%$smoothen",
+        "MAE smooth=$smoothen",
+        "SupRB fitness smooth=$smoothen",
+        "NegAICc/N smooth=$smoothen",
     ])
         Label(
             fig[row + 1, 0],
