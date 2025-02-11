@@ -446,7 +446,14 @@ function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function mutatesingle(; seed=1, rate_std=0.02f0, nsteps=49, DX=2, Nfactor=50)
+function mutatesingle(;
+    seed=1,
+    rate_std=0.02f0,
+    nsteps=49,
+    DX=2,
+    Nfactor=50,
+    rate_coverage_min=0.8f0,
+)
     rng = Random.Xoshiro(seed)
     xmin, xmax = 0.0f0, 1.0f0
 
@@ -454,6 +461,17 @@ function mutatesingle(; seed=1, rate_std=0.02f0, nsteps=49, DX=2, Nfactor=50)
     X = convert.(Float32, rand(rng, DX, N))
 
     cond0 = getcond(rng, X)
+
+    N_coverage = 128 * DX^2
+    X_coverage = convert.(Float32, rand(rng, DX, N_coverage))
+    rate_coverage = count(elemof(X_coverage, cond0)) / N_coverage
+    # Enforce coverage. Note that this differs from
+    while rate_coverage < rate_coverage_min
+        cond0 = getcond(rng, X)
+        rate_coverage = count(elemof(X_coverage, cond0)) / N_coverage
+    end
+    @show rate_coverage
+
     m0 = elemof(X, cond0)
     nmatch0 = count(m0) / N
 
