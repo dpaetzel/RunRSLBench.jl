@@ -668,7 +668,7 @@ function doseveralmanytimes(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf = (; nsteps=49, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
+    conf = (; nsteps=149, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
 
     datagens = [
         (; Nfactor, type=:uniform),
