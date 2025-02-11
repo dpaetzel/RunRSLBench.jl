@@ -446,22 +446,30 @@ function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
-function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
-    rng = Random.Xoshiro(1)
+function mutatesingle(; seed=1, rate_std=0.02f0, nsteps=49, DX=2, Nfactor=50)
+    rng = Random.Xoshiro(seed)
     xmin, xmax = 0.0f0, 1.0f0
 
     N = Nfactor * 2^DX
     X = convert.(Float32, rand(rng, DX, N))
 
-    nmatchs = []
-
     cond0 = getcond(rng, X)
     m0 = elemof(X, cond0)
     nmatch0 = count(m0) / N
+
+    # Let's build a condset from that singular condition so that we can
+    # understand MAE behaviour better.
+    dgp = draw_model(rng, [cond0])
+    y = output(rng, dgp, X)
+    X_test, y_test, _ = draw_data(rng, dgp, 10 * N)
+    mae0 = mae(output_mean(dgp, X_test), y_test)
+
+    log = []
+
     nwalks = 30
-    for idwalk in 1:nwalks
+    @showprogress for idwalk in 1:nwalks
         push!(
-            nmatchs,
+            log,
             (;
                 idwalk,
                 step=0,
@@ -470,6 +478,7 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
                 n_addmatch=0.0f0,
                 n_rmmatch=0.0f0,
                 n_eqmatch=1.0f0,
+                mae=mae0,
             ),
         )
 
@@ -481,9 +490,7 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
             # mutation. This is ugly and expensive but for the purposes of this
             # simulation I don't care.
             m = elemof(X, condnext)
-            # triggered = false
             while count(m) < 2
-                # triggered = true
                 condnext = only(
                     MGA.mutate_all_bounds(rng, [cond], rate_std, xmin, xmax),
                 )
@@ -498,12 +505,12 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
 
             cond = condnext
             nmatch = count(m) / N
-            diffnmatch = nmatch - nmatchs[end].nmatch
-            # if triggered
-            #     @warn "Triggered, step=$step nmatch=$nmatch, diffnmatch=$diffnmatch"
-            # end
+            diffnmatch = nmatch - log[end].nmatch
+
+            dgp, _ = fitmodel([cond], X, y)
+
             push!(
-                nmatchs,
+                log,
                 (;
                     idwalk,
                     step,
@@ -512,12 +519,13 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
                     n_addmatch,
                     n_rmmatch,
                     n_eqmatch,
+                    mae=mae(output_mean(dgp, X_test), y_test),
                 ),
             )
         end
     end
 
-    df = DataFrame(nmatchs)
+    df = DataFrame(log)
 
     # Plot number of data points added/removed to matching (without relating to
     # the original condition).
@@ -536,7 +544,7 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
     end
 
     label = replace(
-        string((; rate_std, DX, Nfactor)),
+        string((; seed, rate_std, DX, Nfactor)),
         r"\(|\)" => "",
         # ", " => "\n",
     )
@@ -547,6 +555,8 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
         :median_diffnmatch = median(:diffnmatch)
     end
     scatterlines!(ax, dfstats.step, dfstats.mean_diffnmatch; marker='+')
+    display(fig)
+    println()
 
     # Plot number of data points added/removed to matching related to the
     # original condition.
@@ -557,6 +567,7 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
         Axis(fig[1, 2]; title="% unmatched data points matched by orig cond")
     ax_eq =
         Axis(fig[2, 1]; title="% data points that both agree to (not) match")
+    ax_mae = Axis(fig[2, 2]; title="MAE")
     for idwalk in sort(unique(df.idwalk))
         df_ = @subset df :idwalk .== idwalk
         scatterlines!(
@@ -567,7 +578,6 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
             color=:grey,
             alpha=0.2,
         )
-        df_ = @subset df :idwalk .== idwalk
         scatterlines!(
             ax_rm,
             df_.step,
@@ -576,7 +586,6 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
             color=:grey,
             alpha=0.2,
         )
-        df_ = @subset df :idwalk .== idwalk
         scatterlines!(
             ax_eq,
             df_.step,
@@ -585,10 +594,18 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
             color=:grey,
             alpha=0.2,
         )
+        scatterlines!(
+            ax_mae,
+            df_.step,
+            df_.mae;
+            marker='+',
+            color=:grey,
+            alpha=0.2,
+        )
     end
 
     label = replace(
-        string((; rate_std, DX, Nfactor)),
+        string((; seed, rate_std, DX, Nfactor)),
         r"\(|\)" => "",
         # ", " => "\n",
     )
@@ -598,10 +615,12 @@ function mutatesingle(; rate_std=0.03f0, nsteps=49, DX=2, Nfactor=50)
         :mean_n_addmatch = mean(:n_addmatch)
         :mean_n_rmmatch = mean(:n_rmmatch)
         :mean_n_eqmatch = mean(:n_eqmatch)
+        :mean_mae = mean(:mae)
     end
     scatterlines!(ax_add, dfstats.step, dfstats.mean_n_addmatch; marker='+')
     scatterlines!(ax_rm, dfstats.step, dfstats.mean_n_rmmatch; marker='+')
     scatterlines!(ax_eq, dfstats.step, dfstats.mean_n_eqmatch; marker='+')
+    scatterlines!(ax_mae, dfstats.step, dfstats.mean_mae; marker='+')
 
     display(current_figure())
     println()
