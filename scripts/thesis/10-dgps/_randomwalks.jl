@@ -148,22 +148,26 @@ function walk(
         X, y, M = draw_data(rngdata, dgp, N; minperrule=2)
         X_test, y_test, _ =
             draw_data(rngdata, dgp, factor_Ntest * N; minperrule=2)
-    elseif datagen.type == :perrule
-        X, y, _ = draw_data_perrule(
-            rngdata,
-            dgp,
-            N;
-            defrulequota=datagen.defrulequota,
-            minperrule=2,
-        )
-        X_test, y_test, _ = draw_data_perrule(
-            rngdata,
-            dgp,
-            factor_Ntest * N;
-            defrulequota=datagen.defrulequota,
-            minperrule=2,
-        )
+    else
+        error("datagen.type not supported")
     end
+    # Disabled due to flaws, see Zettel.
+    # elseif datagen.type == :perrule
+    #     X, y, _ = draw_data_perrule(
+    #         rngdata,
+    #         dgp,
+    #         N;
+    #         defrulequota=datagen.defrulequota,
+    #         minperrule=2,
+    #     )
+    #     X_test, y_test, _ = draw_data_perrule(
+    #         rngdata,
+    #         dgp,
+    #         factor_Ntest * N;
+    #         defrulequota=datagen.defrulequota,
+    #         minperrule=2,
+    #     )
+    # end
 
     # Fitness function configuration.
     max_genome_length = 40
@@ -695,10 +699,13 @@ function doseveralmanytimes(;
     conf = (; nsteps=149, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
 
     datagens = [
-        (; Nfactor, type=:uniform),
-        (; Nfactor, type=:perrule, defrulequota=0.66),
-        (; Nfactor, type=:perrule, defrulequota=0.33),
-        (; Nfactor, type=:perrule, defrulequota=nothing),
+        (; Nfactor=10, type=:uniform),
+        (; Nfactor=20, type=:uniform),
+        (; Nfactor=50, type=:uniform),
+        (; Nfactor=80, type=:uniform),
+        # (; Nfactor, type=:perrule, defrulequota=0.66),
+        # (; Nfactor, type=:perrule, defrulequota=0.33),
+        # (; Nfactor, type=:perrule, defrulequota=nothing),
     ]
     h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
@@ -795,12 +802,12 @@ function doseveralmanytimes(;
             tellheight=false,
         )
     end
-    fullconf = merge((; DX, rate_coverage_min, K, nwalks, Nfactor), conf)
+    fullconf = merge((; DX, rate_coverage_min, K, nwalks), conf)
     label = replace(string(fullconf), r"\(|\)" => "", ", " => "\n")
     Label(
         fig[1, 0],
         label;
-        tellheight=false,
+        # tellheight=false,
         tellwidth=false,
         justification=:right,
     )
