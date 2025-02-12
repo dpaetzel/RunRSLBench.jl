@@ -8,6 +8,7 @@ using ProgressMeter
 using Serialization
 
 using Accessors
+using BSplineKit
 using DataFrames
 using DataFramesMeta
 using Distributions
@@ -308,7 +309,8 @@ function plot_nwalks_1dgp!(
     all=true,
     iqr=false,
     dfrefits=nothing,
-    smoothen=1,
+    smoothen::Bool=false,
+    marktransition::Bool=false,
 )
     if all
         # Plot the individual walks as well.
@@ -337,44 +339,88 @@ function plot_nwalks_1dgp!(
         :perc75 = quantile($field, 0.75)
     end
 
-    if smoothen > 1
-        for name in filter(!=("steps"), names(dfstats))
-            v = dfstats[:, name]
-            # Adaptive window.
-            # v_smooth = vcat(
-            #     [
-            #         mean(v[1:idx]) for
-            #         idx in first(eachindex(v), min(smoothen, length(v)))
-            #     ],
-            #     [
-            #         mean(v[(idx - smoothen + 1):idx]) for
-            #         idx in eachindex(v)[(smoothen + 1):end]
-            #     ],
-            # )
-            # dfstats[:, name] = v_smooth
-            # Padding. Seems the least weird.
-            v_ = vcat(fill(v[1], smoothen), v)
-            v_smooth = [
-                mean(v_[(idx - smoothen + 1):idx]) for
-                idx in eachindex(v_)[(smoothen + 1):end]
-            ]
-            dfstats[:, name] = v_smooth
-            # Savitzky-Golay preserves moments.
-            # width = 11
-            # v_ = vcat(fill(v[1], width), v)
-            # v_smooth = similar(v_)
-            # smooth!(SavitzkyGolayFilter{div(width - 1, 2),2}, v_, v_smooth)
-            # dfstats[:, name] = v_smooth[(width + 1):end]
-        end
-    end
+    # if smoothen > 1
+    #     for name in filter(!=("steps"), names(dfstats))
+    #         v = dfstats[:, name]
+    #         # Adaptive window.
+    #         # v_smooth = vcat(
+    #         #     [
+    #         #         mean(v[1:idx]) for
+    #         #         idx in first(eachindex(v), min(smoothen, length(v)))
+    #         #     ],
+    #         #     [
+    #         #         mean(v[(idx - smoothen + 1):idx]) for
+    #         #         idx in eachindex(v)[(smoothen + 1):end]
+    #         #     ],
+    #         # )
+    #         # dfstats[:, name] = v_smooth
+    #         # Padding. Seems the least weird.
+    #         v_ = vcat(fill(v[1], smoothen - 1), v)
+    #         v_smooth = [
+    #             mean(v_[(idx - smoothen + 1):idx]) for
+    #             idx in eachindex(v_)[smoothen:end]
+    #         ]
+    #         dfstats[:, name] = v_smooth
+    #         # Savitzky-Golay preserves moments.
+    #         # width = 11
+    #         # v_ = vcat(fill(v[1], width), v)
+    #         # v_smooth = similar(v_)
+    #         # smooth!(SavitzkyGolayFilter{div(width - 1, 2),2}, v_, v_smooth)
+    #         # dfstats[:, name] = v_smooth[(width + 1):end]
+    #     end
+    # end
 
-    scatterlines!(
-        ax,
-        dfstats.steps,
-        dfstats[:, summary];
-        marker='+',
-        linewidth=2,
-    )
+    if smoothen
+        scat = scatter!(ax, dfstats.steps, dfstats[:, summary]; marker='+')
+
+        λ = 2.0
+        spl = BSplineKit.fit(float(dfstats.steps), dfstats[:, summary], λ)
+        lines!(ax, dfstats.steps, spl; linewidth=2, color=scat.color)
+
+        # Find first point at which the first derivative lies within the 80% HDI of
+        # derivative values achieved.
+        #
+        # Compute first derivative
+        D1f = diff(spl, Derivative(1))
+        # Eval at the points.
+        d1f = D1f.(dfstats.steps)
+        perc10, perc90 = quantile(d1f, 0.1), quantile(d1f, 0.9)
+
+        if marktransition
+            window_min = 5
+            idx_window = let window_current = 0
+                out = -1
+                for idx in eachindex(d1f)
+                    if perc10 <= d1f[idx] <= perc90
+                        window_current += 1
+                        if window_current == window_min
+                            out = idx - window_min
+                            break
+                        end
+                    else
+                        window_current = 0
+                    end
+                end
+                out
+            end
+
+            vlines!(
+                ax,
+                dfstats.steps[idx_window];
+                color=scat.color,
+                linestyle=:dash,
+                alpha=0.7,
+            )
+        end
+    else
+        scatterlines!(
+            ax,
+            dfstats.steps,
+            dfstats[:, summary];
+            marker='+',
+            linewidth=2,
+        )
+    end
 
     if iqr
         band!(ax, dfstats.steps, dfstats.perc25, dfstats.perc75; alpha=0.3)
@@ -387,7 +433,14 @@ function plot_nwalks_1dgp!(
     return ax
 end
 
-function plot_nwalks_ndgps!(ax, conf, df, field=:Ks; smoothen=1)
+function plot_nwalks_ndgps!(
+    ax,
+    conf,
+    df,
+    field=:Ks;
+    smoothen::Bool=false,
+    marktransition::Bool=false,
+)
     @chain df begin
         @orderby :iddgp
         @groupby [:iddgp]
@@ -400,7 +453,7 @@ function plot_nwalks_ndgps!(ax, conf, df, field=:Ks; smoothen=1)
                 all=false,
                 iqr=true,
                 summary=:median,
-                (; smoothen)...,
+                (; smoothen, marktransition)...,
             )
         end
     end
@@ -704,7 +757,7 @@ function fromall(;
     DX=2,
     rate_coverage_min=0.8f0,
     rate_std=0.1f0,
-    smoothen=5,
+    smoothen::Bool=true,
     reload=false,
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -787,21 +840,45 @@ function fromall(;
         push!(get!(axs, :Ks, []), ax)
 
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :dissims; (; smoothen)...)
+        plot_nwalks_ndgps!(
+            ax,
+            conf,
+            dflog_,
+            :dissims;
+            (; smoothen, marktransition=smoothen)...,
+        )
         push!(get!(axs, :dissims, []), ax)
 
         ax = Axis(fig[4, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :maes; (; smoothen)...)
+        plot_nwalks_ndgps!(
+            ax,
+            conf,
+            dflog_,
+            :maes;
+            (; smoothen, marktransition=smoothen)...,
+        )
         push!(get!(axs, :maes, []), ax)
 
         ax = Axis(fig[5, col])#; title="SupRB fitness")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :suprbfitnesss; (; smoothen)...)
+        plot_nwalks_ndgps!(
+            ax,
+            conf,
+            dflog_,
+            :suprbfitnesss;
+            (; smoothen, marktransition=smoothen)...,
+        )
         push!(get!(axs, :suprbfitness, []), ax)
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
         dflog_[!, :negaiccs_over_N] =
             dflog_.negaiccs ./ (datagen.Nfactor .* 2^DX)
-        plot_nwalks_ndgps!(ax, conf, dflog_, :negaiccs_over_N; (; smoothen)...)
+        plot_nwalks_ndgps!(
+            ax,
+            conf,
+            dflog_,
+            :negaiccs_over_N;
+            (; smoothen, marktransition=smoothen)...,
+        )
         push!(get!(axs, :negaiccs_over_N, []), ax)
     end
 
