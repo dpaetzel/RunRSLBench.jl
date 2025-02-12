@@ -13,6 +13,7 @@ using DataFramesMeta
 using Distributions
 using MLJ
 using Random
+using StagedFilters
 using StatsBase
 
 using RSLModels.Intervals
@@ -340,17 +341,30 @@ function plot_nwalks_1dgp!(
         for name in filter(!=("steps"), names(dfstats))
             v = dfstats[:, name]
             # Adaptive window.
-            v_smooth = vcat(
-                [
-                    mean(v[1:idx]) for
-                    idx in first(eachindex(v), min(smoothen, length(v)))
-                ],
-                [
-                    mean(v[(idx - smoothen + 1):idx]) for
-                    idx in eachindex(v)[(smoothen + 1):length(v)]
-                ],
-            )
+            # v_smooth = vcat(
+            #     [
+            #         mean(v[1:idx]) for
+            #         idx in first(eachindex(v), min(smoothen, length(v)))
+            #     ],
+            #     [
+            #         mean(v[(idx - smoothen + 1):idx]) for
+            #         idx in eachindex(v)[(smoothen + 1):end]
+            #     ],
+            # )
+            # dfstats[:, name] = v_smooth
+            # Padding. Seems the least weird.
+            v_ = vcat(fill(v[1], smoothen), v)
+            v_smooth = [
+                mean(v_[(idx - smoothen + 1):idx]) for
+                idx in eachindex(v_)[(smoothen + 1):end]
+            ]
             dfstats[:, name] = v_smooth
+            # Savitzky-Golay preserves moments.
+            # width = 11
+            # v_ = vcat(fill(v[1], width), v)
+            # v_smooth = similar(v_)
+            # smooth!(SavitzkyGolayFilter{div(width - 1, 2),2}, v_, v_smooth)
+            # dfstats[:, name] = v_smooth[(width + 1):end]
         end
     end
 
@@ -425,7 +439,12 @@ function doitonce()
     return nothing
 end
 
-function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
+"""
+For the given `DX` and `rate_coverage_min`, get the DGP which is the median with
+respect to `rate_overlap` and then perform `nwalks` random walks with the given
+`Nfactor`.
+"""
+function frommedian(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     df = DataFrame()
 
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -474,6 +493,9 @@ function doonemanytimes(nwalks, Nfactor; DX=2, rate_coverage_min=0.8f0)
     return nothing
 end
 
+"""
+Mutate just the bounds of a single randomly drawn condition.
+"""
 function mutatesingle(;
     seed=1,
     rate_std=0.02f0,
@@ -674,13 +696,15 @@ function mutatesingle(;
     return nothing
 end
 
-function doseveralmanytimes(;
+function fromall(;
     nwalks,
-    Nfactor,
+    # Nfactor,
+    # Ks = [1, 2, 4, 9, 20]
     K=2,
     DX=2,
     rate_coverage_min=0.8f0,
     rate_std=0.1f0,
+    smoothen=5,
     reload=false,
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -742,7 +766,6 @@ function doseveralmanytimes(;
         dflog
     end
 
-    smoothen = 5
     fig = Figure(; size=(1920, 1080))
     axs = Dict()
     for (col, datagen) in enumerate(datagens)
