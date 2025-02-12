@@ -1273,7 +1273,7 @@ version = "1.1.0"
 
 [[deps.MGARegressors]]
 deps = ["AutoHashEquals", "Combinatorics", "DataFrames", "DataStructures", "Distributions", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
-git-tree-sha1 = "145eadeb93febbd92a330647087825d50526bdac"
+git-tree-sha1 = "47bfcf27bf0f0d55483c3c1b2085493e9baf6c3f"
 repo-rev = "main"
 repo-url = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
@@ -1834,8 +1834,8 @@ deps = ["InteractiveUtils", "Markdown", "Sockets", "Unicode"]
 uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
-deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
-git-tree-sha1 = "0893ac77a4bbd58b426a189e3cc10913131d1d62"
+deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "KittyTerminalImages", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
+git-tree-sha1 = "5a2635eaa98525b98ce97ae4f2657dc92a00db57"
 repo-rev = "add-gendgps"
 repo-url = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"

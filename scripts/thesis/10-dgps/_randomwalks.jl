@@ -145,20 +145,23 @@ function walk(
 
     # Generate data.
     if datagen.type == :uniform
-        X, y, _ = draw_data(rngdata, dgp, N)
-        X_test, y_test, _ = draw_data(rngdata, dgp, factor_Ntest * N)
+        X, y, M = draw_data(rngdata, dgp, N; minperrule=2)
+        X_test, y_test, _ =
+            draw_data(rngdata, dgp, factor_Ntest * N; minperrule=2)
     elseif datagen.type == :perrule
         X, y, _ = draw_data_perrule(
             rngdata,
             dgp,
             N;
             defrulequota=datagen.defrulequota,
+            minperrule=2,
         )
         X_test, y_test, _ = draw_data_perrule(
             rngdata,
             dgp,
             factor_Ntest * N;
             defrulequota=datagen.defrulequota,
+            minperrule=2,
         )
     end
 
