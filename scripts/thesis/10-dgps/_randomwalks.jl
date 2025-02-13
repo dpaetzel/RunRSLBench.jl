@@ -872,7 +872,7 @@ function _fromall(;
             conf,
             dflog_,
             :dissims;
-            (; smoothen, marktransition=smoothen)...,
+            (; smoothen, marktransition=false)...,
         )
         push!(get!(axs, :dissims, []), ax)
 
@@ -882,7 +882,7 @@ function _fromall(;
             conf,
             dflog_,
             :maes;
-            (; smoothen, marktransition=smoothen)...,
+            (; smoothen, marktransition=false)...,
         )
         push!(get!(axs, :maes, []), ax)
 
@@ -892,7 +892,7 @@ function _fromall(;
             conf,
             dflog_,
             :suprbfitnesss;
-            (; smoothen, marktransition=smoothen)...,
+            (; smoothen, marktransition=false)...,
         )
         push!(get!(axs, :suprbfitness, []), ax)
 
@@ -904,7 +904,7 @@ function _fromall(;
             conf,
             dflog_,
             :negaiccs_over_N;
-            (; smoothen, marktransition=smoothen)...,
+            (; smoothen, marktransition=false)...,
         )
         push!(get!(axs, :negaiccs_over_N, []), ax)
     end
