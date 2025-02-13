@@ -762,18 +762,20 @@ end
 
 function fromall(;
     nwalks,
-    # Nfactor,
-    # Ks = [1, 2, 4, 9, 20]
-    K=2,
+    # DGP options
     DX=2,
     rate_coverage_min=0.8f0,
-    smoothen::Bool=true,
+    K=2,
+    # Data options
     minperrule=2,
+    factor_Ntest=10,
+    # Random walk options
     nsteps=149,
     p_rmadd=0.2f0,
     rate_std=0.1f0,
-    factor_Ntest=10,
     reload=false,
+    # Plotting options
+    smoothen::Bool=true,
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
     jobid = "657231"
