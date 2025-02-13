@@ -103,16 +103,22 @@ function getcond(rng, X)
     return interval
 end
 
-function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax)
+function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax, minperrule)
     condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
 
     # While there are conditions that match less than 2 data points, retry
     # bound mutation. This is ugly and expensive but for the purposes of this
     # simulation I don't care.
     M = elemof(X, condsetnext)
-    while any(count.(eachcol(M)) .< 2)
+    retries_max = 200
+    retries = 0
+    while any(count.(eachcol(M)) .< minperrule) && retries < retries_max
+        retries += 1
         condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
         M = elemof(X, condsetnext)
+    end
+    if retries >= retries_max
+        condsetnext = condset
     end
 
     if length(condsetnext) > 1 && rand(rng) < p_rmadd
@@ -213,7 +219,9 @@ function walk(
             rngwalk,
             condsetcurr_ndef,
             X;
-            (; rate_std, p_rmadd)...,
+            rate_std,
+            p_rmadd,
+            minperrule,
             xmin=dgp.x_min,
             xmax=dgp.x_max,
         )
@@ -372,13 +380,15 @@ function plot_nwalks_1dgp!(
     #     end
     # end
 
+    steps = disallowmissing(dfstats.steps)
+    stat = disallowmissing(dfstats[:, summary])
     scat = nothing
     if smoothen
-        scat = scatter!(ax, dfstats.steps, dfstats[:, summary]; marker='+')
+        scat = scatter!(ax, steps, stat; marker='+')
 
         λ = 2.0
-        spl = BSplineKit.fit(float(dfstats.steps), dfstats[:, summary], λ)
-        lines!(ax, dfstats.steps, spl; linewidth=2, color=scat.color)
+        spl = BSplineKit.fit(float(steps), stat, λ)
+        lines!(ax, steps, spl; linewidth=2, color=scat.color)
 
         # Find first point at which the first derivative lies within the 80% HDI of
         # derivative values achieved.
@@ -386,7 +396,7 @@ function plot_nwalks_1dgp!(
         # Compute first derivative
         D1f = Derivative(1) * spl
         # Eval at the points.
-        d1f = D1f.(dfstats.steps)
+        d1f = D1f.(steps)
         perc10, perc90 = quantile(d1f, 0.1), quantile(d1f, 0.9)
 
         if marktransition
@@ -409,28 +419,22 @@ function plot_nwalks_1dgp!(
 
             vlines!(
                 ax,
-                dfstats.steps[idx_window];
+                steps[idx_window];
                 color=scat.color,
                 linestyle=:dash,
                 alpha=0.7,
             )
         end
     else
-        scat = scatterlines!(
-            ax,
-            dfstats.steps,
-            dfstats[:, summary];
-            marker='+',
-            linewidth=2,
-        )
+        scat = scatterlines!(ax, steps, stat; marker='+', linewidth=2)
     end
 
     if iqr
         rangebars!(
             ax,
-            dfstats.steps,
-            dfstats.perc25,
-            dfstats.perc75;
+            steps,
+            disallowmissing(dfstats.perc25),
+            disallowmissing(dfstats.perc75);
             # alpha=… does not work, it's a known Makie problem
             color=alphacolor(color(scat.color[]), 0.5),
             # whiskerwidth = 10
@@ -849,6 +853,31 @@ function _fromall(;
                                   "rcm=$(row.rate_coverage_min): " *
                                   "Walk $idwalk: Skipping due to " *
                                   "unfulfillable data constraints."
+                            push!(
+                                dflog,
+                                merge(
+                                    (; idwalk, iddgp=row.id, skipped=true),
+                                    datagen,
+                                );
+                                cols=:union,
+                            )
+                            continue
+                        elseif occursin(
+                            r"Cannot draw more samples without replacement.",
+                            e.msg,
+                        )
+                            @warn "DX=$(row.DX), K=$(row.K), " *
+                                  "rcm=$(row.rate_coverage_min): " *
+                                  "Walk $idwalk: Skipping due to " *
+                                  "difficult to fulfil data constraints."
+                            push!(
+                                dflog,
+                                merge(
+                                    (; idwalk, iddgp=row.id, skipped=true),
+                                    datagen,
+                                );
+                                cols=:union,
+                            )
                             continue
                         else
                             rethrow()
@@ -876,6 +905,20 @@ function _fromall(;
         # `tellwidth=false` is important as otherwise the plot widths are
         # adjusted to the text widths.
         Label(fig[1, col], string(datagen); tellwidth=false, rotation=pi / 10)
+
+        if any(ismissing, dflog_.steps)
+            @warn "$datagen has missing walks, skipping …"
+            for row in 2:6
+                Label(
+                    fig[row, col],
+                    "walks missing";
+                    rotation=pi / 10,
+                    tellheight=false,
+                    padding=(20, 20, 0, 0),
+                )
+            end
+            continue
+        end
 
         ax = Axis(fig[2, col])#; title="K")
         plot_nwalks_ndgps!(ax, conf, dflog_, :Ks)
@@ -951,8 +994,9 @@ function _fromall(;
         fig[1, 0],
         label;
         # tellheight=false,
-        tellwidth=false,
+        tellwidth=true,
         justification=:right,
+        padding=(0, 10, 0, 0),
     )
 
     Makie.trim!(fig.layout)
