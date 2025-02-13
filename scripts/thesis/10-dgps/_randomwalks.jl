@@ -1,6 +1,7 @@
 using AlgebraOfGraphics: AlgebraOfGraphics
 const AOG = AlgebraOfGraphics
 using CairoMakie
+using Colors
 using DrWatson
 using KittyTerminalImages
 using LaTeXStrings
@@ -370,6 +371,7 @@ function plot_nwalks_1dgp!(
     #     end
     # end
 
+    scat = nothing
     if smoothen
         scat = scatter!(ax, dfstats.steps, dfstats[:, summary]; marker='+')
 
@@ -381,7 +383,7 @@ function plot_nwalks_1dgp!(
         # derivative values achieved.
         #
         # Compute first derivative
-        D1f = diff(spl, Derivative(1))
+        D1f = Derivative(1) * spl
         # Eval at the points.
         d1f = D1f.(dfstats.steps)
         perc10, perc90 = quantile(d1f, 0.1), quantile(d1f, 0.9)
@@ -413,7 +415,7 @@ function plot_nwalks_1dgp!(
             )
         end
     else
-        scatterlines!(
+        scat = scatterlines!(
             ax,
             dfstats.steps,
             dfstats[:, summary];
@@ -423,7 +425,15 @@ function plot_nwalks_1dgp!(
     end
 
     if iqr
-        band!(ax, dfstats.steps, dfstats.perc25, dfstats.perc75; alpha=0.3)
+        rangebars!(
+            ax,
+            dfstats.steps,
+            dfstats.perc25,
+            dfstats.perc75;
+            # alpha=… does not work, it's a known Makie problem
+            color=alphacolor(color(scat.color[]), 0.5),
+            # whiskerwidth = 10
+        )
     end
 
     if !isnothing(dfrefits)
