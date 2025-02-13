@@ -786,13 +786,11 @@ function fromall(;
     conf = (; nsteps=149, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
 
     datagens = [
+        (; Nfactor=5, type=:uniform),
         (; Nfactor=10, type=:uniform),
         (; Nfactor=20, type=:uniform),
         (; Nfactor=50, type=:uniform),
         (; Nfactor=80, type=:uniform),
-        # (; Nfactor, type=:perrule, defrulequota=0.66),
-        # (; Nfactor, type=:perrule, defrulequota=0.33),
-        # (; Nfactor, type=:perrule, defrulequota=nothing),
     ]
     h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
