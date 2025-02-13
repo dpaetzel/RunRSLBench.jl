@@ -28,8 +28,6 @@ setup name_run:
         sleep 1
     end
     echo "Acquired lock $fpath_lock."
-    and julia --project=. --eval "using Pkg; Pkg.update(\"RSLModels\")"
-    and julia --project=. --eval "using Pkg; Pkg.update(\"MGARegressors\")"
     and julia --project=. --eval "using Pkg; Pkg.instantiate()"
     and julia --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
     echo "Relinquishing lock $fpath_lock …"
@@ -66,6 +64,10 @@ rundton alg variant idx name_run: (setup name_run)
     julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
 
+randomwalks jobid idxdgps: (setup jobid)
+    julia --project=. scripts/thesis/10-dgps/randomwalks.jl --idxdgps={{idxdgps}} --reload
+
+
 # Fetch the latest simulation results.
 fetch:
     @# Make sure that we don't mess up existing files.
@@ -74,20 +76,3 @@ fetch:
     rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps
     @# Make sure that we don't mess up existing files.
     fd --type f . data --exec chmod a-w '{}'
-
-
-# Push locally processed data to Slurm cluster.
-# push:
-    @# Make sure that we don't mess up existing files.
-    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada fish -c "cd /home/hoffmada; fd --type f . {{remote_data_dir}} --exec chmod a-w '{}'"
-    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}}; fd --type f . . --exec chmod a-w '{}'"
-    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}} && pwd"
-    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada sh -c "cd {{remote_data_dir}} && pwd"
-
-    # # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de "sudo -u hoffmada "
-    # @# Create dir if it does not exist yet.
-    # ssh ocadmin@oc222.informatik.uni-augsburg.de sudo -u hoffmada mkdir -p {{remote_data_dir}}/10-dgps/gencondsets/
-    # @# Abuse my own root access for faster transfers.
-    # rsync -avh --rsync-path="sudo -u hoffmada rsync" data/10-dgps ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps
-    # @# Make sure that we don't mess up existing files.
-    # ssh ocadmin@oc-compute03.informatik.uni-augsburg.de sudo -u hoffmada fd --type f . {{remote_data_dir}} --exec chmod a-w '{}'

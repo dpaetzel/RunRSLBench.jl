@@ -760,9 +760,13 @@ function mutatesingle(;
     return nothing
 end
 
-function fromall(;
+"""
+Main workhorse for this study.
+"""
+function _fromall(;
     nwalks,
     # DGP options
+    idxdgps::Union{Int,Nothing}=nothing,
     DX=2,
     rate_coverage_min=0.8f0,
     K=2,
@@ -772,7 +776,7 @@ function fromall(;
     # Random walk options
     nsteps=149,
     p_rmadd=0.2f0,
-    rate_std=0.1f0,
+    rate_std=0.05f0,
     reload=false,
     # Plotting options
     smoothen::Bool=true,
@@ -785,10 +789,18 @@ function fromall(;
     @transform! dfdgps :id = first.(:sha, 6)
     @assert length(unique(dfdgps.id)) == nrow(dfdgps)
 
-    # Filter 2D DGPs with rcm=0.8.
-    dfdgps = @subset dfdgps $"DX" .== DX .&&
-                   $"rate_coverage_min" .== rate_coverage_min .&&
-                   $"K" .== K
+    if !isnothing(idxdgps)
+        groups = @groupby dfdgps [:DX, :rate_coverage_min, :K]
+        @info "Selecting group $idxdgps of $(length(groups))"
+        dfdgps = groups[idxdgps]
+    else
+        @warn "Using explicit specification of DX/rcm/K …"
+        # Filter 2D DGPs with rcm=0.8.
+        dfdgps = @subset dfdgps $"DX" .== DX .&&
+                       $"rate_coverage_min" .== rate_coverage_min .&&
+                       $"K" .== K
+    end
+    @info unique(@select dfdgps :DX :rate_coverage_min :K)
 
     conf = (; nsteps, p_rmadd, rate_std, factor_Ntest, minperrule)
 

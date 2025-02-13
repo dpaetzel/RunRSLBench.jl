@@ -1423,7 +1423,7 @@ weakdeps = ["ChainRulesCore", "ForwardDiff", "SpecialFunctions"]
 
 [[deps.MGARegressors]]
 deps = ["AutoHashEquals", "Combinatorics", "DataFrames", "DataStructures", "Distributions", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
-git-tree-sha1 = "47bfcf27bf0f0d55483c3c1b2085493e9baf6c3f"
+git-tree-sha1 = "5f41dc03c8567711a47d04a49ce5d9fef461e055"
 repo-rev = "main"
 repo-url = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
