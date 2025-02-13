@@ -899,12 +899,13 @@ function fromall(;
         linkyaxes!(v...)
     end
 
+    str_smooth = smoothen ? " (smooth)" : ""
     for (row, datagen) in enumerate([
         "K",
-        L"d_X(\Psi^{(1)}, \Psi^{(2)}) \text{smooth=}%$smoothen",
-        "MAE smooth=$smoothen",
-        "SupRB fitness smooth=$smoothen",
-        "NegAICc/N smooth=$smoothen",
+        L"d_X(\Psi^{(1)}, \Psi^{(2)}) \text{%$str_smooth}",
+        "MAE $str_smooth",
+        "SupRB fitness $str_smooth",
+        "NegAICc/N $str_smooth",
     ])
         Label(
             fig[row + 1, 0],
