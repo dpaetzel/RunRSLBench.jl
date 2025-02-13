@@ -137,6 +137,7 @@ function walk(
     p_rmadd=0.1f0,
     visualize=false,
     factor_Ntest=20,
+    minperrule=2,
 )
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
@@ -148,9 +149,9 @@ function walk(
 
     # Generate data.
     if datagen.type == :uniform
-        X, y, M = draw_data(rngdata, dgp, N; minperrule=2)
+        X, y, M = draw_data(rngdata, dgp, N; minperrule)
         X_test, y_test, _ =
-            draw_data(rngdata, dgp, factor_Ntest * N; minperrule=2)
+            draw_data(rngdata, dgp, factor_Ntest * N; minperrule)
     else
         error("datagen.type not supported")
     end
@@ -766,8 +767,12 @@ function fromall(;
     K=2,
     DX=2,
     rate_coverage_min=0.8f0,
-    rate_std=0.1f0,
     smoothen::Bool=true,
+    minperrule=2,
+    nsteps=149,
+    p_rmadd=0.2f0,
+    rate_std=0.1f0,
+    factor_Ntest=10,
     reload=false,
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
@@ -783,7 +788,7 @@ function fromall(;
                    $"rate_coverage_min" .== rate_coverage_min .&&
                    $"K" .== K
 
-    conf = (; nsteps=149, p_rmadd=0.2f0, rate_std, factor_Ntest=10)
+    conf = (; nsteps, p_rmadd, rate_std, factor_Ntest, minperrule)
 
     datagens = [
         (; Nfactor=5, type=:uniform),
