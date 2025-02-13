@@ -831,14 +831,29 @@ function _fromall(;
         @showprogress for datagen in datagens
             for row in eachrow(dfdgps)
                 for idwalk in 1:nwalks
-                    logs, refits = walk(idwalk, row.dgp, datagen; conf...)
-                    dflogs_ = DataFrame(logs)
-                    dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
-                    dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
-                    for (key, value) in pairs(datagen)
-                        dflogs_[!, key] = fill(value, nrow(dflogs_))
+                    try
+                        logs, refits = walk(idwalk, row.dgp, datagen; conf...)
+                        dflogs_ = DataFrame(logs)
+                        dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
+                        dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
+                        for (key, value) in pairs(datagen)
+                            dflogs_[!, key] = fill(value, nrow(dflogs_))
+                        end
+                        append!(dflog, dflogs_; cols=:union)
+                    catch e
+                        if occursin(
+                            r"^minperrule=.* constraint unfulfillable for .*$",
+                            e.msg,
+                        )
+                            @warn "DX=$(row.DX), K=$(row.K), " *
+                                  "rcm=$(row.rate_coverage_min): " *
+                                  "Walk $idwalk: Skipping due to " *
+                                  "unfulfillable data constraints."
+                            continue
+                        else
+                            rethrow()
+                        end
                     end
-                    append!(dflog, dflogs_; cols=:union)
                 end
             end
         end
