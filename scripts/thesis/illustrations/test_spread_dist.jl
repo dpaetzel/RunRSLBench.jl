@@ -48,16 +48,21 @@ function drawmeanvols(K=10, DX=3)
     )
 end
 
-function doit(K=10, DX=3)
+function doit(ax, K=10, DX=3)
     _prettydict = [
         "Usd" => L"s_d \sim \mathcal{U}(0,\ 1)",
-        "Ur_Usmin" =>
-            L"s_d \sim s_{\min} + r_s (s_{\max} - s_{\min}),\ s_{\min} \sim r_s \sim \mathcal{U}(0,\ 1)",
-        "Betar_Usmin" =>
-            L"s_d \sim s_{\min} + r_s (s_{\max} - s_{\min}),\ s_{\min} \sim \mathcal{U}(0,\ 1),\ r_s \sim \text{Beta}(\mu_s,\ \sigma^2_s), …",
+        "Ur_Usmin" => L"""
+            s_d \sim s_{\min} + r_s (s_{\max} - s_{\min}),
+            s_{\min} \sim r_s \sim \mathcal{U}(0,\ 1)
+        """,
+        # s_d \sim s_{\min} + r_s (s_{\max} - s_{\min}),
+        "Betar_Usmin" => L"""
+            s_d \sim -\!\!/\!/\!\!-,
+            s_{\min} \sim \mathcal{U}(0,\ 1),
+            r_s \sim \text{Beta}(\mu_s,\ \sigma^2_s)
+        """,
     ]
 
-    println()
     N = 10000
 
     draws = [drawmeanvols(K, DX) for _ in 1:N]
@@ -79,56 +84,74 @@ function doit(K=10, DX=3)
     )
     df = unstack(df, :measure, :value)
 
-    fig = Figure()
-    ax = Axis(
-        fig[1, 1];
-        xlabel="Condition Volume",
-        ylabel="Cumulative Probability",
-        xautolimitmargin=(0.05f0, 0.07f0),
-    )
-    grd = draw!(
+    grd = AOG.draw!(
         ax,
-        data(df) *
-        mapping(;
-            color=:variant => renamer(_prettydict) => "Variant",
-            linestyle=:variant => renamer(_prettydict) => "Variant",
+        AOG.data(df) *
+        AOG.mapping(;
+            color=:variant => AOG.renamer(_prettydict) => "Variant",
+            linestyle=:variant => AOG.renamer(_prettydict) => "Variant",
         ) *
         (
-            mapping("Volume Mean") * visual(ECDFPlot) +
-            mapping("Volume 25% Quantile") * visual(ECDFPlot; alpha=0.4) +
-            mapping("Volume 75% Quantile") * visual(ECDFPlot; alpha=0.4)
+            AOG.mapping("Volume Mean") * AOG.visual(ECDFPlot) +
+            AOG.mapping("Volume 25% Quantile") *
+            AOG.visual(ECDFPlot; alpha=0.4) +
+            AOG.mapping("Volume 75% Quantile") *
+            AOG.visual(ECDFPlot; alpha=0.4)
         );
     )
-    legend!(
-        fig[1, 1],
+
+    return grd
+end
+
+function doall()
+    set_mytheme!()
+
+    fig = Figure(; size=(666, 444), figure_padding=(0, 10, 0, 0))
+
+    axs = [
+        Axis(
+            fig[1, 1];
+            # xautolimitmargin=(0.1f0, 0.07f0),
+            title=latexstring(prettyval(:DX)(3), L",\ ", prettyval(:K)(10)),
+        ),
+        Axis(
+            fig[1, 2];
+            # xautolimitmargin=(0.1f0, 0.07f0),
+            title=latexstring(prettyval(:DX)(7), L",\ ", prettyval(:K)(10)),
+        ),
+        Axis(
+            fig[2, 1];
+            # xautolimitmargin=(0.1f0, 0.07f0),
+            title=latexstring(prettyval(:DX)(10), L",\ ", prettyval(:K)(20)),
+            xlabel="Condition Volume",
+            ylabel="Cumulative Probability",
+        ),
+    ]
+    grd = doit(axs[1], 10, 3)
+    grd = doit(axs[2], 10, 7)
+    grd = doit(axs[3], 20, 10)
+
+    AOG.legend!(
+        fig[2, 2],
         grd;
         tellheight=false,
         tellwidth=false,
-        halign=:right,
+        halign=:center,
         valign=:bottom,
+        framevisible=false,
     )
 
     display(fig)
-
+    println()
     safesave(
         plotsdir(
             "illustrations",
             "Benchmarks",
             "Method",
-            savename("SpreadDistVariants", (; DX, K), "pdf"),
+            savename("SpreadDistVariants", (;), "pdf"),
         ),
         fig,
     )
-
-    println()
-
-    return nothing
-end
-
-function doall()
-    doit(10, 3)
-    doit(10, 7)
-    doit(20, 10)
 
     return nothing
 end
