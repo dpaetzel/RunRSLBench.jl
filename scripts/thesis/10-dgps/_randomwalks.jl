@@ -67,7 +67,7 @@ function getcondset(rng, DX, rate_coverage_min)
     return intervals
 end
 
-function getcond(rng, X)
+function getcond(rng, X, minincl)
     # TODO I changed the `mean_beta` distribution here!
     mean_beta = Float32(rand(rng, Uniform(0.1f0, 0.9f0)))
     rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
@@ -87,17 +87,28 @@ function getcond(rng, X)
         spread_min=spread_min,
     )
 
-    # Retry until at least 2 data points are matched. This is ugly and expensive
-    # but ok for the purposes of this simulation.
-    M = elemof(X, interval)
-    while any(count.(eachcol(M)) .< 2)
+    # If if the `minincl` constraint isn't fulfilled, retry a few times first.
+    m = elemof(X, interval)
+    retries_max = 10
+    retries = 0
+    while count(m) < minincl && retries < retries_max
+        retries += 1
         interval = draw_interval(
             rng,
             x;
             params_spread=(; a=dist.α, b=dist.β),
             spread_min=spread_min,
         )
-        M = elemof(X, interval)
+        m = elemof(X, interval)
+    end
+
+    # If if the `minincl` constraint still isn't fulfilled, force it to be
+    # fulfilled without regarding the distributions (if the constraint isn't
+    # fulfilled even after retries, this means that the spreads sampled are too
+    # small; instead of retrying even more, we can simply sample one
+    # not-too-small spread and move on).
+    if count(m) < minincl
+        interval = draw_interval(rng, x, X, minincl)
     end
 
     return interval
@@ -127,7 +138,7 @@ function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax, minperrule)
     end
 
     if rand(rng) < p_rmadd
-        cond = getcond(rng, X)
+        cond = getcond(rng, X, minperrule)
         push!(condsetnext, cond)
     end
 
@@ -578,14 +589,14 @@ function mutatesingle(;
     N = Nfactor * 2^DX
     X = convert.(Float32, rand(rng, DX, N))
 
-    cond0 = getcond(rng, X)
+    cond0 = getcond(rng, X, 2)
 
     N_coverage = 128 * DX^2
     X_coverage = convert.(Float32, rand(rng, DX, N_coverage))
     rate_coverage = count(elemof(X_coverage, cond0)) / N_coverage
     # Enforce coverage. Note that this differs from
     while rate_coverage < rate_coverage_min
-        cond0 = getcond(rng, X)
+        cond0 = getcond(rng, X, 2)
         rate_coverage = count(elemof(X_coverage, cond0)) / N_coverage
     end
     @show rate_coverage
