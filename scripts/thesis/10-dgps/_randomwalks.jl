@@ -816,6 +816,8 @@ function _fromall(;
                        $"K" .== K
     end
     @info unique(@select dfdgps :DX :rate_coverage_min :K)
+    (; DX, rate_coverage_min, K) =
+        unique(@select dfdgps :DX :rate_coverage_min :K)[begin, :]
 
     conf = (; nsteps, p_rmadd, rate_std, factor_Ntest, minperrule)
 
@@ -999,7 +1001,7 @@ function _fromall(;
             tellheight=false,
         )
     end
-    fullconf = merge((; DX, rate_coverage_min, K, nwalks), conf)
+    fullconf = merge((; DX, rate_coverage_min, K, nwalks, idxdgps), conf)
     label = replace(string(fullconf), r"\(|\)" => "", ", " => "\n")
     Label(
         fig[1, 0],
