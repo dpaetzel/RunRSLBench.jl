@@ -114,6 +114,63 @@ function getcond(rng, X, minincl)
     return interval
 end
 
+"""
+Make a step of a random walk but ensure that dissimilarity to `condset_dgp` is
+increased.
+"""
+function onestep_incdissim(
+    rng,
+    condset,
+    X;
+    condset_dgp,
+    rate_std,
+    minperrule,
+    retries_dissim_max,
+    p_add,
+    p_rm,
+    xmin,
+    xmax,
+)
+    dissim = ScoresLiterate.dissim(condset, condset_dgp, X)
+    dissimnext = typemin(dissim)
+    condsetnext = condset
+    retries_dissim = 0
+    while dissimnext < dissim && retries_dissim < retries_dissim_max
+        retries_dissim += 1
+        condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
+
+        # While there are conditions that match less than 2 data points, retry
+        # bound mutation. This is ugly and expensive but for the purposes of this
+        # simulation I don't care.
+        M = elemof(X, condsetnext)
+        retries_max = 200
+        retries = 0
+        while any(count.(eachcol(M)) .< minperrule) && retries < retries_max
+            retries += 1
+            condsetnext =
+                MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
+            M = elemof(X, condsetnext)
+        end
+        if retries >= retries_max
+            condsetnext = condset
+        end
+
+        if length(condsetnext) > 1 && rand(rng) < p_rm
+            idx = rand(rng, eachindex(condsetnext))
+            deleteat!(condsetnext, idx)
+        end
+
+        if rand(rng) < p_add
+            cond = getcond(rng, X, minperrule)
+            push!(condsetnext, cond)
+        end
+
+        dissimnext = ScoresLiterate.dissim(condsetnext, condset_dgp, X)
+    end
+
+    return condsetnext
+end
+
 function onestep(rng, condset, X; rate_std, p_rmadd, xmin, xmax, minperrule)
     condsetnext = MGA.mutate_all_bounds(rng, condset, rate_std, xmin, xmax)
 
@@ -156,6 +213,11 @@ function walk(
     factor_Ntest=20,
     minperrule=2,
     verbose=false,
+    # Parameters for steps monotonic wrt metric.
+    monotonous=true,
+    retries_dissim_max=100,
+    p_add=5 / retries_dissim_max,
+    p_rm=min(4 * p_add, 0.5),
 )
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
@@ -232,16 +294,32 @@ function walk(
     for step in 1:nsteps
         verbose && print("$step ")
         # Make a step.
-        condsetcurr_ndef = onestep(
-            rngwalk,
-            condsetcurr_ndef,
-            X;
-            rate_std,
-            p_rmadd,
-            minperrule,
-            xmin=dgp.x_min,
-            xmax=dgp.x_max,
-        )
+        condsetcurr_ndef = if monotonous
+            onestep_incdissim(
+                rngwalk,
+                condsetcurr_ndef,
+                X;
+                condset_dgp=condset0_ndef,
+                rate_std,
+                minperrule,
+                retries_dissim_max,
+                p_add,
+                p_rm,
+                xmin=dgp.x_min,
+                xmax=dgp.x_max,
+            )
+        else
+            onestep(
+                rngwalk,
+                condsetcurr_ndef,
+                X;
+                rate_std,
+                p_rmadd,
+                minperrule,
+                xmin=dgp.x_min,
+                xmax=dgp.x_max,
+            )
+        end
 
         modelcurr, _ = fitmodel(condsetcurr_ndef, X, y)
         condsetcurr = modelcurr.conditions
@@ -801,6 +879,10 @@ function _fromall(;
     p_rmadd=0.2f0,
     rate_std=0.05f0,
     reload=false,
+    monotonous=true,
+    retries_dissim_max=100,
+    p_add=5 / retries_dissim_max,
+    p_rm=min(4 * p_add, 0.5),
     # Plotting options
     smoothen::Bool=true,
 )
@@ -827,7 +909,17 @@ function _fromall(;
     (; DX, rate_coverage_min, K) =
         unique(@select dfdgps :DX :rate_coverage_min :K)[begin, :]
 
-    conf = (; nsteps, p_rmadd, rate_std, factor_Ntest, minperrule)
+    conf = (;
+        nsteps,
+        p_rmadd,
+        rate_std,
+        factor_Ntest,
+        minperrule,
+        monotonous,
+        retries_dissim_max,
+        p_add,
+        p_rm,
+    )
 
     datagens = [
         (; Nfactor=5, type=:uniform),
