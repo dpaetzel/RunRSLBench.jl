@@ -155,6 +155,7 @@ function walk(
     visualize=false,
     factor_Ntest=20,
     minperrule=2,
+    verbose=false,
 )
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
@@ -166,7 +167,9 @@ function walk(
 
     # Generate data.
     if datagen.type == :uniform
+        verbose && @info "seed=$seed: X, y, M = draw_data(…)"
         X, y, M = draw_data(rngdata, dgp, N; minperrule)
+        verbose && @info "seed=$seed: X_test, y_test, _ = draw_data(…)"
         X_test, y_test, _ =
             draw_data(rngdata, dgp, factor_Ntest * N; minperrule)
     else
@@ -196,6 +199,7 @@ function walk(
 
     # Perform a refit of the initial model to gauge the influence of the
     # refitting on the metrics.
+    verbose && @info "seed=$seed: dgp_refit, _ = fitmodel(…)"
     dgp_refit, _ = fitmodel(condset0_ndef, X, y)
     refits = (;
         Ks=K,
@@ -224,7 +228,9 @@ function walk(
     negaiccs::Vector{Float32} = [negaicc(dgp)]
 
     condsetcurr_ndef = deepcopy(condset0_ndef)
+    verbose && print("Steps: ")
     for step in 1:nsteps
+        verbose && print("$step ")
         # Make a step.
         condsetcurr_ndef = onestep(
             rngwalk,
@@ -252,6 +258,7 @@ function walk(
         )
         push!(negaiccs, negaicc(modelcurr))
     end # for step
+    verbose && println(".")
 
     if visualize
         nplot = 16
@@ -780,6 +787,7 @@ Main workhorse for this study.
 """
 function _fromall(;
     nwalks,
+    verbose=false,
     # DGP options
     idxdgps::Union{Int,Nothing}=nothing,
     DX=2,
@@ -848,8 +856,16 @@ function _fromall(;
         @showprogress for datagen in datagens
             for row in eachrow(dfdgps)
                 for idwalk in 1:nwalks
+                    verbose &&
+                        @info "Walk $idwalk/$nwalks $datagen on DGP $(row.id)"
                     try
-                        logs, refits = walk(idwalk, row.dgp, datagen; conf...)
+                        logs, refits = walk(
+                            idwalk,
+                            row.dgp,
+                            datagen;
+                            verbose,
+                            conf...,
+                        )
                         dflogs_ = DataFrame(logs)
                         dflogs_[!, :idwalk] = fill(idwalk, nrow(dflogs_))
                         dflogs_[!, :iddgp] = fill(row.id, nrow(dflogs_))
