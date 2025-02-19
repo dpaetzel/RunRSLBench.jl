@@ -218,6 +218,10 @@ function walk(
     retries_dissim_max=100,
     p_add=5 / retries_dissim_max,
     p_rm=min(4 * p_add, 0.5),
+    # SupRB computes `max_genome_length` statically from hyperparameters as
+    # `n_rules * n_iter .+ n_initial_rules` and values I'm using are `4 * 40 +
+    # 0` which are the defaults with a higher `n_iter`.
+    max_genome_length=4 * 40 + 0,
 )
     condset0 = dgp.conditions
     condset0_ndef = filter(c -> !c.isdefault, condset0)
@@ -256,11 +260,6 @@ function walk(
     # end
 
     # Fitness function configuration.
-    #
-    # That SupRB computes `max_genome_length` statically from hyperparameters as
-    # `n_rules * n_iter .+ n_initial_rules` and values I'm using are `4 * 40 +
-    # 0` which are the defaults with a higher `n_iter`.
-    max_genome_length = 4 * 40 + 0
     negaicc = MGA.mkffunc(MGA.NegAICFitness(X_test, y_test))
 
     # Perform a refit of the initial model to gauge the influence of the
@@ -887,6 +886,10 @@ function _fromall(;
     retries_dissim_max=100,
     p_add=5 / retries_dissim_max,
     p_rm=min(4 * p_add, 0.5),
+    # SupRB computes `max_genome_length` statically from hyperparameters as
+    # `n_rules * n_iter .+ n_initial_rules` and values I'm using are `4 * 40 +
+    # 0` which are the defaults with a higher `n_iter`.
+    max_genome_length=4 * 40 + 0,
     # Plotting options
     smoothen::Bool=true,
 )
@@ -923,6 +926,7 @@ function _fromall(;
         retries_dissim_max,
         p_add,
         p_rm,
+        max_genome_length,
     )
 
     datagens = [
