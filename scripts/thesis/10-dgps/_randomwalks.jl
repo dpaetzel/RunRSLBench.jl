@@ -256,7 +256,11 @@ function walk(
     # end
 
     # Fitness function configuration.
-    max_genome_length = 40
+    #
+    # That SupRB computes `max_genome_length` statically from hyperparameters as
+    # `n_rules * n_iter .+ n_initial_rules` and values I'm using are `4 * 40 +
+    # 0` which are the defaults with a higher `n_iter`.
+    max_genome_length = 4 * 40 + 0
     negaicc = MGA.mkffunc(MGA.NegAICFitness(X_test, y_test))
 
     # Perform a refit of the initial model to gauge the influence of the
@@ -1097,7 +1101,7 @@ function _fromall(;
         "K",
         L"d_X(\Psi^{(1)}, \Psi^{(2)}) \text{%$str_smooth}",
         "MAE $str_smooth",
-        "SupRB fitness $str_smooth",
+        "SupRB fitness mgl=$max_genome_length $str_smooth",
         "NegAICc/N $str_smooth",
     ])
         Label(
