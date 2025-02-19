@@ -879,7 +879,7 @@ function _fromall(;
     minperrule=2,
     factor_Ntest=10,
     # Random walk options
-    nsteps=149,
+    nsteps=99,
     p_rmadd=0.2f0,
     rate_std=0.05f0,
     reload=false,
