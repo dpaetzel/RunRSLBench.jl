@@ -65,7 +65,7 @@ rundton alg variant idx name_run: (setup name_run)
 
 
 randomwalks jobid idxdgps: (setup jobid)
-    julia --project=. scripts/thesis/10-dgps/randomwalks.jl --idxdgps={{idxdgps}} --reload
+    julia --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
 
 
 # Fetch the latest simulation results.

@@ -28,5 +28,5 @@ idxdgps=$SLURM_ARRAY_TASK_ID
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just randomwalks ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID} $idxdgps
+    just randomwalks ${SLURM_ARRAY_JOB_ID} $idxdgps
 "

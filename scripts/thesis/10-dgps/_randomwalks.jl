@@ -872,6 +872,7 @@ end
 Main workhorse for this study.
 """
 function getorwalk(;
+    jobid=-1,
     nwalks=30,
     verbose=false,
     dirprefix="data/10-dgps/_randomwalks",
@@ -897,9 +898,9 @@ function getorwalk(;
     # 0` which are the defaults with a higher `n_iter`.
     max_genome_length=4 * 40 + 0,
 )
-    git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
-    jobid = "657231"
-    dfdgps, _ = Experiments.dgps(jobid; git=git)
+    git_dgp = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
+    jobid_dgp = "657231"
+    dfdgps, _ = Experiments.dgps(jobid_dgp; git=git_dgp)
 
     # Add a shorter DGP ID and ensure it's unique.
     @transform! dfdgps :id = first.(:sha, 6)
@@ -922,7 +923,7 @@ function getorwalk(;
         NamedTuple(
             pairs(unique(@select dfdgps :DX :rate_coverage_min :K)[begin, :]),
         ),
-        (; git, jobid, idxdgps),
+        (; git=git_dgp, jobid=jobid_dgp, idxdgps),
     )
 
     conf = (;
@@ -950,7 +951,11 @@ function getorwalk(;
 
     h4sh = hash(params)
 
-    fpath = dirprefix * "/" * savename("dflog", (; hash=h4sh), "jls")
+    fpath =
+        dirprefix *
+        "/" *
+        savename("dflog,params", (; hash=h4sh, idxdgps, jobid), "jls")
+    @info "Serialization path is $fpath ."
 
     (; dflog, params) = if !reload && isfile(fpath)
         @info "Deserializing existing DataFrame …"
