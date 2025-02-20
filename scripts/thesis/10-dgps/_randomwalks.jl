@@ -867,7 +867,7 @@ end
 Main workhorse for this study.
 """
 function _fromall(;
-    nwalks,
+    nwalks=30,
     verbose=false,
     # DGP options
     idxdgps::Union{Int,Nothing}=nothing,
@@ -892,6 +892,7 @@ function _fromall(;
     max_genome_length=4 * 40 + 0,
     # Plotting options
     smoothen::Bool=true,
+    dirprefix="data/10-dgps/_randomwalks",
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
     jobid = "657231"
@@ -938,11 +939,7 @@ function _fromall(;
     ]
     h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
 
-    fpath = datadir(
-        "10-dgps",
-        "_randomwalks",
-        savename("dflog", (; hash=h4sh), "jls"),
-    )
+    fpath = dirprefix * "/" * savename("dflog", (; hash=h4sh), "jls")
     dflog = if !reload && isfile(fpath)
         @info "Deserializing existing DataFrame …"
         deserialize(fpath)
