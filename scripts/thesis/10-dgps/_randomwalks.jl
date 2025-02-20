@@ -36,6 +36,11 @@ function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
     return serialize(filename, df)
 end
 
+# TODO Deduplicate with analyse_rundton.jl
+function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
+    return serialize(filename, nt)
+end
+
 function getdgp(rngmodel, DX; rate_coverage_min=0.8f0)
     @warn "getdgp is deprecated, I use the DGP set from Experiments.dgp now"
     condset0 = getcondset(rngmodel, DX, rate_coverage_min)
@@ -866,9 +871,10 @@ end
 """
 Main workhorse for this study.
 """
-function _fromall(;
+function getorwalk(;
     nwalks=30,
     verbose=false,
+    dirprefix="data/10-dgps/_randomwalks",
     # DGP options
     idxdgps::Union{Int,Nothing}=nothing,
     DX=2,
@@ -890,9 +896,6 @@ function _fromall(;
     # `n_rules * n_iter .+ n_initial_rules` and values I'm using are `4 * 40 +
     # 0` which are the defaults with a higher `n_iter`.
     max_genome_length=4 * 40 + 0,
-    # Plotting options
-    smoothen::Bool=true,
-    dirprefix="data/10-dgps/_randomwalks",
 )
     git = "1916e90dde807ffaf70291923f618ffca697c994-dirty"
     jobid = "657231"
@@ -913,9 +916,14 @@ function _fromall(;
                        $"rate_coverage_min" .== rate_coverage_min .&&
                        $"K" .== K
     end
+
     @info unique(@select dfdgps :DX :rate_coverage_min :K)
-    (; DX, rate_coverage_min, K) =
-        unique(@select dfdgps :DX :rate_coverage_min :K)[begin, :]
+    attrsdgp = merge(
+        NamedTuple(
+            pairs(unique(@select dfdgps :DX :rate_coverage_min :K)[begin, :]),
+        ),
+        (; git, jobid, idxdgps),
+    )
 
     conf = (;
         nsteps,
@@ -937,19 +945,25 @@ function _fromall(;
         (; Nfactor=50, type=:uniform),
         (; Nfactor=80, type=:uniform),
     ]
-    h4sh = hash((nwalks, K, DX, rate_coverage_min, git, jobid, conf, datagens))
+
+    params = (; attrsdgp, nwalks, conf, datagens)
+
+    h4sh = hash(params)
 
     fpath = dirprefix * "/" * savename("dflog", (; hash=h4sh), "jls")
-    dflog = if !reload && isfile(fpath)
+
+    (; dflog, params) = if !reload && isfile(fpath)
         @info "Deserializing existing DataFrame …"
-        deserialize(fpath)
+        out = deserialize(fpath)
+        @assert params == out.params
+        out
     else
         if reload
             @info "Reload requested, performing random walks …"
         else
             @info "Serialized DataFrame not found, performing random walks …"
         end
-        dflog = DataFrame()
+        dflog_ = DataFrame()
         @showprogress for datagen in datagens
             for row in eachrow(dfdgps)
                 for idwalk in 1:nwalks
@@ -969,7 +983,7 @@ function _fromall(;
                         for (key, value) in pairs(datagen)
                             dflogs_[!, key] = fill(value, nrow(dflogs_))
                         end
-                        append!(dflog, dflogs_; cols=:union)
+                        append!(dflog_, dflogs_; cols=:union)
                     catch e
                         if occursin(
                             r"^minperrule=.* constraint unfulfillable for .*$",
@@ -980,7 +994,7 @@ function _fromall(;
                                   "Walk $idwalk: Skipping due to " *
                                   "unfulfillable data constraints."
                             push!(
-                                dflog,
+                                dflog_,
                                 merge(
                                     (; idwalk, iddgp=row.id, skipped=true),
                                     datagen,
@@ -997,7 +1011,7 @@ function _fromall(;
                                   "Walk $idwalk: Skipping due to " *
                                   "difficult to fulfil data constraints."
                             push!(
-                                dflog,
+                                dflog_,
                                 merge(
                                     (; idwalk, iddgp=row.id, skipped=true),
                                     datagen,
@@ -1012,13 +1026,18 @@ function _fromall(;
                 end
             end
         end
-        safesave(fpath, dflog)
-        dflog
+        out = (; dflog=dflog_, params)
+        safesave(fpath, out)
+        out
     end
 
+    return (; dflog, params)
+end
+
+function plotperdatagen(dflog, params; smoothen=true)
     fig = Figure(; size=(1920, 1080))
     axs = Dict()
-    for (col, datagen) in enumerate(datagens)
+    for (col, datagen) in enumerate(params.datagens)
         # Filter `dflog` for the current `datagen` config (this is equivalent to
         # doing `@subset` for each field in `datagen`).
         dflog_ = innerjoin(
@@ -1047,13 +1066,13 @@ function _fromall(;
         end
 
         ax = Axis(fig[2, col])#; title="K")
-        plot_nwalks_ndgps!(ax, conf, dflog_, :Ks)
+        plot_nwalks_ndgps!(ax, params.conf, dflog_, :Ks)
         push!(get!(axs, :Ks, []), ax)
 
         ax = Axis(fig[3, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
         plot_nwalks_ndgps!(
             ax,
-            conf,
+            params.conf,
             dflog_,
             :dissims;
             (; smoothen, marktransition=false)...,
@@ -1063,7 +1082,7 @@ function _fromall(;
         ax = Axis(fig[4, col])#; title=L"d_X(\Psi^{(1)}, \Psi^{(2)})")
         plot_nwalks_ndgps!(
             ax,
-            conf,
+            params.conf,
             dflog_,
             :maes;
             (; smoothen, marktransition=false)...,
@@ -1073,7 +1092,7 @@ function _fromall(;
         ax = Axis(fig[5, col])#; title="SupRB fitness")
         plot_nwalks_ndgps!(
             ax,
-            conf,
+            params.conf,
             dflog_,
             :suprbfitnesss;
             (; smoothen, marktransition=false)...,
@@ -1082,10 +1101,10 @@ function _fromall(;
 
         ax = Axis(fig[6, col])#; title="NegAICc/N")
         dflog_[!, :negaiccs_over_N] =
-            dflog_.negaiccs ./ (datagen.Nfactor .* 2^DX)
+            dflog_.negaiccs ./ (datagen.Nfactor .* 2^params.attrsdgp.DX)
         plot_nwalks_ndgps!(
             ax,
-            conf,
+            params.conf,
             dflog_,
             :negaiccs_over_N;
             (; smoothen, marktransition=false)...,
@@ -1102,7 +1121,7 @@ function _fromall(;
         "K",
         L"d_X(\Psi^{(1)}, \Psi^{(2)}) \text{%$str_smooth}",
         "MAE $str_smooth",
-        "SupRB fitness mgl=$max_genome_length $str_smooth",
+        "SupRB fitness mgl=$(params.conf.max_genome_length) $str_smooth",
         "NegAICc/N $str_smooth",
     ])
         Label(
@@ -1114,8 +1133,7 @@ function _fromall(;
             tellheight=false,
         )
     end
-    fullconf = merge((; DX, rate_coverage_min, K, nwalks, idxdgps), conf)
-    label = replace(string(fullconf), r"\(|\)" => "", ", " => "\n")
+    label = replace(string(params), r"\(|\)" => "", ", " => "\n")
     Label(
         fig[1, 0],
         label;
@@ -1131,10 +1149,16 @@ function _fromall(;
     safesave(
         plotsdir(
             "_randomwalks",
-            savename("doseveralmanytimes", fullconf, "pdf"),
+            savename("doseveralmanytimes", params, "pdf"),
         ),
         fig,
     )
 
     return nothing
+end
+
+function analyse()
+    (; dflog, params) = getorwalk(; nwalks=2, idxdgps=1, nsteps=3)
+
+    return plotperdatagen(dflog, params)
 end
