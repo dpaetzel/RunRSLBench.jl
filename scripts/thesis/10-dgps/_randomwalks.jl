@@ -27,6 +27,7 @@ using RunRSLBench.Experiments
 using RunRSLBench.Plots
 using RunRSLBench.SklearnDT
 using RunRSLBench.SupRB
+using RunRSLBench.Utils
 
 using MGARegressors
 const MGA = MGARegressors
@@ -157,6 +158,7 @@ function onestep_incdissim(
             M = elemof(X, condsetnext)
         end
         if retries >= retries_max
+            @warn "Failed to find a dissim monotonous condset fulfilling minperrule=2"
             condsetnext = condset
         end
 
@@ -1162,8 +1164,116 @@ function plotperdatagen(dflog, params; smoothen=true)
     return nothing
 end
 
-function analyse()
-    (; dflog, params) = getorwalk(; nwalks=2, idxdgps=1, nsteps=3)
+function analyse(jobid, dirprefix="data/10-dgps/_randomwalks"; testonly=false)
+    fnames =
+        filter(fname -> occursin("jobid=$jobid", fname), readdir(dirprefix))
+    fpaths = dirprefix .* "/" .* fnames
 
-    return plotperdatagen(dflog, params)
+    dflogs = DataFrame()
+    for fpath in (testonly ? first(fpaths, 10) : fpaths)
+        (; dflog, params) = deserialize(fpath)
+        params_ = Dict()
+        for (k, v) in pairs(params)
+            params_[k] = v
+            # Extract NamedTuples for convenience.
+            if v isa NamedTuple
+                merge!(params_, prefixdict(v, string(k) * "."))
+            end
+        end
+        # Super ugly but don't wanna waste time with a nicer solution rn.
+        for (k, v) in params_
+            dflog[!, k] = fill(v, nrow(dflog))
+        end
+
+        append!(dflogs, dflog; cols=:union)
+    end
+
+    # Higher vs lower K.
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    return nothing
+end
+
+"""
+Try to find mutation rates that make dissim behave similarly for different DX.
+
+Unfinished.
+"""
+function autoconf_mutation_strength(rng, DX, nsteps=1; minperrule=2)
+    @warn "This works per se but does not yield usable results so far"
+    xmin, xmax = 0.0f0, 1.0f0
+    Nfactor = 50
+    N = Nfactor * 2^DX
+    X = convert.(Float32, rand(rng, DX, N))
+
+    retries_dissim_max = 200
+    dissims = Dict()
+    # rates_std = [1.0f0 / 2^DX]
+    rates_std = [1.0f0 / N]
+    for rate_std in rates_std
+        dissims[rate_std] = []
+
+        # Do this for a certain number of random conditions.
+        @showprogress for _ in 1:1000
+            cond = getcond(rng, X, minperrule)
+            condset0_ndef = [cond]
+            condset_ndef = condset0_ndef
+            for _ in 1:nsteps
+                condset_ndef_ = onestep_incdissim(
+                    rng,
+                    condset_ndef,
+                    X;
+                    condset_dgp=condset0_ndef,
+                    rate_std,
+                    minperrule,
+                    retries_dissim_max,
+                    p_add=0.0f0,
+                    p_rm=0.0f0,
+                    xmin=xmin,
+                    xmax=xmax,
+                )
+                # If one of the steps is actually a non-step (this happens e.g.
+                # if the minperrule condition is difficult to fufil), discard
+                # this walk in the next step.
+                if condset_ndef_ == condset_ndef
+                    @warn "Break"
+                    condset_ndef = condset0_ndef
+                    break
+                else
+                    condset_ndef = condset_ndef_
+                end
+            end
+            if condset_ndef == condset0_ndef
+                @warn "Skipping cond for which no dissim monotonous successor " *
+                      "with minperrule=$minperrule could be found"
+                continue
+            else
+                push!(
+                    dissims[rate_std],
+                    ScoresLiterate.dissim(condset0_ndef, condset_ndef, X),
+                )
+            end
+        end
+    end
+
+    fig = Figure(;)
+    idxs = gridindices(length(rates_std); ncolumns=1)
+    for (idx, (rate_std, v)) in zip(idxs, (sort(pairs(dissims))))
+        mean_dissims = round(mean(v); sigdigits=2)
+        mean_dissims = round(mean(filter(>(0.0), v)); sigdigits=2)
+        ax = Axis(
+            fig[idx...];
+            title=L"DX=%$DX,\ nsteps=%$nsteps,\ \sigma = %$rate_std,\ \mathbb{E}[dissim]=%$mean_dissims",
+        )
+        hist!(ax, v; bins=30)
+    end
+    linkxaxes!(fig.content...)
+    display(fig)
+    println()
+    Main.@infiltrate
+    error("Infiltrated")
+
+    return nothing
 end
