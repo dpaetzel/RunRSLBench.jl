@@ -1,6 +1,6 @@
 module Utils
 
-export prefixnt
+export prefixnt, prefixdict
 
 function nonprimitivetostring(value)
     # todo symbols are dropped this way
@@ -24,6 +24,10 @@ end
 
 function prefixnt(nt, prefix)
     return NamedTuple(Symbol("$prefix$k") => v for (k, v) in pairs(nt))
+end
+
+function prefixdict(dict, prefix)
+    return Dict("$prefix$k" => v for (k, v) in pairs(dict))
 end
 
 end # module Utils
