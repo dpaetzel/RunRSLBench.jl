@@ -106,7 +106,8 @@ function doit(
     @info "Using DGPs from selection at Git commit $git_dgps."
     @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
 
-    N = 2^dimensions(dgp) * 100
+    Nfactor = 32
+    N = 2^dimensions(dgp) * Nfactor
     ntrain = 3
     ntest = 3
     nreps = 3
@@ -201,6 +202,7 @@ function doit(
                             seedtrain,
                             idx_rep,
                             N,
+                            Nfactor,
                         ),
                         "study.",
                     )...,
