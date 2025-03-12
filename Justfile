@@ -68,6 +68,10 @@ randomwalks jobid idxdgps: (setup jobid)
     julia --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
 
 
+analyse_N jobid: (setup jobid)
+    julia --project=. scripts/thesis/10-dgps/analyse_N.jl
+
+
 # Fetch the latest simulation results.
 fetch:
     @# Make sure that we don't mess up existing files.
