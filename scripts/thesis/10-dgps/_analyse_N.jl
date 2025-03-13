@@ -108,11 +108,17 @@ function simulate(; testonly=false)
 end
 
 function createplots(df=nothing)
+    set_mytheme!()
+
     if isnothing(df)
         df = deserialize(fpath).df
     end
 
-    @transform! df :N = :N ./ 100
+    Nscale = 128
+    @transform! df :N = :N ./ Nscale
+
+    Ks = sort(unique(df.K))
+    colors = Dict(Ks .=> 1:length(Ks))
 
     # Columns of the figure correspond to input space dimensionalities.
     DXs = sort(unique(df.DX))
@@ -121,19 +127,23 @@ function createplots(df=nothing)
     rcms = sort(unique(df.rcm))
     rows = Dict(rcms .=> 1:length(rcms))
 
+    currentplot = nothing
     fig = Figure(; size=(400 * length(cols), 600))
     for row in eachrow(unique(@select df :DX :rcm))
+        df_ax = @subset df :DX .== row.DX .&& :rcm .== row.rcm
+
         figrow = rows[row.rcm]
         # Columns of the figure correspond to input space dimensionalities.
         figcol = cols[row.DX]
+        Ns = sort(unique(filter(>=(1), df_ax.N)))
         ax = Axis(
             fig[figrow, figcol];
+            xticks=unique(Ns[[1; (max(1, length(Ns) - 3)):end]]),
             xtickformat=x -> string.(convert.(Int, x)),
             # ytickformat=y -> string.(convert.(Int, y)),
             yscale=log10,
         )
         # colors = Dict()
-        df_ax = @subset df :DX .== row.DX .&& :rcm .== row.rcm
         # Plot all with a low alpha.
         combine(groupby(df_ax, [:DX, :rcm, :K, :seeddgp, :seeddata])) do sdf
             perm = sortperm(sdf.N)
@@ -152,8 +162,9 @@ function createplots(df=nothing)
                 ax,
                 sdf.N[perm],
                 sdf.nmatch_unique[perm];
-                color=first(sdf.K),
-                colorrange=(minimum(df.K), maximum(df.K)),
+                color=colors[first(sdf.K)],
+                colorrange=(1, length(colors)),
+                colormap=cgrad(:viridis, length(Ks); categorical=true),
                 alpha=0.25,
                 linestyle=:dash,
             )
@@ -168,20 +179,22 @@ function createplots(df=nothing)
             perm = sortperm(sdf.N)
             row = first(sdf)
             key = "DX=$(row.DX), rcm=$(row.rcm), K=$(row.K)"
-            scatter!(
+            currentplot = scatter!(
                 ax,
                 sdf.N[perm],
                 sdf.nmatch_unique_mean[perm];
                 label=string(key),
-                color=first(sdf.K),
-                colorrange=(minimum(df.K), maximum(df.K)),
+                color=colors[first(sdf.K)],
+                colorrange=(1, length(colors)),
+                colormap=cgrad(:viridis, length(Ks); categorical=true),
             )
             lines!(
                 ax,
                 sdf.N[perm],
                 sdf.nmatch_unique_mean[perm];
-                color=first(sdf.K),
-                colorrange=(minimum(df.K), maximum(df.K)),
+                color=colors[first(sdf.K)],
+                colorrange=(1, length(colors)),
+                colormap=cgrad(:viridis, length(Ks); categorical=true),
             )
             return nothing
         end
@@ -209,7 +222,7 @@ function createplots(df=nothing)
 
     Label(
         fig[end + 1, :],
-        L"\textbf{Number of Data Points }$N/100$";
+        L"\textbf{Number of Data Points }$N/%$Nscale$";
         tellwidth=false,
     )
     Label(
@@ -218,11 +231,12 @@ function createplots(df=nothing)
         tellheight=false,
         rotation=pi / 2,
     )
-    Kmin, Kmax = (minimum(df.K), maximum(df.K))
     Colorbar(
         fig[1:(end - 1), end + 1];
-        limits=(Kmin, Kmax),
-        colormap=:viridis,
+        colormap=cgrad(:viridis, length(Ks); categorical=true),
+        colorrange=(1, 6),
+        ticks=(1.5:5.5),
+        tickformat=x -> string.(Ks),
         label=L"\textbf{Number of Conditions} $K$",
     )
     linkyaxes!(contents(fig[(begin + 1):(end - 1), (begin - 1):(end - 2)])...)
@@ -230,58 +244,5 @@ function createplots(df=nothing)
     safesave(fpath_save, fig)
     display(fig)
     println()
-
-    Main.@infiltrate
-    error("Infiltrated")
-
-    # Old plotting caode based on nested dictionaries.
-    if false
-        fig_matchpatterns = Figure()
-        # All pattern counts:
-        # [v for lvl1 in values(cms) for lvl2 in values(lvl1) for v in values(lvl2)]
-        npatterns_all =
-            [length(lvl2) for lvl1 in values(cms) for lvl2 in values(lvl1)]
-        npatterns_min = minimum(npatterns_all)
-        npatterns_max = maximum(npatterns_all)
-        ax = Axis(
-            fig_matchpatterns[1, 1];
-            xticks=(
-                Ns[[1; (end - 5):end]],
-                LaTeXString.(
-                    "2^{" .* string.(convert.(Int, log2.(Ns))) .* "}"
-                )[[1; (end - 5):end]],
-            ),
-            title="DGP $(first(dgpmeta.sha_condset, 8)), " * "DX=$DX, K=$K",
-            xlabel=L"\textbf{Number of Data Points} $N$",
-            ylabel="Number of Unique Matching Patterns",
-            yticks=LinearTicks(4),
-            yautolimitmargin=(0.01f0, 0.2f0),
-        )
-        for s in seeddatas
-            local Ns = collect(keys(cms[s]))
-            local npatterns = length.(collect(values(cms[s])))
-            perm = sortperm(Ns)
-            scatter!(
-                ax,
-                Ns[perm],
-                npatterns[perm];
-                label="Data seed $s",
-                marker='+',
-                markersize=20,
-            )
-            lines!(ax, Ns[perm], npatterns[perm]; alpha=0.2, linestyle=:dash)
-        end
-        axislegend(ax; position=:rb)
-        display(fig_matchpatterns)
-        println()
-
-        # Log data distribution.
-        @warn "Data distribution is not logged yet!"
-        # mktempdir() do path
-        #     fpath = path * "/matchpatterns.pdf"
-        #     CairoMakie.save(fpath, fig_matchpatterns)
-        #     logartifact(mlf, mlfrun, fpath)
-        #     return nothing
-        # end
-    end
+    return nothing
 end
