@@ -15,7 +15,13 @@ using StatsBase
 using RSLModels.Models
 using RSLModels.Intervals
 
+using RunRSLBench.Plots
+
 include("loaddgps.jl")
+
+function DrWatson._wsave(filename, fig::Figure, args...; kwargs...)
+    return CairoMakie.save(filename, fig)
+end
 
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
@@ -105,12 +111,27 @@ function createplots(df=nothing)
     if isnothing(df)
         df = deserialize(fpath).df
     end
+
+    @transform! df :N = :N ./ 100
+
     # Columns of the figure correspond to input space dimensionalities.
-    cols = Dict(sort(unique(df.DX)) .=> 1:2)
-    fig = Figure(; size=(600, 400 * length(cols)))
+    DXs = sort(unique(df.DX))
+    cols = Dict(DXs .=> 1:length(DXs))
+    # Rows correspond to rate_coverage_min.
+    rcms = sort(unique(df.rcm))
+    rows = Dict(rcms .=> 1:length(rcms))
+
+    fig = Figure(; size=(400 * length(cols), 600))
     for row in eachrow(unique(@select df :DX :rcm))
-        # Rows correspond to rate_coverage_min.
-        ax = Axis(fig[row.rcm == 0.8f0 ? 1 : 2, cols[row.DX]])
+        figrow = rows[row.rcm]
+        # Columns of the figure correspond to input space dimensionalities.
+        figcol = cols[row.DX]
+        ax = Axis(
+            fig[figrow, figcol];
+            xtickformat=x -> string.(convert.(Int, x)),
+            # ytickformat=y -> string.(convert.(Int, y)),
+            yscale=log10,
+        )
         # colors = Dict()
         df_ax = @subset df :DX .== row.DX .&& :rcm .== row.rcm
         # Plot all with a low alpha.
@@ -133,7 +154,7 @@ function createplots(df=nothing)
                 sdf.nmatch_unique[perm];
                 color=first(sdf.K),
                 colorrange=(minimum(df.K), maximum(df.K)),
-                alpha=0.2,
+                alpha=0.25,
                 linestyle=:dash,
             )
             return nothing
@@ -165,8 +186,48 @@ function createplots(df=nothing)
             return nothing
         end
 
-        axislegend(ax; position=:lt, unique=true)
+        # axislegend(ax; position=:lt, unique=true)
     end
+
+    # Add column and row labels.
+    # `addedone` is an ugly hack to add to the last column without having to
+    # count them during the loop `end+1` adds a column and from then on we can
+    # use `end` to refer to the same column.
+    addedone = false
+    for rcm in rcms
+        Label(
+            fig[rows[rcm], addedone ? end : end + 1],
+            prettyval(:rate_coverage_min, rcm);
+            tellheight=false,
+            rotation=pi / 2,
+        )
+        addedone = true
+    end
+    for DX in DXs
+        Label(fig[0, cols[DX]], prettyval(:DX, DX); tellwidth=false)
+    end
+
+    Label(
+        fig[end + 1, :],
+        L"\textbf{Number of Data Points }$N/100$";
+        tellwidth=false,
+    )
+    Label(
+        fig[:, begin - 1],
+        L"\textbf{Number of Unique Matching Patterns}";
+        tellheight=false,
+        rotation=pi / 2,
+    )
+    Kmin, Kmax = (minimum(df.K), maximum(df.K))
+    Colorbar(
+        fig[1:(end - 1), end + 1];
+        limits=(Kmin, Kmax),
+        colormap=:viridis,
+        label=L"\textbf{Number of Conditions} $K$",
+    )
+    linkyaxes!(contents(fig[(begin + 1):(end - 1), (begin - 1):(end - 2)])...)
+    fpath_save = plotsdir("analyse_N", savename("NPatterns", (;), "pdf"))
+    safesave(fpath_save, fig)
     display(fig)
     println()
 
