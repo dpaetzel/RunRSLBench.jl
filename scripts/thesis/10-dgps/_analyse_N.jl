@@ -10,6 +10,7 @@ using DrWatson
 using LandscapeSimple
 using Random
 using Serialization
+using SHA
 using StatsBase
 
 using RSLModels.Models
@@ -29,6 +30,9 @@ end
 
 const fpath =
     datadir("10-dgps", "analyse_N", savename("analyse_N", (;), "jls"))
+
+const fpath_choice_N =
+    datadir("10-dgps", "analyse_N", savename("choice_N", (;), "jls"))
 
 function simulate(; testonly=false)
     dgps, gitdgps = getdgps()
@@ -244,5 +248,230 @@ function createplots(df=nothing)
     safesave(fpath_save, fig)
     display(fig)
     println()
+
+    display(combine(groupby(df, [:DX, :rcm, :K]), :nmatch_unique => maximum))
+
+    df_N_choice = @chain df begin
+        @groupby :DX
+        @combine :nmatch_unique_maximum = maximum(:nmatch_unique)
+        @transform :N = nextpow.(2, :nmatch_unique_maximum .* 2)
+        @transform :m = convert.(Int, log2.(:N))
+        # See Zettel on rough SupRB scaling estimate.
+        @transform :runtime_SupRB_h = (10 .+ :N ./ 60) ./ 60
+    end
+    display(df_N_choice)
+    sha = bytes2hex(SHA.sha256(fpath))
+    safesave(fpath_choice_N, (; df_N_choice, sha))
+    @info "Wrote DataFrame to $fpath_choice_N ."
+
+    fig = Figure()
+    ax = Axis(fig[1, 1]; yscale=log10)
+    combine(
+        groupby(
+            combine(groupby(df, [:DX, :rcm, :K]), :nmatch_unique => maximum),
+            [:DX, :rcm],
+        ),
+    ) do sdf
+        scatterlines!(
+            ax,
+            sdf.K,
+            sdf.nmatch_unique_maximum;
+            label="DX=$(first(sdf.DX)), rcm=$(first(sdf.rcm))",
+        )
+        return nothing
+    end
+    axislegend(ax; position=:lt)
+    display(fig)
+    println()
+
     return nothing
+end
+
+function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
+    df_choice_N, _ = deserialize(fpath_choice_N)
+
+    dgp, dgpmeta = loaddgp(idxdgp)
+
+    DX = dimensions(dgp)
+    K = nrules_ndef(dgp)
+    rcm = dgpmeta.rate_coverage_min
+    @show (DX, rcm, K)
+    Xbig = sample_Xbig(seeddata, DX)
+    Nbig = size(Xbig, 2)
+    N = 2^DX
+
+    M = elemof(Xbig, dgp.conditions)
+    # cm = countmap(eachrow(M))
+    im = allindexmap(eachrow(M))
+
+    # Transform `Bool` patterns to `Int`s and plot pattern counts.
+    cm_int = Dict(evalpoly(2, reverse(k)) => length(v) for (k, v) in pairs(im))
+
+    # Sort patterns counts.
+    #
+    # Since some Julia version, `collect`ing a `Dict`'s keys and values has them
+    # in the same order.
+    patterns = collect(keys(im))
+    counts = collect(length.(values(im)))
+    perm = sortperm(counts)
+    counts_sorted = counts[perm]
+
+    # Plot count of each pattern when interpreting Boolean patterns as `Int`s.
+    fig = Figure()
+    ax = Axis(
+        fig[1, 1];
+        ylabel="Count",
+        xlabel="Matching Patterns Interpreted as Integers",
+    )
+    barplot!(ax, collect(keys(cm_int)), collect(values(cm_int)))
+    Label(fig[0, :], "DX=$DX, K=$K"; tellwidth=false)
+    display(fig)
+    println()
+
+    # Plot pattern counts ordered by count.
+    fig = Figure()
+    ax = Axis(
+        fig[1, 1];
+        ylabel="Count",
+        xlabel="Matching Patterns Sorted by Count",
+    )
+    barplot!(ax, eachindex(counts_sorted), counts_sorted)
+    Label(fig[0, :], "DX=$DX, K=$K"; tellwidth=false)
+    display(fig)
+    println()
+
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    scatter!(ax, Xbig[1, :], Xbig[2, :])
+    for cond in dgp.conditions
+        poly!(ax, cond; args_poly_condset...)
+    end
+    display(fig)
+    println()
+
+    N = only(@subset df_choice_N :DX .== DX).N
+
+    # Sample rate per pattern.
+    samplerate = N / Nbig
+
+    # Build a sampling plan (i.e. a count of how many times to sample each
+    # pattern).
+    #
+    # `nsample_pattern` and `sample_rate_remainder` have the same ordering as
+    # `idxs_pattern`.
+    nsamples_pattern = Int[]
+    sample_rate_remainder = Float64[]
+
+    for pattern in patterns
+        # Number of data points to sample for this pattern.
+        nsamples = floor(Int, length(im[pattern]) * samplerate)
+        push!(nsamples_pattern, nsamples)
+
+        samplerate_actual = nsamples / length(im[pattern])
+        push!(sample_rate_remainder, samplerate - samplerate_actual)
+    end
+
+    # Use the largest remainder method to add the remaining data points to the
+    # sampling plan (we used floor and thus likely do not have N data points
+    # yet).
+    #
+    # Number of data points missing so far (in addition to Nkeep).
+    Nmissing = N - sum(nsamples_pattern)
+
+    # Find the patterns whose actual sample rate deviates the most from
+    # `samplerate`.
+    idxs = partialsortperm(sample_rate_remainder, 1:Nmissing; rev=true)
+
+    # Allocate one more data point to each of these patterns with the highest
+    # deviations from their sample rates.
+    nsamples_pattern[idxs] .+= 1
+    @assert sum(nsamples_pattern) == N
+
+    # Plot pattern counts ordered by count.
+    fig = Figure()
+    ax = Axis(
+        fig[1, 1];
+        ylabel="Count",
+        xlabel="Matching Patterns Sorted by Count",
+    )
+    barplot!(ax, eachindex(counts_sorted), counts_sorted)
+    barplot!(ax, eachindex(nsamples_pattern[perm]), nsamples_pattern[perm])
+    Label(fig[0, :], "DX=$DX, K=$K"; tellwidth=false)
+    display(fig)
+    println()
+
+    # Perform the sampling.
+    idxs_X = Vector{Int}[]
+    for (idx_pattern, pattern) in enumerate(patterns)
+        _sample = sample(
+            rng,
+            im[pattern],
+            # `nsamples_pattern` has the same order as `patterns`.
+            nsamples_pattern[idx_pattern];
+            replace=false,
+        )
+
+        # Recall that `im[pattern]` are indices into data points in `Xbig`.
+        push!(idxs_X, _sample)
+    end
+
+    X = Xbig[:, reduce(vcat, idxs_X)]
+
+    # Plot data points.
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    scatter!(ax, Xbig[1, :], Xbig[2, :])
+    scatter!(ax, X[1, :], X[2, :])
+    for cond in dgp.conditions
+        poly!(ax, cond; args_poly_condset...)
+    end
+    display(fig)
+    println()
+
+    return nothing
+end
+
+function sample_Xbig(seeddata, DX, Nfactorbig=128)
+    Nbig = 2^DX * Nfactorbig
+    m = ceil(Int, log2(Nbig))
+
+    # Preallocate these for a small speed bonus. Since we group by `DX`,
+    # they have the same size for `eachrow(sdf)`.
+    #
+    # This is the default for the Matoušek scramble.
+    pad = 32
+    bitarray = Array{Int,3}(undef, pad, 2^m, DX)
+    Xbig = Matrix{Float32}(undef, DX, 2^m)
+
+    sample_Xbig!(bitarray, Xbig, seeddata)
+    return Xbig
+end
+
+function sample_Xbig!(bitarray, out, seeddata)
+    # Draw all the data first (i.e. draw `maximum(Ns)` points and then only
+    # use the first `N` points in the next step for different `N`).
+    sobols!(Random.Xoshiro(seeddata), out, bitarray)
+    return out
+end
+
+# seeddgp = row.seeddgp
+# ntrain = 3
+# ntest = 3
+# # For each config, gen 3 training and 3 test sets (sizes N and 2N).
+# seeddata_start = seeddgp + seedoffset
+# seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
+# # Make sure used seeds do not overlap.
+# seeddata_test_start = seeddatas[end] + seedtestoffset
+# seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
+
+"""
+Like `StatsBase.countmap` but instead of just counting, collect indices.
+`Statsbase.indexmap` only returns the first index (and not all of them).
+"""
+function allindexmap(v)
+    d = Dict{eltype(v),Vector{Int}}()
+    for (idx, val) in enumerate(v)
+        push!(get!(d, val, Int[]), idx)
+    end
+    return d
 end
