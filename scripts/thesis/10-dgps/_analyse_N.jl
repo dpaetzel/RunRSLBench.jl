@@ -296,7 +296,8 @@ function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
     K = nrules_ndef(dgp)
     rcm = dgpmeta.rate_coverage_min
     @show (DX, rcm, K)
-    Xbig = sample_Xbig(seeddata, DX)
+    rng = Random.Xoshiro(seeddata)
+    Xbig = sample_Xbig(rng, DX)
     Nbig = size(Xbig, 2)
     N = 2^DX
 
@@ -431,7 +432,7 @@ function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
     return nothing
 end
 
-function sample_Xbig(seeddata, DX, Nfactorbig=128)
+function sample_Xbig(rng, DX, Nfactorbig=128)
     Nbig = 2^DX * Nfactorbig
     m = ceil(Int, log2(Nbig))
 
@@ -443,26 +444,16 @@ function sample_Xbig(seeddata, DX, Nfactorbig=128)
     bitarray = Array{Int,3}(undef, pad, 2^m, DX)
     Xbig = Matrix{Float32}(undef, DX, 2^m)
 
-    sample_Xbig!(bitarray, Xbig, seeddata)
+    sample_Xbig!(rng, bitarray, Xbig)
     return Xbig
 end
 
-function sample_Xbig!(bitarray, out, seeddata)
+function sample_Xbig!(rng, bitarray, out)
     # Draw all the data first (i.e. draw `maximum(Ns)` points and then only
     # use the first `N` points in the next step for different `N`).
-    sobols!(Random.Xoshiro(seeddata), out, bitarray)
+    sobols!(rng, out, bitarray)
     return out
 end
-
-# seeddgp = row.seeddgp
-# ntrain = 3
-# ntest = 3
-# # For each config, gen 3 training and 3 test sets (sizes N and 2N).
-# seeddata_start = seeddgp + seedoffset
-# seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
-# # Make sure used seeds do not overlap.
-# seeddata_test_start = seeddatas[end] + seedtestoffset
-# seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
 
 """
 Like `StatsBase.countmap` but instead of just counting, collect indices.

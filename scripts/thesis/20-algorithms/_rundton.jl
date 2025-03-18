@@ -6,6 +6,7 @@ using MLFlowUtils
 using MLJ
 using Random
 using Serialization
+using StatsBase
 
 using AlgebraOfGraphics
 using CairoMakie
@@ -77,11 +78,6 @@ function doit(
 
     dgp, dgpmeta = loaddgp(idx_dgp; shuffledgps)
 
-    @info "Using DGPs from selection at Git commit $git_dgps."
-    @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
-
-    Nfactor = 32
-    N = 2^dimensions(dgp) * Nfactor
     ntrain = 3
     ntest = 3
     nreps = 3
@@ -93,9 +89,11 @@ function doit(
     seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
     @info "ntrain=$ntrain, ntest=$ntest, nreps=$nreps"
     datas_unstdz =
-        [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas]
+        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
     datas_unstdz_test =
-        [(s, draw_data(Random.Xoshiro(s), dgp, N)) for s in seeddatas_test]
+        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
+    N = size(datas_unstdz[1][2][1], 2)
+    @info "N=$N"
 
     # We standardize everything with the pooled training data.
     y_pooled_unstdz = reduce(vcat, [y for (_, (_, y, _)) in datas_unstdz])
@@ -176,7 +174,6 @@ function doit(
                             seedtrain,
                             idx_rep,
                             N,
-                            Nfactor,
                         ),
                         "study.",
                     )...,
@@ -369,7 +366,7 @@ function doit(
                         # TODO Right now we do not explicitly store the
                         # `seedtest`.
                         X_test = MLJ.table(X_test')
-                        y_test_pred = predict(mach, X_test)
+                        y_test_pred = MLJ.predict(mach, X_test)
                         # MGA yields distributional models, have to retrieve the
                         # means first to be able to compare.
                         if eltype(y_test_pred) <: Distribution

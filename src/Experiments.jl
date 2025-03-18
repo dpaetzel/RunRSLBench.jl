@@ -18,7 +18,7 @@ using CSV: CSV
 using Random
 using Serialization
 
-using RSLModels.Models: Model, draw_data
+using RSLModels.Models: Model
 
 export AOG,
     path_gencondsets, fpath_selection, fpath_dgps, csv_header_types_gencondsets
