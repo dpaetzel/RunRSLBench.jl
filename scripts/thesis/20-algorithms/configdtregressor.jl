@@ -12,8 +12,9 @@ hpsfixed(::Type{DTRegressor}, variant, N; testonly=false) = (;
 )
 
 function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
-    # Range of allowed number of rules.
-    K_min = 1
+    # Range of allowed number of rules. Since scikit-learn's DT requires
+    # `max_leaf_nodes` to be at least 2, `K_min` is at least 2 as well.
+    K_min = 2
     # DTs are typically grown and then pruned, thus give a little bit more
     # leeway wrt to rule count.
     #
