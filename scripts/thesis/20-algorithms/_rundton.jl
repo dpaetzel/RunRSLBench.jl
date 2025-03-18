@@ -20,6 +20,8 @@ using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 using RunRSLBench.Utils
 
+include("../10-dgps/loaddgps.jl")
+
 include("configdt.jl")
 include("configdtregressor.jl")
 include("configmga.jl")
@@ -56,23 +58,6 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     end
 end
 
-function getdgps(; shuffle=false)
-    # 648728 was run on 2025-01-09.
-    jobid = "648728"
-    # A selection was made at this Git commit on 2025-01-20.
-    git = "0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty"
-    seedcs = 1
-    seeddgp = 2
-    dgps, git_dgps =
-        Experiments.dgps(jobid; seedcs=seedcs, seed=seeddgp, git=git)
-    if shuffle
-        dgps = dgps[shuffle(1:nrow(dgps)), :]
-    else
-        sort!(dgps, [:DX, :rate_coverage_min, :K, :rate_overlap])
-    end
-    return (; dgps, git_dgps)
-end
-
 """
 # Arguments
 
@@ -90,18 +75,7 @@ function doit(
 )
     set_mytheme!()
 
-    # Load the DGP.
-    (; dgps, git_dgps) = getdgps(; shuffle=shuffledgps)
-    row_dgp = dgps[idx_dgp, :]
-    dgp = row_dgp.dgp
-
-    # Brace yourself for some ugly code.
-    dgpmeta = Dict(pairs(row_dgp))
-    delete!(dgpmeta, :dgp)
-    dgpmeta[:sha_condset] = dgpmeta[:sha]
-    delete!(dgpmeta, :sha)
-    dgpmeta[:git] = git_dgps
-    dgpmeta = NamedTuple(dgpmeta)
+    dgp, dgpmeta = loaddgp(idx_dgp; shuffledgps)
 
     @info "Using DGPs from selection at Git commit $git_dgps."
     @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
