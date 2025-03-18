@@ -280,20 +280,22 @@ function doit(
                         fig = Figure(; size=(600, 300))
 
                         # Plot DGP.
-                        ax = Axis(fig[1, 1])
+                        ax = Axis(fig[1, 1]; title="DGP")
                         for cond in dgp.conditions
                             poly!(ax, cond; args_poly_condset...)
                         end
+                        scatter!(ax, X.x1, X.x2; color=y)
 
                         # Plot final model.
-                        ax = Axis(fig[1, 2])
+                        ax = Axis(fig[1, 2]; title="Final $alg model")
                         for cond in condset
                             poly!(ax, cond; args_poly_condset...)
                         end
+                        scatter!(ax, X.x1, X.x2; color=y)
 
                         # Plot unpruned model for DGPs.
                         if alg == "DT"
-                            ax = Axis(fig[1, 3])
+                            ax = Axis(fig[1, 3]; title="Unpruned DT")
                             for cond in
                                 rsmodel(
                                 fitresult;
@@ -303,6 +305,7 @@ function doit(
                             ).conditions
                                 poly!(ax, cond; args_poly_condset...)
                             end
+                            scatter!(ax, X.x1, X.x2; color=y)
                         end
 
                         if gethostname() == "anaxagoras"
