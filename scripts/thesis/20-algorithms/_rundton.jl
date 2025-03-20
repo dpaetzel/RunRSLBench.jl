@@ -78,9 +78,11 @@ function doit(
 
     dgp, dgpmeta = loaddgp(idx_dgp; shuffledgps)
 
+    nreps = 3
     ntrain = 3
     ntest = 3
-    nreps = 3
+
+    @warn "Use gendatasets from loaddgps.jl"
     # For each config, gen 3 training and 3 test sets (sizes N and 2N).
     seeddata_start = 100
     seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
@@ -90,6 +92,7 @@ function doit(
     @info "ntrain=$ntrain, ntest=$ntest, nreps=$nreps"
     datas_unstdz =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
+    @warn "Gotta make test data larger or doc that same size as N?"
     datas_unstdz_test =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
     N = size(datas_unstdz[1][2][1], 2)

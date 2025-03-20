@@ -1,4 +1,5 @@
 using RunRSLBench.Experiments
+using MLJ
 
 function getdgps(; shuffle=false)
     # 648728 was run on 2025-01-09.
@@ -38,4 +39,37 @@ function loaddgp(idx_dgp; shuffledgps=false)
     @info "Using DGPs from selection at Git commit $git_dgps."
     @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
     return (; dgp, dgpmeta)
+end
+
+function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
+    seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
+    # Make sure used seeds do not overlap.
+    seeddata_test_start = seeddatas[end] + seeddatas_test_offset
+    seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
+    @info "ntrain=$ntrain, ntest=$ntest"
+    datas_unstdz =
+        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
+    @warn "Gotta make test data larger or doc that same size as N?"
+    datas_unstdz_test =
+        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
+    N = size(datas_unstdz[1][2][1], 2)
+    @info "N=$N"
+
+    # We standardize everything with the pooled training data.
+    y_pooled_unstdz = reduce(vcat, [y for (_, (_, y, _)) in datas_unstdz])
+    mach_stdz = machine(Standardizer(), y_pooled_unstdz)
+    MLJ.fit!(mach_stdz; verbosity=0)
+
+    datas = []
+    for (s, (X, y, M)) in datas_unstdz
+        local y_stdz = MLJ.transform(mach_stdz, y)
+        push!(datas, (s, (X, y_stdz, M)))
+    end
+    datas_test = []
+    for (s, (X, y, M)) in datas_unstdz_test
+        local y_stdz = MLJ.transform(mach_stdz, y)
+        push!(datas_test, (s, (X, y_stdz, M)))
+    end
+
+    return (; datas, datas_test)
 end
