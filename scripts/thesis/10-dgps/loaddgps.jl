@@ -26,6 +26,11 @@ function loaddgp(idx_dgp; shuffledgps=false)
     # Load the DGP.
     (; dgps, git_dgps) = getdgps(; shuffle=shuffledgps)
     row_dgp = dgps[idx_dgp, :]
+    @info "Loading DGP with index $idx_dgp …"
+    return loaddgp(row_dgp, git_dgps)
+end
+
+function loaddgp(row_dgp::DataFrameRow, git_dgps::String)
     dgp = row_dgp.dgp
 
     # Brace yourself for some ugly code.
@@ -37,7 +42,7 @@ function loaddgp(idx_dgp; shuffledgps=false)
     dgpmeta = NamedTuple(dgpmeta)
 
     @info "Using DGPs from selection at Git commit $git_dgps."
-    @info "DGP with index $idx_dgp corresponds to condset with SHA $(dgpmeta.sha_condset)."
+    @info "DGP corresponds to condset with SHA $(dgpmeta.sha_condset)."
     return (; dgp, dgpmeta)
 end
 
