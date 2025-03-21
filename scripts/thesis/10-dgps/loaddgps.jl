@@ -54,7 +54,6 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     @info "ntrain=$ntrain, ntest=$ntest"
     datas_unstdz =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
-    @warn "Gotta make test data larger or doc that same size as N?"
     datas_unstdz_test =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
     N = size(datas_unstdz[1][2][1], 2)

@@ -71,6 +71,8 @@ randomwalks jobid idxdgps: (setup jobid)
 analyse_N jobid: (setup jobid)
     julia --project=. scripts/thesis/10-dgps/analyse_N.jl
 
+simulate_rand_model_maes jobid: (setup jobid)
+    julia --project=. scripts/thesis/10-dgps/simulate_rand_model_maes.jl
 
 # Fetch the latest simulation results.
 fetch:

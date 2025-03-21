@@ -24,7 +24,7 @@ using RunRSLBench.Plots
 
 include("loaddgps.jl")
 
-const dpath_simulateall = datadir("10-dgps", "analyse_mae_scaling")
+const dpath_simulateall = datadir("10-dgps", "rand_model_maes")
 
 mae(y, yhat) = mean(abs.(y .- yhat))
 
@@ -32,56 +32,13 @@ function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
 
-# TODO Extract this to RSLModels.Intervals
-function fixcondset!(condset, X; minincl=2)
-    DX = dimensions(condset[1])
-    # Check M for being problematic (i.e. having rules that match less than 2
-    # points).
-    M = elemof(X, condset)
-    nmatchs = count.(eachcol(M))
-    if any(nmatchs .< 2)
-        # Indices of the problematic conds.
-        idxs = findall(nmatchs .< 2)
-        for idx in idxs
-            cond = condset[idx]
-            # It may happen that more than one fix is required because the
-            # interval matches 0 points at first.
-            while count(elemof(X, cond)) < 2
-                vol = Intervals.volume(cond)
-                # Lower and upper bounds if the respective point in X would be
-                # included.
-                lbounds = min.(cond.lbound, X)
-                ubounds = max.(cond.ubound, X)
-                vols = vec(prod(ubounds .- lbounds; dims=1))
-                delta_vols = vols .- vol
-                # Have to filter out 0 deltas because those points lie in the cond
-                # already.
-                (_, idx_min) = findmin(x -> iszero(x) ? Inf : x, delta_vols)
-                # We have to force the bounds to be closed now because of the newly
-                # matched point lying *on* the bound.
-                cond = Intervals.Interval(
-                    lbounds[:, idx_min],
-                    ubounds[:, idx_min];
-                    lopen=falses(DX),
-                    uopen=falses(DX),
-                    isdefault=cond.isdefault,
-                )
-            end
-
-            condset[idx] = cond
-        end
-    end
-    return condset
-end
-
 """
 Get a random condset covering `X` with coverage rate at least
 `rate_coverage_min`.
 """
 function getcondset(rng, X, rate_coverage_min)
-    @warn "I changed the `mean_beta` distribution here!"
     DX = size(X, 1)
-    mean_beta = Float32(rand(rng, Uniform(0.1f0, 0.9f0)))
+    mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
     rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
     spread_min = Float32(rand(rng, Uniform(0.0f0, 0.5f0)))
 
@@ -107,10 +64,8 @@ end
 julia> simulate(loaddgp(99)...)
 ```
 """
-function simulate(dgp, dgpmeta)
+function simulate(rngmodels, dgp, dgpmeta)
     nmodels = 30
-
-    rngmodels = Random.Xoshiro(31)
 
     DX = dgpmeta.DX
     K = dgpmeta.K
@@ -196,13 +151,13 @@ function simulate(dgp, dgpmeta)
     return (df_dgp, df, df_naive)
 end
 
-function simulategroup(key, group, git_dgps)
+function simulategroup(rngmodels, key, group, git_dgps)
     dfall = DataFrame()
     dfall_dgp = DataFrame()
     dfall_naive = DataFrame()
     for row in eachrow(group)
         dgp, dgpmeta = loaddgp(row, git_dgps)
-        (df_dgp, df, df_naive) = simulate(dgp, dgpmeta)
+        (df_dgp, df, df_naive) = simulate(rngmodels, dgp, dgpmeta)
         append!(dfall, df)
         append!(dfall_naive, df_naive)
         append!(dfall_dgp, df_dgp)
@@ -218,9 +173,15 @@ end
 function simulateall()
     df, git_dgps = getdgps()
 
-    @showprogress for (key, group) in
-                      pairs(@groupby df [:DX, :rate_coverage_min, :K])
-        simulategroup(key, group, git_dgps)
+    rngmodels = Random.Xoshiro(31)
+
+    # Shuffle here for a better ETA.
+    @showprogress for (key, group) in (pairs((@groupby shuffle(df) [
+        :DX,
+        :rate_coverage_min,
+        :K,
+    ])))
+        simulategroup(rngmodels, key, group, git_dgps)
     end
 
     return nothing
