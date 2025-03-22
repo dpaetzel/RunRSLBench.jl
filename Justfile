@@ -60,6 +60,11 @@ gendgps jobid: (setup jobid)
         scripts/thesis/10-dgps/gendgps.jl {{jobid}}
 
 
+gendatasets jobid: (setup jobid)
+    julia --project=. \
+        scripts/thesis/10-dgps/gendatasets.jl
+
+
 rundton alg variant idx name_run: (setup name_run)
     julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
@@ -71,8 +76,10 @@ randomwalks jobid idxdgps: (setup jobid)
 analyse_N jobid: (setup jobid)
     julia --project=. scripts/thesis/10-dgps/analyse_N.jl
 
+
 simulate_rand_model_maes jobid: (setup jobid)
     julia --project=. scripts/thesis/10-dgps/simulate_rand_model_maes.jl
+
 
 # Fetch the latest simulation results.
 fetch:

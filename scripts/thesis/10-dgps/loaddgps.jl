@@ -1,5 +1,22 @@
-using RunRSLBench.Experiments
 using MLJ
+using RSLModels.Models
+using Random
+using Serialization
+
+using RunRSLBench.Experiments
+
+function fpath_datasets(dgp, dgpmeta)
+    return datadir(
+        "10-dgps",
+        "datasets",
+        savename(
+            "datasets",
+            (; dgpmeta.seeddgp, dgpmeta.git, dgpmeta.sha_condset),
+            "jls";
+            connector="__",
+        ),
+    )
+end
 
 function getdgps(; shuffle=false)
     # 648728 was run on 2025-01-09.
@@ -47,17 +64,17 @@ function loaddgp(row_dgp::DataFrameRow, git_dgps::String)
 end
 
 function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
+    @info "⏳ Generating $ntrain training and $ntest test datas sets " *
+          "for DGP with DX=$(dimensions(dgp)) …"
     seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
     # Make sure used seeds do not overlap.
     seeddata_test_start = seeddatas[end] + seeddatas_test_offset
     seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
-    @info "ntrain=$ntrain, ntest=$ntest"
     datas_unstdz =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
     datas_unstdz_test =
         [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
     N = size(datas_unstdz[1][2][1], 2)
-    @info "N=$N"
 
     # We standardize everything with the pooled training data.
     y_pooled_unstdz = reduce(vcat, [y for (_, (_, y, _)) in datas_unstdz])
@@ -74,6 +91,7 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
         local y_stdz = MLJ.transform(mach_stdz, y)
         push!(datas_test, (s, (X, y_stdz, M)))
     end
+    @info "✅ Generated datasets, final N is $N"
 
     return (; datas, datas_test)
 end
