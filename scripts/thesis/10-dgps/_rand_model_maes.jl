@@ -75,15 +75,28 @@ function simulate(rngmodels, dgp, dgpmeta)
     df = DataFrame()
     df_dgp = DataFrame()
     df_naive = DataFrame()
-    seedsdata = [100, 101, 102]
 
-    ntrain = 3
-    ntest = 3
-    seeddata_start = 100
-    seeddata_test_offset = 1000
-    (; datas, datas_test) =
-        gendatasets(dgp, ntrain, ntest, seeddata_start, seeddata_test_offset)
+    ntdatasets = try
+        loaddatasets(dgp, dgpmeta)
+    catch e
+        @error "Dataset missing for DGP with " *
+               "condset SHA $(dgpmeta.sha_condset), " *
+               "DGP seed $(dgpmeta.seeddgp) " *
+               "at commit $(dgpmeta.git)!"
+        rethrow()
+    end
+    (;
+        datas,
+        datas_test,
+        ntrain,
+        ntest,
+        seeddata_start,
+        seeddata_test_offset,
+    ) = ntdatasets
 
+    seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
+
+    @info "⏳ Fitting $(ntrain * nmodels) random condset models …"
     # Fit `nmodels` models to each of `ntrain` datasets.
     models = Matrix{Models.Model}(undef, ntrain, nmodels)
     models_naive = Dict(seeddata => mean(y) for (seeddata, (X, y, M)) in datas)
@@ -95,9 +108,10 @@ function simulate(rngmodels, dgp, dgpmeta)
             models[idxdata, idxmodel], _ = fitmodel(condset, X, y)
         end
     end
+    @info "✅ Fitted models."
 
-    # Eval each model on each test dataset.
-    for data_test in datas
+    @info "⏳ Eval'ing random condset, mean and DGP models …"
+    for data_test in datas_test
         (seeddata_test, (X_test, y_test, _)) = data_test
 
         push!(
@@ -133,7 +147,7 @@ function simulate(rngmodels, dgp, dgpmeta)
                 push!(
                     df,
                     (;
-                        seeddata=seedsdata[idxdata],
+                        seeddata=seeddatas[idxdata],
                         seeddata_test,
                         nmodel=idxmodel,
                         K=nrules_ndef(model),
@@ -148,6 +162,8 @@ function simulate(rngmodels, dgp, dgpmeta)
             end
         end
     end
+    @info "✅ Eval'ed models."
+
     return (df_dgp, df, df_naive)
 end
 
@@ -181,6 +197,7 @@ function simulateall()
         :rate_coverage_min,
         :K,
     ])))
+        @show key
         simulategroup(rngmodels, key, group, git_dgps)
     end
 

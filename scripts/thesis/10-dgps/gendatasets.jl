@@ -24,6 +24,8 @@ end
             seeddata_start,
             seeddata_test_offset,
         )
+        # The next statement should rather be a `savedataset` in `loaddgps.jl`,
+        # I guess.
         safesave(
             fpath_datasets(dgp, dgpmeta),
             (;

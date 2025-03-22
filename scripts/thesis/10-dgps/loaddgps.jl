@@ -91,7 +91,16 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
         local y_stdz = MLJ.transform(mach_stdz, y)
         push!(datas_test, (s, (X, y_stdz, M)))
     end
-    @info "✅ Generated datasets, final N is $N"
+    @info "✅ Generated datasets, final N is $N."
 
     return (; datas, datas_test)
+end
+
+function loaddatasets(dgp, dgpmeta)
+    fpath = fpath_datasets(dgp, dgpmeta)
+    @info "⏳ Loading datasets from disk, file size is " *
+          "$(round(Int, stat(fpath).size / 1024 / 1024)) MB …"
+    out = deserialize(fpath)
+    @info "✅ Loaded dataset from disk."
+    return out
 end
