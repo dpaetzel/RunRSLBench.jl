@@ -84,8 +84,8 @@ simulate_rand_model_maes jobid: (setup jobid)
 # Fetch the latest simulation results.
 fetch:
     @# Make sure that we don't mess up existing files.
-    fd --type f . data --exec chmod a-w '{}'
+    find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
     @# Abuse my own root access for faster transfers.
     rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps
     @# Make sure that we don't mess up existing files.
-    fd --type f . data --exec chmod a-w '{}'
+    find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
