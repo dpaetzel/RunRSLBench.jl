@@ -17,7 +17,7 @@ end
     @showprogress for row in shuffle(eachrow(dgps))
         (; dgp, dgpmeta) = loaddgp(row, git_dgps)
 
-        (; datas, datas_test) = gendatasets(
+        out = gendatasets(
             dgp,
             ntrain,
             ntest,
@@ -28,14 +28,15 @@ end
         # I guess.
         safesave(
             fpath_datasets(dgp, dgpmeta),
-            (;
-                dgpmeta,
-                datas,
-                datas_test,
-                ntrain,
-                ntest,
-                seeddata_start,
-                seeddata_test_offset,
+            merge(
+                (;
+                    dgpmeta,
+                    ntrain,
+                    ntest,
+                    seeddata_start,
+                    seeddata_test_offset,
+                ),
+                out,
             ),
         )
         @info "✅ Wrote dataset to disk"

@@ -106,7 +106,33 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     end
     @info "✅ Evaluated DGP MAE and RMSE on test datasets."
 
-    return (; datas, datas_test, maes_dgp, rmses_dgp)
+    # The standardizer is returned as well just in case it is required in the
+    # end (e.g. if at a later stage output from the DGP is produced, it has to
+    # be transformed before being on the same scale as the datasets).
+    #
+    # `serializable` is required because the machine otherwise contains training
+    # data etc. which may be not very stable. The machine can be made usable
+    # again using `restore!`. See
+    # https://juliaai.github.io/MLJ.jl/dev/machines/#Using-an-arbitrary-serializer
+    #
+    # MLJ.transform(
+    #     restore!(serializable(mach_stdz)),
+    #     datas_unstdz_test[1][2][2],
+    # ) == datas_test[1][2][2]
+    #
+    # Note that, unfortunately, `serializable(mach_stdz) !=
+    # serializable(mach_stdz)` which means that to test determinism, we have to
+    # compare as
+    #
+    # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz) ==
+    # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz)
+    return (;
+        datas,
+        datas_test,
+        maes_dgp,
+        rmses_dgp,
+        mach_stdz=serializable(mach_stdz),
+    )
 end
 
 function loaddatasets(dgp, dgpmeta)
