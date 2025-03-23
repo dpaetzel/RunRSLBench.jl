@@ -1,4 +1,5 @@
 using Comonicon
+using DrWatson
 
 include("loaddgps.jl")
 
@@ -35,6 +36,7 @@ end
                     ntest,
                     seeddata_start,
                     seeddata_test_offset,
+                    gitcommit=gitdescribe(),
                 ),
                 out,
             ),

@@ -1,3 +1,4 @@
+using DrWatson
 using MLJ
 using RSLModels.Models
 using Random
@@ -11,7 +12,15 @@ function fpath_datasets(dgp, dgpmeta)
         "datasets",
         savename(
             "datasets",
-            (; dgpmeta.seeddgp, dgpmeta.git, dgpmeta.sha_condset),
+            tag!(
+                Dict(
+                    pairs((;
+                        dgpmeta.seeddgp,
+                        gitdgp=dgpmeta.git,
+                        dgpmeta.sha_condset,
+                    )),
+                ),
+            ),
             "jls";
             connector="__",
         ),
