@@ -23,5 +23,5 @@ echo hostname=$(hostname)
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just gendatasets ${SLURM_JOB_ID}
+    just genalldatasets ${SLURM_JOB_ID}
 "

@@ -93,7 +93,20 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     end
     @info "✅ Generated datasets, final N is $N."
 
-    return (; datas, datas_test)
+    @info "⏳ Evaluating DGP MAE and RMSE on test datasets …"
+    maes_dgp = Dict()
+    rmses_dgp = Dict()
+    for (seedtest, (X_test, y_test, _)) in datas_test
+        y_test_pred_dgp = output_mean(dgp, X_test)
+        # Have to apply the standardization transformation to unstandardized DGP
+        # outputs.
+        y_test_pred_dgp_stdz = MLJ.transform(mach_stdz, y_test_pred_dgp)
+        maes_dgp[seedtest] = mae(y_test_pred_dgp_stdz, y_test)
+        rmses_dgp[seedtest] = rmse(y_test_pred_dgp_stdz, y_test)
+    end
+    @info "✅ Evaluated DGP MAE and RMSE on test datasets."
+
+    return (; datas, datas_test, maes_dgp, rmses_dgp)
 end
 
 function loaddatasets(dgp, dgpmeta)

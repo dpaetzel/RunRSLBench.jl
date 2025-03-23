@@ -60,9 +60,9 @@ gendgps jobid: (setup jobid)
         scripts/thesis/10-dgps/gendgps.jl {{jobid}}
 
 
-gendatasets jobid: (setup jobid)
+genalldatasets jobid: (setup jobid)
     julia --project=. \
-        scripts/thesis/10-dgps/gendatasets.jl
+        scripts/thesis/10-dgps/genalldatasets.jl
 
 
 rundton alg variant idx name_run: (setup name_run)
