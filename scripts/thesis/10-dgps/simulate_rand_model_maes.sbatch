@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #SBATCH --partition=cpu-prio
-#SBATCH --mem-per-cpu=50G
-#SBATCH --cpus-per-task=2
+#SBATCH --mem-per-cpu=4G
+#SBATCH --cpus-per-task=6
 #SBATCH --time=4-00:00:00
+#SBATCH --array=1-20
 #SBATCH --output=output/%x-%A-%a.txt
 
 
@@ -18,10 +19,20 @@ echo "SLURM_JOB_ID=${SLURM_JOB_ID}"
 echo hostname=$(hostname)
 
 
+# Get the array task ID from the Slurm array.
+idx_task=$SLURM_ARRAY_TASK_ID
+
+
+nworkers=$((SLURM_CPUS_PER_TASK - 1))
+ngroups=10
+idxstart=$(((idx_task - 1) * ngroups + 1))
+echo nworkers=$nworkers ngroups=$ngroups idxstart=$idxstart
+
+
 # Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
 # Default mode of `srun` is to make all env vars available to the process so
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just simulate_rand_model_maes ${SLURM_JOB_ID}
+    simulate_rand_model_maes $nworkers $n_groups $idx_start
 "

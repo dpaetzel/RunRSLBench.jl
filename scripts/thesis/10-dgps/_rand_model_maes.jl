@@ -194,6 +194,30 @@ function simulategroup(rngmodels, key, group, git_dgps)
     @info "Saved."
 end
 
+"""
+Variant of `simulategroup` that goes by an integer group index (suitable for
+Slurm parallelization).
+"""
+function simulategroup(idxgroup)
+    df, git_dgps = getdgps()
+    # Shuffle (but deterministically!) for better time estimates. Cannot shuffle
+    # `GroupedDataFrame`s, thus shuffle the data in the first place.
+    shuffle!(Random.Xoshiro(1), df)
+    groups = groupby(df, [:DX, :rate_coverage_min, :K])
+
+    # Deterministically generate a seed for this group's simulation.
+    rngseed = Random.Xoshiro(31)
+    seed = rand(rngseed, 0:typemax(Int), idxgroup)[end]
+
+    # `GroupedDataFrame`s can only be indexed by key.
+    key = keys(groups)[idxgroup]
+    @info "Simulating random model performances for DGP group with " *
+          "DX=$(key.DX), rcm=$(key.rate_coverage_min), K=$(key.K)"
+    simulategroup(Random.Xoshiro(seed), key, groups[key], git_dgps)
+
+    return nothing
+end
+
 function simulateall()
     df, git_dgps = getdgps()
 
