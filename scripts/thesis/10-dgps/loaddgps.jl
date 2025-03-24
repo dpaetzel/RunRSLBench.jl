@@ -157,7 +157,8 @@ function loaddatasets(dgp, dgpmeta)
     git = "d2fa771cfd836b36f63bd6d6733f9c352ffae200"
 
     fpath = fpath_datasets(dgp, dgpmeta; git)
-    @info "⏳ Loading datasets from disk, file size is " *
+    @info "⏳ Loading datasets from disk (created at Git commit " *
+          "$(first(git, 8))), file size is " *
           "$(round(Int, stat(fpath).size / 1024 / 1024)) MB …"
     out = deserialize(fpath)
     @info "✅ Loaded dataset from disk."

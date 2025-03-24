@@ -206,7 +206,8 @@ function simulateall()
         :rate_coverage_min,
         :K,
     ])))
-        @show key
+        @info "Simulating random model performances for DGP group with " *
+              "DX=$(key.DX), rcm=$(key.rate_coverage_min), K=$(key.K)"
         simulategroup(rngmodels, key, group, git_dgps)
     end
 
