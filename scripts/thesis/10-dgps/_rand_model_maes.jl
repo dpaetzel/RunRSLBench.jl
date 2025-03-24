@@ -65,7 +65,7 @@ julia> simulate(loaddgp(99)...)
 ```
 """
 function simulate(rngmodels, dgp, dgpmeta)
-    nmodels = 30
+    nmodels = 100
 
     DX = dgpmeta.DX
     K = dgpmeta.K
