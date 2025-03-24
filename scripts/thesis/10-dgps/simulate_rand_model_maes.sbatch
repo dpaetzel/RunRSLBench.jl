@@ -3,7 +3,7 @@
 #SBATCH --mem-per-cpu=4G
 #SBATCH --cpus-per-task=6
 #SBATCH --time=4-00:00:00
-#SBATCH --array=1-20
+#SBATCH --array=1-10
 #SBATCH --output=output/%x-%A-%a.txt
 
 
@@ -27,7 +27,9 @@ idxtask=$SLURM_ARRAY_TASK_ID
 
 
 nworkers=$((SLURM_CPUS_PER_TASK - 1))
-ngroups=10
+# We have a total of 200/5 = 40 groups. `ngroups` is how many should run within
+# each Slurm array task.
+ngroups=$((40 / SLURM_ARRAY_TASK_COUNT))
 idxstart=$(((idxtask - 1) * ngroups + 1))
 echo nworkers=$nworkers ngroups=$ngroups idxstart=$idxstart
 
