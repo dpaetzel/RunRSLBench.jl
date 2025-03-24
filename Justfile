@@ -15,7 +15,7 @@ repl:
 # | pv | tar --directory=data-new --extract --gzip --file=- data
 
 # Make sure this project's Julia environment is all set up.
-setup name_run:
+setup:
     #!/usr/bin/env fish
     # Threadsafe(r than the default). This may be run more than once in parallel
     # by Slurm.
@@ -35,7 +35,7 @@ setup name_run:
     echo "Relinquished lock $fpath_lock."
 
 
-gencondsets DX rcm jobid="": (setup jobid)
+gencondsets DX rcm jobid="": setup
     #!/usr/bin/env bash
     # Set to default value of 3 if not set (need at least 2 processes for
     # sampling and writing files).
@@ -45,7 +45,7 @@ gencondsets DX rcm jobid="": (setup jobid)
         scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
 
 
-gencondsets_fabs DX rcm jobid="": (setup jobid)
+gencondsets_fabs DX rcm jobid="": setup
     #!/usr/bin/env bash
     # Set to default value of 3 if not set (need at least 2 processes for
     # sampling and writing files).
@@ -55,25 +55,25 @@ gencondsets_fabs DX rcm jobid="": (setup jobid)
         scripts/thesis/10-dgps/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
 
 
-gendgps jobid: (setup jobid)
+gendgps jobid: setup
     julia --project=. \
         scripts/thesis/10-dgps/gendgps.jl {{jobid}}
 
 
-genalldatasets jobid: (setup jobid)
+genalldatasets jobid: setup
     julia --project=. \
         scripts/thesis/10-dgps/genalldatasets.jl
 
 
-rundton alg variant idx name_run: (setup name_run)
+rundton alg variant idx name_run: setup
     julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
 
-randomwalks jobid idxdgps: (setup jobid)
+randomwalks jobid idxdgps: setup
     julia --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
 
 
-analyse_N jobid: (setup jobid)
+analyse_N jobid: setup
     julia --project=. scripts/thesis/10-dgps/analyse_N.jl
 
 
