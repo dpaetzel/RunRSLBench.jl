@@ -6,13 +6,21 @@ using Serialization
 
 using RunRSLBench.Experiments
 
-function fpath_datasets(dgp, dgpmeta)
+function fpath_datasets(dgp, dgpmeta; git=nothing)
+    addgit(dict) =
+        if isnothing(git)
+            tag!(dict)
+        else
+            dict[:gitcommit] = git
+            dict
+        end
+
     return datadir(
         "10-dgps",
         "datasets",
         savename(
             "datasets",
-            tag!(
+            addgit(
                 Dict(
                     pairs((;
                         dgpmeta.seeddgp,
@@ -145,7 +153,10 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
 end
 
 function loaddatasets(dgp, dgpmeta)
-    fpath = fpath_datasets(dgp, dgpmeta)
+    # This was the commit at which the datasets where created.
+    git = "d2fa771cfd836b36f63bd6d6733f9c352ffae200"
+
+    fpath = fpath_datasets(dgp, dgpmeta; git)
     @info "⏳ Loading datasets from disk, file size is " *
           "$(round(Int, stat(fpath).size / 1024 / 1024)) MB …"
     out = deserialize(fpath)
