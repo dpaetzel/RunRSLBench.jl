@@ -17,8 +17,7 @@ using RSLModels.Models
 using RSLModels.Intervals
 
 using RunRSLBench.Plots
-
-include("loaddgps.jl")
+using RunRSLBench.Experiments
 
 function DrWatson._wsave(filename, fig::Figure, args...; kwargs...)
     return CairoMakie.save(filename, fig)

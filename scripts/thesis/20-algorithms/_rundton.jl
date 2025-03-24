@@ -21,8 +21,6 @@ using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 using RunRSLBench.Utils
 
-include("../10-dgps/loaddgps.jl")
-
 include("configdt.jl")
 include("configdtregressor.jl")
 include("configmga.jl")

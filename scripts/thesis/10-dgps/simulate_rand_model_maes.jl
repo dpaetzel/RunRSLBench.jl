@@ -1,6 +1,6 @@
 using Comonicon
 
-include("_rand_model_maes.jl")
+using RunRSLBench.Experiments
 
 @main function main()
     simulateall()

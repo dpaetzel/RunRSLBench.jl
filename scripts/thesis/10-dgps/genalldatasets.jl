@@ -1,7 +1,8 @@
 using Comonicon
 using DrWatson
+using Random
 
-include("loaddgps.jl")
+using RunRSLBench.Experiments
 
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)

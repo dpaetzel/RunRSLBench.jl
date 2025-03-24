@@ -22,8 +22,7 @@ using RSLModels.Models
 using RSLModels.Utils
 
 using RunRSLBench.Plots
-
-include("loaddgps.jl")
+using RunRSLBench.Experiments
 
 const dpath_simulateall = datadir("10-dgps", "rand_model_maes")
 
