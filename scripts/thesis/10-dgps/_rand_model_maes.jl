@@ -10,6 +10,7 @@ using DataFramesMeta
 using Distributions
 using DrWatson
 using LandscapeSimple
+using MLJ
 using ProgressMeter
 using Random
 using Serialization
@@ -92,8 +93,10 @@ function simulate(rngmodels, dgp, dgpmeta)
         ntest,
         seeddata_start,
         seeddata_test_offset,
+        mach_stdz,
     ) = ntdatasets
-
+    # Unlock `mach_stdz` so it can be used.
+    mach_stdz = restore!(mach_stdz)
     seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
 
     @info "⏳ Fitting $(ntrain * nmodels) random condset models …"
@@ -114,11 +117,14 @@ function simulate(rngmodels, dgp, dgpmeta)
     for data_test in datas_test
         (seeddata_test, (X_test, y_test, _)) = data_test
 
+        # Note that DGP output has to be transformed because y_test was
+        # transformed during data generation.
+        y_pred = MLJ.transform(mach_stdz, output_mean(dgp, X_test))
         push!(
             df_dgp,
             (;
                 seeddata_test,
-                mae=mae(output_mean(dgp, X_test), y_test),
+                mae=mae(y_pred, y_test),
                 dgpmeta.sha_condset,
                 dgpmeta.seeddgp,
                 DX,
@@ -151,6 +157,9 @@ function simulate(rngmodels, dgp, dgpmeta)
                         seeddata_test,
                         nmodel=idxmodel,
                         K=nrules_ndef(model),
+                        # Note that model output must not be transformed because
+                        # local models where fitted to y which was already
+                        # transformed during data generation.
                         mae=mae(output_mean(model, X_test), y_test),
                         dgpmeta.sha_condset,
                         dgpmeta.seeddgp,
