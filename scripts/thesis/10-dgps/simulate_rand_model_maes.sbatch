@@ -7,6 +7,9 @@
 #SBATCH --output=output/%x-%A-%a.txt
 
 
+set -euo pipefail
+
+
 if [ -n "$(git status --porcelain)" ]; then
     printf "Dirty "
 else
@@ -20,12 +23,12 @@ echo hostname=$(hostname)
 
 
 # Get the array task ID from the Slurm array.
-idx_task=$SLURM_ARRAY_TASK_ID
+idxtask=$SLURM_ARRAY_TASK_ID
 
 
 nworkers=$((SLURM_CPUS_PER_TASK - 1))
 ngroups=10
-idxstart=$(((idx_task - 1) * ngroups + 1))
+idxstart=$(((idxtask - 1) * ngroups + 1))
 echo nworkers=$nworkers ngroups=$ngroups idxstart=$idxstart
 
 
@@ -34,5 +37,5 @@ echo nworkers=$nworkers ngroups=$ngroups idxstart=$idxstart
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    simulate_rand_model_maes $nworkers $n_groups $idx_start
+    simulate_rand_model_maes $nworkers $ngroups $idxstart
 "
