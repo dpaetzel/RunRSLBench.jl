@@ -237,7 +237,71 @@ function simulateall()
     return nothing
 end
 
+function analyse(fpath)
+    (; key, dfall_dgp, dfall, dfall_naive) = deserialize(fpath)
+    createplots(dfall_dgp, dfall, dfall_naive)
+    return nothing
+end
+
+"""
+Create plots for a group of similar (in some sense) DGPs.
+"""
 function createplots(df_dgp, df, df_naive)
+    set_mytheme!()
+
+    fig = Figure(; size=(600, 300))
+    ax_ecdf = Axis(fig[1, 1])
+    ax_density = Axis(fig[1, 2]; yticksvisible=false)
+    colors = Makie.wong_colors()
+    groups = @groupby df [:sha_condset, :seeddgp]
+
+    for (idx, (key, group)) in enumerate(pairs(groups))
+        @show key
+        for seeddata in unique(group.seeddata)
+            @show seeddata
+            df_seeddata = (@subset group :seeddata .== seeddata)
+            ecdfplot!(ax_ecdf, df_seeddata.mae; color=colors[idx])
+            density!(
+                ax_density,
+                df_seeddata.mae;
+                color=(colors[idx], 0.3),
+                offset=-idx * 20,
+                # Default is Silverman's rule.
+                # bandwidth=0.007,
+            )
+
+            # Add naive model performance.
+            df_naive_seeddata = (@subset df_naive :seeddata .== seeddata .&&
+                              :sha_condset .== key.sha_condset .&&
+                              :seeddgp .== key.seeddgp)
+            # Add all `ntrain` many naive models and their respective `ntest`
+            # performances to the ECDF plot as a vague highly transparent line.
+            vlines!(
+                ax_ecdf,
+                df_naive_seeddata.mae;
+                color=(colors[idx], 0.2),
+                linewidth=1,
+            )
+            # Add the mean of the `ntrain * ntest` naive model performances.
+            vlines!(
+                ax_ecdf,
+                mean(df_naive_seeddata.mae);
+                color=colors[idx],
+                linewidth=1,
+            )
+        end
+    end
+    for ax in [ax_ecdf, ax_density]
+        @error "Have to add the df_dgp.mae but only after finishing the runs with the proper scaling"
+        # vlines!(ax, df_dgp.mae; color=:grey, linestyle=:dash)
+    end
+    display(fig)
+    println()
+
+    return nothing
+end
+
+function createplots_onedgp(df_dgp, df, df_naive)
     fig = Figure(; size=(600, 300))
     ax_ecdf = Axis(fig[1, 1])
     ax_density = Axis(fig[1, 2])
