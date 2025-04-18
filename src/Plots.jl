@@ -163,6 +163,8 @@ function Makie.plot!(
     bestx = pfront.bestx[]
     besty = pfront.besty[]
     marker = pfront.marker[]
+    markerdom = pfront.markerdom[]
+    color = pfront.color[]
 
     # Sort for later stairs plot.
     perm = sortperm(x)
@@ -175,22 +177,28 @@ function Makie.plot!(
     # Set of indexes into `vs` that point to non-dominated objects.
     dominated_ = dominated(vs)
 
-    sct = scatter!(pfront, x[.!dominated_], y[.!dominated_]; marker=marker)
+    sct = scatter!(
+        pfront,
+        x[.!dominated_],
+        y[.!dominated_];
+        marker=marker,
+        color=color,
+    )
     stairs!(
         pfront,
         x[.!dominated_],
         y[.!dominated_];
         step=:post,
-        color=sct.color,
+        color=color,
         linestyle=:dash,
     )
     scatter!(
         pfront,
         x[dominated_],
         y[dominated_];
-        marker=marker,
+        marker=markerdom,
+        color=color,
         alpha=0.5,
-        color=sct.color,
     )
 
     if !isnothing(bestx) && !isnothing(besty)
@@ -214,6 +222,8 @@ function AOG.aesthetic_mapping(::Type{ParetoFront}, ::AOG.Normal, ::AOG.Normal)
         :bestx => AesParetoBest,
         :besty => AesParetoBest,
         :marker => AOG.AesMarker,
+        :color => AOG.AesColor,
+        :markerdom => AOG.AesMarker,
     ])
 end
 
