@@ -52,7 +52,7 @@ function getcondset(rng, X, rate_coverage_min)
         params_spread=(; a=dist.α, b=dist.β),
         spread_min=spread_min,
         usemmap=false,
-        n_intervals_max=10,
+        n_intervals_max=40,
     )
     fixcondset!(condset, X; minincl=2)
 
