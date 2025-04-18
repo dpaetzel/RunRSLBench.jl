@@ -1,5 +1,7 @@
 module Plots
 
+using CairoMakie
+
 using RunRSLBench.Experiments
 
 export args_poly_condset,
@@ -105,5 +107,120 @@ function plotvsdgp(dgp, condset)
     # end
     return fig
 end
+
+function dominates(va, vb; compare=(<))
+    # Ensure the input vectors have the same length.
+    if length(va) != length(vb)
+        throw(ArgumentError("Vectors must have the same length"))
+    end
+
+    for (a, b) in zip(va, vb)
+        if !compare(a, b)
+            return false
+        end
+    end
+    return true
+end
+
+"""
+`vs[.!dominated(vs)]` are the non-dominated items in `vs`. This function returns
+a `BitVector` that indexes into `vs` and that is 1 for each dominated item.
+"""
+function dominated(vs; compare=(<))
+    # Set of indexes into `vs` that point to non-dominated objects.
+    domd = falses(length(vs))
+    # Go over all indexes.
+    for idxa in 1:length(vs)
+        # Check whether the object at this index is dominated.
+        for idxb in 1:length(vs)
+            if idxa == idxb || domd[idxa]
+                continue
+            elseif dominates(vs[idxb], vs[idxa]; compare=compare)
+                domd[idxa] = true
+            end
+        end
+    end
+    return domd
+end
+
+@recipe(ParetoFront) do scene
+    return Attributes(;
+        bestx=nothing,
+        besty=nothing,
+        compare=(<),
+        marker=:auto,
+    )
+end
+
+function Makie.plot!(
+    pfront::ParetoFront{
+        <:Tuple{AbstractVector{<:Real},AbstractVector{<:Real}},
+    },
+)
+    x = pfront[1][]
+    y = pfront[2][]
+    compare = pfront.compare[]
+    bestx = pfront.bestx[]
+    besty = pfront.besty[]
+    marker = pfront.marker[]
+
+    # Sort for later stairs plot.
+    perm = sortperm(x)
+    x = x[perm]
+    y = y[perm]
+
+    # 2D vectors that represent the objects' values in the 2 dimensions.
+    vs = collect(zip(x, y))
+
+    # Set of indexes into `vs` that point to non-dominated objects.
+    dominated_ = dominated(vs)
+
+    sct = scatter!(pfront, x[.!dominated_], y[.!dominated_]; marker=marker)
+    stairs!(
+        pfront,
+        x[.!dominated_],
+        y[.!dominated_];
+        step=:post,
+        color=sct.color,
+        linestyle=:dash,
+    )
+    scatter!(
+        pfront,
+        x[dominated_],
+        y[dominated_];
+        marker=marker,
+        alpha=0.5,
+        color=sct.color,
+    )
+
+    if !isnothing(bestx) && !isnothing(besty)
+        # Most of the time this is a single value repeated often but just be careful.
+        bestxy = unique(zip(bestx, besty))
+        # `unzip`, see https://stackoverflow.com/a/53645744 .
+        bestx, besty =
+            map(x -> getfield.(bestxy, x), fieldnames(eltype(bestxy)))
+        scatter!(pfront, float(bestx), float(besty); marker=marker)
+    end
+
+    return nothing
+end
+
+struct AesParetoBest <: AOG.Aesthetic end
+
+function AOG.aesthetic_mapping(::Type{ParetoFront}, ::AOG.Normal, ::AOG.Normal)
+    return dictionary([
+        1 => AOG.AesX,
+        2 => AOG.AesY,
+        :bestx => AesParetoBest,
+        :besty => AesParetoBest,
+        :marker => AOG.AesMarker,
+    ])
+end
+
+# This passthrough is apparently required, I get a dispatch error otherwise (but
+# I did not found it documented anywhere). (AOG's code does passthrough for
+# `AesContourColor`, `AesABIntercept` and `AesABSlope` as well)
+AOG.full_rescale(data, aes::Type{AesParetoBest}, scale::AOG.ContinuousScale) =
+    data
 
 end
