@@ -32,11 +32,16 @@ function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
 
+const N_INTERVALS_MAX = 40
+
 """
 Get a random condset covering `X` with coverage rate at least
 `rate_coverage_min`.
+
+Regenerate hyperparameters (i.e. start over) if even after `retries_max` retries
+still no condset fulfilling `rate_coverage_min` was found.
 """
-function getcondset(rng, X, rate_coverage_min)
+function getcondset(rng, X, rate_coverage_min; retries_max=5, verbose=0)
     DX = size(X, 1)
     mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
     rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
@@ -45,21 +50,39 @@ function getcondset(rng, X, rate_coverage_min)
     vardist = varfromrate(mean_beta, rate_var_beta)
     dist = fit_moments(Beta, mean_beta, vardist)
 
-    condset, rate_coverage, _ = draw_intervals(
-        rng,
-        DX;
-        rate_coverage_min=rate_coverage_min,
-        params_spread=(; a=dist.α, b=dist.β),
-        spread_min=spread_min,
-        usemmap=false,
-        n_intervals_max=40,
-    )
-    fixcondset!(condset, X; minincl=2)
+    rate_coverage = 0.0f0
+    retries = 0
+    @showprogress enabled = (verbose > 0) for outer retries in 0:retries_max
+        condset, rate_coverage, _ = draw_intervals(
+            rng,
+            DX;
+            rate_coverage_min,
+            params_spread=(; a=dist.α, b=dist.β),
+            spread_min,
+            usemmap=false,
+            n_intervals_max=N_INTERVALS_MAX,
+        )
+        if rate_coverage >= rate_coverage_min
+            verbose <= 0 || @info "Found condset after $retries retries!"
+            fixcondset!(condset, X; minincl=2)
+            return condset
+        end
+    end
 
-    return condset
+    verbose <= 0 ||
+        @info "Retried $retries times, starting over with resampled " *
+              "hyperparameters …"
+    return getcondset(rng, X, rate_coverage_min)
 end
 
 """
+- Evaluate the DGP on each test dataset.
+- Fit a naive model (predicting the mean) on each train dataset and evaluate it
+  on each test dataset.
+- Generate 100 model structures at random, complete them by fitting local models
+  and mixing weights on each of the the training datasets and then evaluate each
+  of those on the test datasets.
+
 ```
 julia> simulate(loaddgp(99)...)
 ```
