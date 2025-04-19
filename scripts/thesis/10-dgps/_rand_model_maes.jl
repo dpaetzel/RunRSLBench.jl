@@ -237,9 +237,114 @@ function simulateall()
     return nothing
 end
 
-function analyse(fpath)
-    (; key, dfall_dgp, dfall, dfall_naive) = deserialize(fpath)
+function analyse(pathresults="data/10-dgps/rand_model_maes/")
+    fnames =
+        filter(fname -> !occursin(r"#\d+\.jls", fname), readdir(pathresults))
+    # We have a total of 200/5 = 40 groups because we run 5 simulations per
+    # Slurm array job.
+    @assert length(fnames) == 40
+
+    dfall_dgp_comb = DataFrame()
+    dfall_comb = DataFrame()
+    dfall_naive_comb = DataFrame()
+    for fname in fnames
+        # fname = fnames[4]
+        fpath = pathresults * "/" * fname
+
+        (; key, dfall_dgp, dfall, dfall_naive) = deserialize(fpath)
+        # Not sure why this is missing but we can fix it easily.
+        dfall_naive[!, :rcm_dgp] .= key.rate_coverage_min
+
+        append!(dfall_dgp_comb, dfall_dgp)
+        append!(dfall_comb, dfall)
+        append!(dfall_naive_comb, dfall_naive)
+    end
+
+    testsetdiffs(dfall_comb)
+
     createplots(dfall_dgp, dfall, dfall_naive)
+    return nothing
+end
+
+"""
+Analyse the MAE difference of models on different test sets.
+"""
+function testsetdiffs(dfall_comb)
+    df_maeranges = @chain dfall_comb begin
+        # Compute for each random model the range of MAEs achieved on the test
+        # datasets.
+        @by [:DX, :K_dgp, :rcm_dgp, :sha_condset, :seeddgp, :seeddata, :nmodel] begin
+            :mae_range = maximum(:mae) - minimum(:mae)
+        end
+        # Get maximum ranges when pooling over the random models.
+        @by [:DX, :K_dgp, :rcm_dgp, :sha_condset, :seeddgp, :seeddata] begin
+            :mae_range_max = maximum(:mae_range)
+        end
+    end
+
+    # Do a sanity check whether pooling over DGPs would be OK. Not sure whether
+    # this is the correct sanity check, though.
+    df_maemax_ranges_per_DXKrcm = @chain df_maeranges begin
+        # Get range of maximum ranges when pooling over the DGPs for each
+        # (DX,K,rcm) combo.
+        @by [:DX, :K_dgp, :rcm_dgp] begin
+            :mae_range_max_range =
+                maximum(:mae_range_max) - minimum(:mae_range_max)
+        end
+        @orderby :mae_range_max_range
+    end
+
+    # Get maximum ranges when pooling over all DGPs in each (DX, K, rcm)
+    # combination.
+    df_maeranges_pooldgpsandtrain = @chain df_maeranges begin
+        @by [:DX, :K_dgp, :rcm_dgp] begin
+            :mae_range_max = maximum(:mae_range_max)
+        end
+        sort
+    end
+
+    @info "Plotting maximum difference between MAE values on different " *
+          "test sets for the same random model."
+
+    fig = Figure()
+    xlabels = unique(df_maeranges_pooldgpsandtrain.DX)
+    ylabels = unique(df_maeranges_pooldgpsandtrain.K_dgp)
+    xticks = (collect(1:length(xlabels)), string.(xlabels))
+    yticks = (collect(1:length(ylabels)), string.(ylabels))
+    ax05 = Axis(
+        fig[1, 1];
+        xticks=xticks,
+        yticks=yticks,
+        xlabel=Plots.pretty(:DX),
+        ylabel=Plots.pretty(:K),
+    )
+    ax08 = Axis(fig[1, 2]; xticks=xticks, yticks=yticks)
+    xlabeltotick = Dict(xlabels .=> (1:length(xlabels)))
+    ylabeltotick = Dict(ylabels .=> (1:length(ylabels)))
+    for (ax, rcm_dgp) in [(ax05, 0.5f0), (ax08, 0.8f0)]
+        df_ = @chain df_maeranges_pooldgpsandtrain begin
+            @subset :rcm_dgp .== rcm_dgp
+            @transform :DX = get.(Ref(xlabeltotick), :DX, 0)
+            @transform :K_dgp = get.(Ref(ylabeltotick), :K_dgp, 0)
+            @select Not(:rcm_dgp)
+        end
+        heatmap!(ax, df_.DX, df_.K_dgp, df_.mae_range_max)
+        for row in eachrow(df_)
+            txtcolor = row.mae_range_max > 0.1 ? :black : :white
+            text!(
+                ax,
+                string(round(row.mae_range_max; sigdigits=2));
+                position=(row.DX, row.K_dgp),
+                color=txtcolor,
+                align=(:center, :center),
+            )
+        end
+    end
+    Label(fig[0, 1], prettyval(:rate_coverage_min)(0.5); tellwidth=false)
+    Label(fig[0, 2], prettyval(:rate_coverage_min)(0.8); tellwidth=false)
+    display(fig)
+    println()
+
     return nothing
 end
 
