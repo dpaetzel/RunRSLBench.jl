@@ -276,6 +276,7 @@ function analyse(pathresults="data/10-dgps/rand_model_maes/")
 
         (; key, dfall_dgp, dfall, dfall_naive) = deserialize(fpath)
         # Not sure why this is missing but we can fix it easily.
+        dfall_dgp[!, :rcm_dgp] .= key.rate_coverage_min
         dfall_naive[!, :rcm_dgp] .= key.rate_coverage_min
 
         append!(dfall_dgp_comb, dfall_dgp)
@@ -283,9 +284,31 @@ function analyse(pathresults="data/10-dgps/rand_model_maes/")
         append!(dfall_naive_comb, dfall_naive)
     end
 
+    @warn "Disable the :K .< N_INTERVALS_MAX filter when we have the new data"
+    @subset! dfall_comb :K .< N_INTERVALS_MAX
+
     testsetdiffs(dfall_comb)
 
-    createplots(dfall_dgp, dfall, dfall_naive)
+    for DX in unique(dfall_comb.DX)
+        for rcm in unique(dfall_comb.rcm_dgp)
+            for K in unique(dfall_comb.K_dgp)
+                dfall_dgp = @subset dfall_dgp_comb :DX .== DX .&&
+                                       :rcm_dgp .== rcm .&&
+                                       :K_dgp .== K
+                dfall = @subset dfall_comb :DX .== DX .&&
+                                   :rcm_dgp .== rcm .&&
+                                   :K_dgp .== K
+                dfall_naive = @subset dfall_naive_comb :DX .== DX .&&
+                                         :rcm_dgp .== rcm .&&
+                                         :K_dgp .== K
+                createplots(dfall_dgp, dfall, dfall_naive)
+            end
+        end
+    end
+
+    Main.@infiltrate
+    error("Infiltrated")
+
     return nothing
 end
 
@@ -371,59 +394,137 @@ function testsetdiffs(dfall_comb)
     return nothing
 end
 
+# y = -log10(1 - x)
+# -y = log10(1 - x)
+# 10^(-y) = 1 - x
+# -10^(-y) = x - 1
+# -10^(-y) + 1 = x
+# let x = 0.4, y = -log10(1 - x), x_ = -10^(-y) + 1
+#     @show x, y, x_
+# end
+const neglog10 = ReversibleScale(
+    x -> -log10(1 - x),
+    x -> -10^(-x) + 1;
+    limits=(0.0f0, 1.0f0 - eps(Float64)),
+    name=:neglog10,
+)
+const neglog = ReversibleScale(
+    x -> -log(1 - x),
+    x -> -exp(-x) + 1;
+    limits=(0.0f0, 1.0f0 - eps(Float64)),
+    name=:neglog,
+)
+
 """
 Create plots for a group of similar (in some sense) DGPs.
 """
 function createplots(df_dgp, df, df_naive)
     set_mytheme!()
 
-    fig = Figure(; size=(600, 300))
-    ax_ecdf = Axis(fig[1, 1])
-    ax_density = Axis(fig[1, 2]; yticksvisible=false)
+    fig1 = Figure(; size=(600, 300))
+    ax_ecdf = Axis(fig1[1, 1])
+    ax_density = Axis(fig1[1, 2]; yticksvisible=false)
+    fig2 = Figure(; size=(600, 300))
+    ax_pareto_medianmae = Axis(
+        fig2[1, 1];
+        yticksvisible=false,
+        xlabel="Median MAE",
+        ylabel=Plots.pretty(:K),
+        # xscale=neglog,
+    )
+    ax_pareto_minmae = Axis(
+        fig2[1, 2];
+        yticksvisible=false,
+        xlabel="Minimum MAE",
+        # xscale=neglog,
+    )
     colors = Makie.wong_colors()
     groups = @groupby df [:sha_condset, :seeddgp]
 
     for (idx, (key, group)) in enumerate(pairs(groups))
-        @show key
         for seeddata in unique(group.seeddata)
-            @show seeddata
-            df_seeddata = (@subset group :seeddata .== seeddata)
-            ecdfplot!(ax_ecdf, df_seeddata.mae; color=colors[idx])
-            density!(
-                ax_density,
-                df_seeddata.mae;
-                color=(colors[idx], 0.3),
-                offset=-idx * 20,
-                # Default is Silverman's rule.
-                # bandwidth=0.007,
-            )
+            for seeddata_test in unique(group.seeddata_test)
+                df_seeddata = (@subset group :seeddata .== seeddata .&&
+                               :seeddata_test .== seeddata_test)
+                @warn "Consider pooling over seeddata_test here, not sure if sensible"
 
-            # Add naive model performance.
-            df_naive_seeddata = (@subset df_naive :seeddata .== seeddata .&&
-                              :sha_condset .== key.sha_condset .&&
-                              :seeddgp .== key.seeddgp)
-            # Add all `ntrain` many naive models and their respective `ntest`
-            # performances to the ECDF plot as a vague highly transparent line.
-            vlines!(
-                ax_ecdf,
-                df_naive_seeddata.mae;
-                color=(colors[idx], 0.2),
-                linewidth=1,
-            )
-            # Add the mean of the `ntrain * ntest` naive model performances.
-            vlines!(
-                ax_ecdf,
-                mean(df_naive_seeddata.mae);
+                ecdfplot!(ax_ecdf, df_seeddata.mae; color=colors[idx])
+                @warn "Using suboptimal bandwidth for density, consider CV"
+                # TODO use scipy_kde.jl which does bandwidth selection
+                density!(
+                    ax_density,
+                    df_seeddata.mae;
+                    color=(colors[idx], 0.3),
+                    offset=-idx * 20,
+                    # Default is Silverman's rule.
+                    # bandwidth=0.007,
+                )
+
+                # Add naive model performance.
+                df_naive_seeddata =
+                    (@subset df_naive :seeddata .== seeddata .&&
+                                      :sha_condset .== key.sha_condset .&&
+                                      :seeddgp .== key.seeddgp)
+                # Add all `ntrain` many naive models and their respective `ntest`
+                # performances to the ECDF plot as a vague highly transparent line.
+                vlines!(
+                    ax_ecdf,
+                    df_naive_seeddata.mae;
+                    color=(colors[idx], 0.2),
+                    linewidth=1,
+                )
+                # Add the mean of the `ntrain * ntest` naive model performances.
+                vlines!(
+                    ax_ecdf,
+                    mean(df_naive_seeddata.mae);
+                    color=colors[idx],
+                    linewidth=1,
+                )
+
+                # @error "Have to add the df_dgp.mae"
+                # df_dgp = (@subset df_dgp :seeddgp .== key.seeddgp .&&
+                #                 :sha_condset .== key.sha_condset)
+                # Main.@infiltrate
+
+            end
+        end
+    end
+
+    for (idx, (key, group)) in enumerate(pairs(groups))
+        # Pool over training and test sets.
+        df_group = @chain group begin
+            @by [:K, :nmodel] begin
+                :mae_median_over_traintestsets = median(:mae)
+                :mae_min_over_traintestsets = minimum(:mae)
+            end
+        end
+
+        df_dgp_key = @subset df_dgp :seeddgp .== key.seeddgp .&&
+                       :sha_condset .== key.sha_condset
+
+        yjitterfactor = 0.03
+        for (summary, ax) in
+            zip([:median, :min], [ax_pareto_medianmae, ax_pareto_minmae])
+            paretofront!(
+                ax,
+                summary == :median ? df_group.mae_median_over_traintestsets :
+                df_group.mae_min_over_traintestsets,
+                df_group.K;
                 color=colors[idx],
-                linewidth=1,
+                yjitterfactor,
+            )
+            # Add the DGP to the Pareto front plot.
+            scatter!(
+                ax,
+                df_dgp_key.mae,
+                df_dgp_key.K_dgp .+ rand(nrow(df_dgp_key)) .* yjitterfactor;
+                marker=:utriangle,
             )
         end
     end
-    for ax in [ax_ecdf, ax_density]
-        @error "Have to add the df_dgp.mae but only after finishing the runs with the proper scaling"
-        # vlines!(ax, df_dgp.mae; color=:grey, linestyle=:dash)
-    end
-    display(fig)
+    display(fig1)
+    println()
+    display(fig2)
     println()
 
     return nothing

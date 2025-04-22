@@ -148,7 +148,11 @@ end
         bestx=nothing,
         besty=nothing,
         compare=(<),
-        marker=:auto,
+        marker=:dtriangle,
+        markerdom='x',
+        linestyle=:solid,
+        xjitterfactor=0.0,
+        yjitterfactor=0.0,
     )
 end
 
@@ -162,9 +166,12 @@ function Makie.plot!(
     compare = pfront.compare[]
     bestx = pfront.bestx[]
     besty = pfront.besty[]
+    linestyle = pfront.linestyle[]
     marker = pfront.marker[]
     markerdom = pfront.markerdom[]
     color = pfront.color[]
+    xjitterfactor = pfront.xjitterfactor[]
+    yjitterfactor = pfront.yjitterfactor[]
 
     # Sort for later stairs plot.
     perm = sortperm(x)
@@ -177,27 +184,27 @@ function Makie.plot!(
     # Set of indexes into `vs` that point to non-dominated objects.
     dominated_ = dominated(vs)
 
-    sct = scatter!(
-        pfront,
-        x[.!dominated_],
-        y[.!dominated_];
-        marker=marker,
-        color=color,
-    )
+    sct = scatter!(pfront, x[.!dominated_], y[.!dominated_]; marker, color)
     stairs!(
         pfront,
         x[.!dominated_],
         y[.!dominated_];
         step=:post,
-        color=color,
-        linestyle=:dash,
+        color,
+        linestyle,
     )
+    xjitter =
+        xjitterfactor .* (maximum(x) - minimum(x)) .*
+        rand(length(x[dominated_]))
+    yjitter =
+        yjitterfactor .* (maximum(y) - minimum(y)) .*
+        rand(length(y[dominated_]))
     scatter!(
         pfront,
-        x[dominated_],
-        y[dominated_];
+        x[dominated_] .+ xjitter,
+        y[dominated_] .+ yjitter;
         marker=markerdom,
-        color=color,
+        color,
         alpha=0.5,
     )
 
@@ -224,6 +231,7 @@ function AOG.aesthetic_mapping(::Type{ParetoFront}, ::AOG.Normal, ::AOG.Normal)
         :marker => AOG.AesMarker,
         :color => AOG.AesColor,
         :markerdom => AOG.AesMarker,
+        :linestyle => AOG.AesLineStyle,
     ])
 end
 
