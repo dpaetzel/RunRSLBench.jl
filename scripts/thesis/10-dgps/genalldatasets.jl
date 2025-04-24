@@ -1,11 +1,18 @@
+using Arrow
 using Comonicon
 using DrWatson
 using Random
+using MLJ: Machine
+using Serialization
 
 using RunRSLBench.Experiments
 
-function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
-    return serialize(filename, nt)
+function DrWatson._wsave(filename, mach::Machine, args...; kwargs...)
+    return serialize(filename, mach)
+end
+
+function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
+    return Arrow.write(filename, df)
 end
 
 @main function genalldatasets()
@@ -19,29 +26,29 @@ end
     @showprogress for row in shuffle(eachrow(dgps))
         (; dgp, dgpmeta) = loaddgp(row, git_dgps)
 
-        out = gendatasets(
+        (; datas, datas_test, preds_dgp, mach_stdz) = gendatasets(
             dgp,
             ntrain,
             ntest,
             seeddata_start,
             seeddata_test_offset,
         )
-        # The next statement should rather be a `savedataset` in `loaddgps.jl`,
-        # I guess.
-        safesave(
-            fpath_datasets(dgp, dgpmeta),
-            merge(
-                (;
-                    dgpmeta,
-                    ntrain,
-                    ntest,
-                    seeddata_start,
-                    seeddata_test_offset,
-                    gitcommit=gitdescribe(),
-                ),
-                out,
-            ),
-        )
+        for (seed, (X, y, M)) in datas
+            # NOTE We silently drop M here, I don't think I ever use it rn.
+            df = DataFrame(X', :auto)
+            df[!, :y] = y
+            safesave(fpath_dataset("trainingdata", dgp, dgpmeta, seed), df)
+        end
+        datas_test = Dict(datas_test)
+        preds_dgp = Dict(preds_dgp)
+        for seed in keys(datas_test)
+            X, y, M = datas_test[seed]
+            df = DataFrame(X', :auto)
+            df[!, :y] = y
+            df[!, :y_pred_dgp] = preds_dgp[seed]
+            safesave(fpath_dataset("testdata", dgp, dgpmeta, seed), df)
+        end
+        safesave(fpath_mach_stdz(dgp, dgpmeta), mach_stdz)
         @info "✅ Wrote dataset to disk"
     end
 

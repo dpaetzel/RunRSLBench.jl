@@ -22,8 +22,16 @@ using Serialization
 using RSLModels.Models
 
 export AOG,
-    path_gencondsets, fpath_selection, fpath_dgps, csv_header_types_gencondsets
-export getdgps, loaddatasets, fpath_datasets, gendatasets, loaddgp
+    csv_header_types_gencondsets,
+    fpath_dataset,
+    fpath_dgps,
+    fpath_mach_stdz,
+    fpath_selection,
+    gendatasets,
+    getdgps,
+    loaddatasets,
+    loaddgp,
+    path_gencondsets
 
 const AOG = AlgebraOfGraphics
 
@@ -216,20 +224,45 @@ const csv_header_types_gencondsets::NamedTuple = (;
     sha=String,
 )
 
-function fpath_datasets(dgp, dgpmeta; git=nothing)
-    addgit(dict) =
-        if isnothing(git)
-            tag!(dict)
-        else
-            dict[:gitcommit] = git
-            dict
-        end
+function addgit(dict, git)
+    if isnothing(git)
+        tag!(dict)
+    else
+        dict[:gitcommit] = git
+        dict
+    end
+    return dict
+end
 
+function fpath_dataset(name, dgp, dgpmeta, seed; git=nothing)
     return datadir(
         "10-dgps",
         "datasets",
         savename(
-            "datasets",
+            name,
+            addgit(
+                Dict(
+                    pairs((;
+                        dgpmeta.seeddgp,
+                        gitdgp=dgpmeta.git,
+                        dgpmeta.sha_condset,
+                        seed,
+                    )),
+                ),
+                git,
+            ),
+            "arrow";
+            connector="__",
+        ),
+    )
+end
+
+function fpath_mach_stdz(dgp, dgpmeta; git=nothing)
+    return datadir(
+        "10-dgps",
+        "datasets",
+        savename(
+            "mach_stdz",
             addgit(
                 Dict(
                     pairs((;
@@ -238,6 +271,7 @@ function fpath_datasets(dgp, dgpmeta; git=nothing)
                         dgpmeta.sha_condset,
                     )),
                 ),
+                git,
             ),
             "jls";
             connector="__",
@@ -321,15 +355,13 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     @info "✅ Generated datasets, final N is $N."
 
     @info "⏳ Evaluating DGP MAE and RMSE on test datasets …"
-    maes_dgp = Dict()
-    rmses_dgp = Dict()
+    preds_dgp = Dict()
     for (seedtest, (X_test, y_test, _)) in datas_test
         y_test_pred_dgp = output_mean(dgp, X_test)
         # Have to apply the standardization transformation to unstandardized DGP
         # outputs.
         y_test_pred_dgp_stdz = MLJ.transform(mach_stdz, y_test_pred_dgp)
-        maes_dgp[seedtest] = mae(y_test_pred_dgp_stdz, y_test)
-        rmses_dgp[seedtest] = rmse(y_test_pred_dgp_stdz, y_test)
+        preds_dgp[seedtest] = y_test_pred_dgp_stdz
     end
     @info "✅ Evaluated DGP MAE and RMSE on test datasets."
 
@@ -353,13 +385,7 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     #
     # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz) ==
     # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz)
-    return (;
-        datas,
-        datas_test,
-        maes_dgp,
-        rmses_dgp,
-        mach_stdz=serializable(mach_stdz),
-    )
+    return (; datas, datas_test, preds_dgp, mach_stdz=serializable(mach_stdz))
 end
 
 function loaddatasets(dgp, dgpmeta)
