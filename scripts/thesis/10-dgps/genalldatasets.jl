@@ -11,6 +11,10 @@ function DrWatson._wsave(filename, mach::Machine, args...; kwargs...)
     return serialize(filename, mach)
 end
 
+function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
+    return serialize(filename, nt)
+end
+
 function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
     return Arrow.write(filename, df)
 end
@@ -26,6 +30,8 @@ end
     @showprogress for row in shuffle(eachrow(dgps))
         (; dgp, dgpmeta) = loaddgp(row, git_dgps)
 
+        fpaths =
+            Dict("trainingdata" => [], "testdata" => [], "mach_stdz" => [])
         (; datas, datas_test, preds_dgp, mach_stdz) = gendatasets(
             dgp,
             ntrain,
@@ -37,7 +43,9 @@ end
             # NOTE We silently drop M here, I don't think I ever use it rn.
             df = DataFrame(X', :auto)
             df[!, :y] = y
-            safesave(fpath_dataset("trainingdata", dgp, dgpmeta, seed), df)
+            fpath = fpath_dataset("trainingdata", dgp, dgpmeta, seed)
+            safesave(fpath, df)
+            push!(fpaths["trainingdata"], fpath)
         end
         datas_test = Dict(datas_test)
         preds_dgp = Dict(preds_dgp)
@@ -46,9 +54,14 @@ end
             df = DataFrame(X', :auto)
             df[!, :y] = y
             df[!, :y_pred_dgp] = preds_dgp[seed]
-            safesave(fpath_dataset("testdata", dgp, dgpmeta, seed), df)
+            fpath = fpath_dataset("testdata", dgp, dgpmeta, seed)
+            safesave(fpath, df)
+            push!(fpaths["testdata"], fpath)
         end
-        safesave(fpath_mach_stdz(dgp, dgpmeta), mach_stdz)
+        # Not nice that this is a singleton vector but whatever.
+        push!(fpaths["mach_stdz"], fpath_mach_stdz(dgp, dgpmeta))
+        safesave(only(fpaths["mach_stdz"]), mach_stdz)
+        safesave(fpath_fpaths(dgp, dgpmeta), (; dgpmeta, fpaths))
         @info "✅ Wrote dataset to disk"
     end
 

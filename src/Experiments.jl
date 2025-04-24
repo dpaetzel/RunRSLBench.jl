@@ -25,6 +25,7 @@ export AOG,
     csv_header_types_gencondsets,
     fpath_dataset,
     fpath_dgps,
+    fpath_fpaths,
     fpath_mach_stdz,
     fpath_selection,
     gendatasets,
@@ -263,6 +264,28 @@ function fpath_mach_stdz(dgp, dgpmeta; git=nothing)
         "datasets",
         savename(
             "mach_stdz",
+            addgit(
+                Dict(
+                    pairs((;
+                        dgpmeta.seeddgp,
+                        gitdgp=dgpmeta.git,
+                        dgpmeta.sha_condset,
+                    )),
+                ),
+                git,
+            ),
+            "jls";
+            connector="__",
+        ),
+    )
+end
+
+function fpath_fpaths(dgp, dgpmeta; git=nothing)
+    return datadir(
+        "10-dgps",
+        "datasets",
+        savename(
+            "fpaths",
             addgit(
                 Dict(
                     pairs((;
