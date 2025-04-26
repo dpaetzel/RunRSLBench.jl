@@ -14,6 +14,7 @@ using Reexport
 @reexport using TOML
 
 using AlgebraOfGraphics: AlgebraOfGraphics
+using Arrow
 using CSV: CSV
 using MLJ
 using Random
@@ -30,7 +31,8 @@ export AOG,
     fpath_selection,
     gendatasets,
     getdgps,
-    loaddatasets,
+    loadtrainingdata,
+    loadtestdata,
     loaddgp,
     path_gencondsets
 
@@ -411,17 +413,50 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     return (; datas, datas_test, preds_dgp, mach_stdz=serializable(mach_stdz))
 end
 
-function loaddatasets(dgp, dgpmeta)
+"""
+`name` should probably always be one of `"trainingdata"` or `"testdata"`.
+"""
+function loaddatapaths(name, dgp, dgpmeta)
     # This was the commit at which the datasets where created.
-    git = "d2fa771cfd836b36f63bd6d6733f9c352ffae200"
+    git = "1b44619ab0ab52031621c807c0866699a3c792d5"
 
-    fpath = fpath_datasets(dgp, dgpmeta; git)
-    @info "⏳ Loading datasets from disk (created at Git commit " *
-          "$(first(git, 8))), file size is " *
-          "$(round(Int, stat(fpath).size / 1024 / 1024)) MB …"
-    out = deserialize(fpath)
-    @info "✅ Loaded dataset from disk."
-    return out
+    (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgp, dgpmeta; git))
+    return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
+end
+
+function loadtrainingdata(dgp, dgpmeta)
+    fpaths = loaddatapaths("trainingdata", dgp, dgpmeta)
+    # parse_savename does not support more-than-one character connectors.
+    # parse_savename(fpaths[1]; connector="__")
+    datas = Dict()
+    for fpath in fpaths
+        fname, ext = splitext(basename(fpath))
+        name, params... = split(fname, "__")
+        params = Dict(split(param, '='; limit=2) for param in params)
+        seed = parse(Int, params["seed"])
+        df = DataFrame(Arrow.Table(fpath))
+        X = @select df Not(:y)
+        y = copy(df.y)
+        datas[seed] = (; X, y)
+    end
+    return datas
+end
+
+function loadtestdata(dgp, dgpmeta)
+    fpaths = loaddatapaths("testdata", dgp, dgpmeta)
+    datas = Dict()
+    for fpath in fpaths
+        fname, ext = splitext(basename(fpath))
+        name, params... = split(fname, "__")
+        params = Dict(split(param, '='; limit=2) for param in params)
+        seed = parse(Int, params["seed"])
+        df = DataFrame(Arrow.Table(fpath))
+        X_test = @select df Not(r"^y")
+        y_test = df.y
+        y_test_pred_dgp = df.y_pred_dgp
+        datas[seed] = (; X_test, y_test, y_test_pred_dgp)
+    end
+    return datas
 end
 
 end # module

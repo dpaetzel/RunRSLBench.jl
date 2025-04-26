@@ -1,4 +1,5 @@
 using Accessors
+using Arrow
 using Distributions
 using LandscapeSimple
 using MGARegressors
@@ -26,6 +27,17 @@ include("configdtregressor.jl")
 include("configmga.jl")
 include("configsuprb.jl")
 include("configxcsf.jl")
+
+function startseed(dict)
+    seeddatas = sort(collect(keys(dict)))
+    seeddata_start = first(seeddatas)
+    # Make sure that seeddata_start has the semantics we expect (i.e. that
+    # it is the first of successive seeds).
+    if seeddatas != seeddata_start:((seeddata_start + length(seeddatas)) - 1)
+        seeddata_start = nothing
+    end
+    return seeddata_start
+end
 
 """
 The rate of overall progress that has been made within the last `rate *
@@ -77,51 +89,10 @@ function doit(
     dgp, dgpmeta = loaddgp(idx_dgp; shuffledgps)
 
     nreps = 3
-    ntrain = 3
-    ntest = 3
 
-    @warn "Use gendatasets from loaddgps.jl"
-    # For each config, gen 3 training and 3 test sets (sizes N and 2N).
-    seeddata_start = 100
-    seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
-    # Make sure used seeds do not overlap.
-    seeddata_test_start = seeddatas[end] + 1000
-    seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
-    @info "ntrain=$ntrain, ntest=$ntest, nreps=$nreps"
-    datas_unstdz =
-        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
-    @warn "Gotta make test data larger or doc that same size as N?"
-    datas_unstdz_test =
-        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
-    N = size(datas_unstdz[1][2][1], 2)
-    @info "N=$N"
-
-    # We standardize everything with the pooled training data.
-    y_pooled_unstdz = reduce(vcat, [y for (_, (_, y, _)) in datas_unstdz])
-    mach_stdz = machine(Standardizer(), y_pooled_unstdz)
-    MLJ.fit!(mach_stdz; verbosity=0)
-
-    datas = []
-    for (s, (X, y, M)) in datas_unstdz
-        local y_stdz = MLJ.transform(mach_stdz, y)
-        push!(datas, (s, (X, y_stdz, M)))
-    end
-    datas_test = []
-    for (s, (X, y, M)) in datas_unstdz_test
-        local y_stdz = MLJ.transform(mach_stdz, y)
-        push!(datas_test, (s, (X, y_stdz, M)))
-    end
-
-    # Compute DGP's own performance on the test data.
-    maes_dgp = Dict()
-    rmses_dgp = Dict()
-    for (seedtest, (X_test, y_test, _)) in datas_test
-        y_test_pred_dgp = output_mean(dgp, X_test)
-        # Have to apply the standardization transformation to unstandardized DGP
-        # outputs.
-        y_test_pred_dgp_stdz = MLJ.transform(mach_stdz, y_test_pred_dgp)
-        maes_dgp[seedtest] = mae(y_test_pred_dgp_stdz, y_test)
-        rmses_dgp[seedtest] = rmse(y_test_pred_dgp_stdz, y_test)
+    if testonly
+        @warn "`testonly==true`, i.e. the model is likely not " *
+              "fitted properly"
     end
 
     type_model = if alg == "XCSF"
@@ -133,6 +104,13 @@ function doit(
     elseif alg == "MGA"
         MGARegressor
     end
+
+    # Some algorithms require `N` to set hyperparameters (e.g. it makes sense to
+    # choose DTs' `min_samples_split` based on `N`). Using the hardcoded `N`
+    # isn't nice but it's more important to me right now to load the actual
+    # datasets (which could be queried for `N` obviously) at a lower level (in
+    # `runreps`) and not here for parallelism's sake.
+    N = Models.Ns_precomputed[dimensions(dgp)]
     hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
 
@@ -141,265 +119,290 @@ function doit(
     seedconfigs = 31
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
-    urlmlf = if gethostname() == "anaxagoras"
+    name_exp = "rundton"
+    @info "" name_exp
+    for (idxconfig, config) in enumerate(configs)
+        # Fit `nreps` times on each training set.
+        runreps(
+            dgp,
+            dgpmeta,
+            type_model,
+            merge(config, hps_fixed),
+            nreps;
+            alg,
+            study=(; m, seedconfigs, nreps),
+        )
+    end
+end
+
+function runreps(
+    dgp,
+    dgpmeta,
+    # TODO Rename
+    type_model,
+    config,
+    nreps;
+    alg=string(type_model),
+    mlf=getmlf(; url=if gethostname() == "anaxagoras"
         "http://localhost:5001/api"
     else
         "http://localhost:5000/api"
-    end
-    mlf = getmlf(; url=urlmlf)
-    name_exp = "rundton"
-    @info "urlmlf=$urlmlf, name_exp=$name_exp"
-    for (idxconfig, config) in enumerate(configs)
-        # Fit `nreps` times on each training set.
-        for (seedtrain, (X, y, _)) in datas
-            X = MLJ.table(X')
-            for idx_rep in 1:nreps
-                runmlf(
-                    mlf,
-                    name_exp;
-                    name_run=name_run,
-                    check_gitdirty=false,
-                    rerun=true,
-                    # Log DGP metadata.
-                    prefixnt(dgpmeta, "dgp.")...,
-                    # Log study parameters.
-                    prefixnt(
+    end),
+    name_exp="unnamed",
+    name_run="",
+    idxconfig=nothing,
+    info=(;),
+    study=(;),
+)
+    datas = loadtrainingdata(dgp, dgpmeta)
+    datas_test = loadtestdata(dgp, dgpmeta)
+    seeddata_start = startseed(datas)
+    seeddata_test_start = startseed(datas_test)
+    ntrain = length(datas)
+    ntest = length(datas_test)
+
+    N = nrow(first(datas)[2].X)
+    @info "N=$N"
+
+    for (seedtrain, (; X, y)) in datas
+        for idx_rep in 1:nreps
+            runmlf(
+                mlf,
+                name_exp;
+                name_run,
+                check_gitdirty=false,
+                rerun=true,
+                # Log DGP metadata.
+                prefixnt(dgpmeta, "dgp.")...,
+                # Log study parameters.
+                prefixnt(
+                    merge(
+                        study,
                         (;
-                            m,
-                            seedconfigs,
                             seeddata_start,
                             seeddata_test_start,
                             ntrain,
                             ntest,
-                            nreps,
-                            seedtrain,
-                            idx_rep,
                             N,
                         ),
-                        "study.",
-                    )...,
-                    # Now all the fixed and tunable parameters.
-                    algorithm=alg,
-                    prefixnt(hps_fixed, "alg.")...,
-                    prefixnt(config, "alg.")...,
-                    prefixnt(info, "info.")...,
-                    # Simplify grouping the results by config.
-                    idxconfig=idxconfig,
-                ) do mlf, mlfrun, params
-                    # Configure.
-                    @info "Config:\n" * string(config) * "\n" * string(info)
-                    model = type_model(;
-                        rng=100 + idx_rep,
-                        hps_fixed...,
-                        config...,
-                    )
+                    ),
+                    "study.",
+                )...,
+                prefixnt((; seedtrain, idx_rep), "run.")...,
+                # Now all the fixed and tunable parameters.
+                algorithm=alg,
+                prefixnt(config, "alg.")...,
+                prefixnt(info, "info.")...,
+                # Simplify grouping the results by config.
+                idxconfig,
+            ) do mlf, mlfrun, params
+                # Configure.
+                @info "Config:\n" * string(config) * "\n" * string(info)
+                model = type_model(; rng=100 + idx_rep, config...)
 
-                    # Fit.
-                    @info "Fitting model …"
-                    if testonly
-                        @warn "`testonly==true`, i.e. the model is likely not " *
-                              "fitted properly"
+                # Fit.
+                @info "Fitting model …"
+                mach = machine(model, X, y)
+                fit!(mach; verbosity=0)
+                fitresult = fitted_params(mach)
+
+                # Transform final model for analysis.
+                rsm =
+                    rsmodel(Float32, fitresult; xmin=dgp.x_min, xmax=dgp.x_max)
+                # idx_nondefault =
+                #     findall(lomo -> !lomo.isdefault, rsm.local_models)
+                nrules_default = count(getfield.(rsm.local_models, :isdefault))
+                condset = rsm.conditions
+
+                # Check whether predict of extracted `RSLModels.Model` is
+                # close to predict of original machine. We're OK with
+                # `approx` here because the `RSLModel` may use `Float32`
+                # while the Python code uses `Float64`.
+                y_rsm = output_mean(rsm, Tables.matrix(X)')
+                y_mach = MLJ.predict(mach, X)
+                # MGA yields distributional models, have to retrieve the
+                # means first to be able to compare.
+                if eltype(y_mach) <: Distribution
+                    y_mach = mean.(y_mach)
+                end
+                if !(y_rsm ≈ y_mach)
+                    @error "!(y_rsm ≈ y_mach)"
+                end
+
+                # Number of rules including default rule(s).
+                nrules_incldefault = length(condset)
+                # Number of non-default rules.
+                nrules_nondefault = length(condset) - nrules_default
+                logmetric(
+                    mlf,
+                    mlfrun,
+                    "nrules_incldefault",
+                    nrules_incldefault,
+                )
+                logmetric(mlf, mlfrun, "nrules_nondefault", nrules_nondefault)
+                @info "Logged nrules_incldefault=$nrules_incldefault."
+                @info "Logged nrules_nondefault=$nrules_nondefault."
+
+                rprt = report(mach)
+                convscore = convergencescore(model, fitresult, rprt)
+                logmetric(mlf, mlfrun, "convscore", convscore)
+                @info "Logged convscore=$convscore."
+
+                @info "Logging optimization history …"
+                hstry = history(fitresult, rprt, X, y, dgp)
+                for metric in propertynames(hstry)
+                    mdict = getproperty(hstry, metric)
+                    idxs = sort(collect(keys(mdict)))
+                    ms = [
+                        MLFlowRunDataMetric(
+                            "alg.$metric", # key
+                            mdict[k], # value
+                            k, # step
+                            0, # timestamp
+                        ) for k in idxs
+                    ]
+                    # MLflow does not support logbatch for more than
+                    # 1000, split it in this case.
+                    for part in Iterators.partition(ms, 999)
+                        logbatch(mlf, mlfrun.info.run_id, [], part, [])
                     end
-                    mach = machine(model, X, y)
-                    fit!(mach; verbosity=0)
-                    fitresult = fitted_params(mach)
+                end
 
-                    # Transform final model for analysis.
-                    rsm = rsmodel(
-                        Float32,
-                        fitresult;
-                        xmin=dgp.x_min,
-                        xmax=dgp.x_max,
-                    )
-                    # idx_nondefault =
-                    #     findall(lomo -> !lomo.isdefault, rsm.local_models)
-                    nrules_default =
-                        count(getfield.(rsm.local_models, :isdefault))
-                    condset = rsm.conditions
+                if dimensions(dgp) == 2
+                    @info "Visualizing final model DGP comparison …"
+                    fig = Figure(; size=(600, 300))
 
-                    # Check whether predict of extracted `RSLModels.Model` is
-                    # close to predict of original machine. We're OK with
-                    # `approx` here because the `RSLModel` may use `Float32`
-                    # while the Python code uses `Float64`.
-                    y_rsm = output_mean(rsm, Tables.matrix(X)')
-                    y_mach = MLJ.predict(mach, X)
-                    # MGA yields distributional models, have to retrieve the
-                    # means first to be able to compare.
-                    if eltype(y_mach) <: Distribution
-                        y_mach = mean.(y_mach)
+                    # Plot DGP.
+                    ax = Axis(fig[1, 1]; title="DGP")
+                    for cond in dgp.conditions
+                        poly!(ax, cond; args_poly_condset...)
                     end
-                    if !(y_rsm ≈ y_mach)
-                        @error "!(y_rsm ≈ y_mach)"
+                    scatter!(ax, X.x1, X.x2; color=y)
+
+                    # Plot final model.
+                    ax = Axis(fig[1, 2]; title="Final $alg model")
+                    for cond in condset
+                        poly!(ax, cond; args_poly_condset...)
                     end
+                    scatter!(ax, X.x1, X.x2; color=y)
 
-                    # Number of rules including default rule(s).
-                    nrules_incldefault = length(condset)
-                    # Number of non-default rules.
-                    nrules_nondefault = length(condset) - nrules_default
-                    logmetric(
-                        mlf,
-                        mlfrun,
-                        "nrules_incldefault",
-                        nrules_incldefault,
-                    )
-                    logmetric(
-                        mlf,
-                        mlfrun,
-                        "nrules_nondefault",
-                        nrules_nondefault,
-                    )
-                    @info "Logged nrules_incldefault=$nrules_incldefault."
-                    @info "Logged nrules_nondefault=$nrules_nondefault."
-
-                    rprt = report(mach)
-                    convscore = convergencescore(model, fitresult, rprt)
-                    logmetric(mlf, mlfrun, "convscore", convscore)
-                    @info "Logged convscore=$convscore."
-
-                    @info "Logging optimization history …"
-                    hstry = history(fitresult, rprt, X, y, dgp)
-                    for metric in propertynames(hstry)
-                        mdict = getproperty(hstry, metric)
-                        idxs = sort(collect(keys(mdict)))
-                        ms = [
-                            MLFlowRunDataMetric(
-                                "alg.$metric", # key
-                                mdict[k], # value
-                                k, # step
-                                0, # timestamp
-                            ) for k in idxs
-                        ]
-                        # MLflow does not support logbatch for more than
-                        # 1000, split it in this case.
-                        for part in Iterators.partition(ms, 999)
-                            logbatch(mlf, mlfrun.info.run_id, [], part, [])
-                        end
-                    end
-
-                    if dimensions(dgp) == 2
-                        @info "Visualizing final model DGP comparison …"
-                        fig = Figure(; size=(600, 300))
-
-                        # Plot DGP.
-                        ax = Axis(fig[1, 1]; title="DGP")
-                        for cond in dgp.conditions
+                    # Plot unpruned model for DGPs.
+                    if alg == "DT"
+                        ax = Axis(fig[1, 3]; title="Unpruned DT")
+                        for cond in
+                            rsmodel(
+                            fitresult;
+                            unpruned=true,
+                            xmin=dgp.x_min,
+                            xmax=dgp.x_max,
+                        ).conditions
                             poly!(ax, cond; args_poly_condset...)
                         end
                         scatter!(ax, X.x1, X.x2; color=y)
-
-                        # Plot final model.
-                        ax = Axis(fig[1, 2]; title="Final $alg model")
-                        for cond in condset
-                            poly!(ax, cond; args_poly_condset...)
-                        end
-                        scatter!(ax, X.x1, X.x2; color=y)
-
-                        # Plot unpruned model for DGPs.
-                        if alg == "DT"
-                            ax = Axis(fig[1, 3]; title="Unpruned DT")
-                            for cond in
-                                rsmodel(
-                                fitresult;
-                                unpruned=true,
-                                xmin=dgp.x_min,
-                                xmax=dgp.x_max,
-                            ).conditions
-                                poly!(ax, cond; args_poly_condset...)
-                            end
-                            scatter!(ax, X.x1, X.x2; color=y)
-                        end
-
-                        if gethostname() == "anaxagoras"
-                            display(current_figure())
-                            println()
-                            @warn "Skipping storing condset plot on anaxagoras …"
-                        else
-                            mktempdir() do path
-                                fpath = path * "/condset.pdf"
-                                CairoMakie.save(fpath, fig)
-                                logartifact(mlf, mlfrun, fpath)
-                                return nothing
-                            end
-                        end
                     end
 
-                    if gethostname() != "anaxagoras"
+                    if gethostname() == "anaxagoras"
+                        display(current_figure())
+                        println()
+                        @warn "Skipping storing condset plot on anaxagoras …"
+                    else
                         mktempdir() do path
-                            fpath = path * "/fitresult.jls"
-                            serialize(fpath, fitresult)
-                            logartifact(mlf, mlfrun, fpath)
-                            fpath = path * "/rsm.jls"
-                            serialize(fpath, rsm)
+                            fpath = path * "/condset.pdf"
+                            CairoMakie.save(fpath, fig)
                             logartifact(mlf, mlfrun, fpath)
                             return nothing
                         end
-                    else
-                        @warn "Skipping storing model and condset on anaxagoras …"
-                    end
-
-                    if false
-                        @warn "Skipping XCSF analysis …"
-
-                        error(
-                            "Have to add the new rules interface (see commits from ~2024-12-19)",
-                        )
-
-                        # TODO Compute intermediate distances to DGP (XCSF via callback, DT via tree, SupRB?)
-
-                        # Log XCSF internal performance measurements.
-                        if alg == "XCSF"
-                            @warn "Move this to new interface"
-                            train =
-                                fitted_params(mach).model.pymodel.get_metrics()["train"]
-                            broadcast(
-                                (metric, step) -> logmetric(
-                                    mlf,
-                                    mlfrun,
-                                    "alg.train",
-                                    metric;
-                                    step=step,
-                                ),
-                                train,
-                                1:length(train),
-                            )
-                        end
-                    end
-
-                    # Evaluate.
-                    for (seedtest, (X_test, y_test, _)) in datas_test
-                        # TODO Right now we do not explicitly store the
-                        # `seedtest`.
-                        X_test = MLJ.table(X_test')
-                        y_test_pred = MLJ.predict(mach, X_test)
-                        # MGA yields distributional models, have to retrieve the
-                        # means first to be able to compare.
-                        if eltype(y_test_pred) <: Distribution
-                            # Note that if the output distributions weren't
-                            # unimodal and symmetrical, we'd better predict
-                            # using mean instead of mode to measure `rmse` (but
-                            # keep using mode for `mae`).
-                            y_test_pred = mode.(y_test_pred)
-                        end
-                        logmetric(mlf, mlfrun, "mae", mae(y_test_pred, y_test))
-                        logmetric(
-                            mlf,
-                            mlfrun,
-                            "rmse",
-                            rmse(y_test_pred, y_test),
-                        )
-                        # While there is no need to store this in each and every
-                        # run, it makes later processing much more convenient.
-                        logmetric(mlf, mlfrun, "dgp.mae", maes_dgp[seedtest])
-                        logmetric(mlf, mlfrun, "dgp.rmse", rmses_dgp[seedtest])
-
-                        diss = ScoresLiterate.dissim(
-                            dgp.conditions,
-                            condset,
-                            Tables.matrix(X)',
-                        )
-                        logmetric(mlf, mlfrun, "dissimilarity", diss)
                     end
                 end
+
+                if gethostname() != "anaxagoras"
+                    mktempdir() do path
+                        fpath = path * "/fitresult.jls"
+                        serialize(fpath, fitresult)
+                        logartifact(mlf, mlfrun, fpath)
+                        fpath = path * "/rsm.jls"
+                        serialize(fpath, rsm)
+                        logartifact(mlf, mlfrun, fpath)
+                        return nothing
+                    end
+                else
+                    @warn "Skipping storing model and condset on anaxagoras …"
+                end
+
+                if false
+                    @warn "Skipping XCSF analysis …"
+
+                    error(
+                        "Have to add the new rules interface (see commits from ~2024-12-19)",
+                    )
+
+                    # TODO Compute intermediate distances to DGP (XCSF via callback, DT via tree, SupRB?)
+
+                    # Log XCSF internal performance measurements.
+                    if alg == "XCSF"
+                        @warn "Move this to new interface"
+                        train =
+                            fitted_params(mach).model.pymodel.get_metrics()["train"]
+                        broadcast(
+                            (metric, step) -> logmetric(
+                                mlf,
+                                mlfrun,
+                                "alg.train",
+                                metric;
+                                step=step,
+                            ),
+                            train,
+                            1:length(train),
+                        )
+                    end
+                end
+
+                # Predict on test data.
+                df_test_pred = DataFrame()
+                for (seedtest, (; X_test, y_test, y_test_pred_dgp)) in
+                    datas_test
+                    y_test_pred = MLJ.predict(mach, X_test)
+                    # MGA yields distributional models, have to retrieve the
+                    # means first to be able to compare.
+                    if eltype(y_test_pred) <: Distribution
+                        # Note that if the output distributions weren't
+                        # unimodal and symmetrical, we'd better predict
+                        # using mean instead of mode to measure `rmse` (but
+                        # keep using mode for `mae`).
+                        y_test_pred = mode.(y_test_pred)
+                    end
+                    colname = Symbol("seedtest_$seedtest")
+                    df_test_pred[!, colname] = y_test_pred
+                end
+
+                # Store pairwise dissimilarity.
+                dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
+                    dgp.conditions,
+                    condset,
+                    Tables.matrix(X)',
+                )
+                logmetric(
+                    mlf,
+                    mlfrun,
+                    "dissimilarity",
+                    ScoresLiterate.dissim(dissim_pairwise),
+                )
+
+                if gethostname() != "anaxagoras"
+                    mktempdir() do path
+                        fpath = path * "/df_test_pred.arrow"
+                        Arrow.write(fpath, df_test_pred)
+                        logartifact(mlf, mlfrun, fpath)
+                        fpath = path * "/dissim_pairwise.arrow"
+                        Arrow.write(fpath, dissim_pairwise)
+                        logartifact(mlf, mlfrun, fpath)
+                        return nothing
+                    end
+                else
+                    @warn "Skipping storing predictions and pairwise dissim on anaxagoras …"
+                end
+
+                return nothing
             end
         end
     end
