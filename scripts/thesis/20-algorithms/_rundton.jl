@@ -135,6 +135,39 @@ function doit(
     end
 end
 
+function prestudy_dgps()
+    (; dgps, git_dgps) = getdgps()
+
+    # The main configs to use for the prestudy.
+    DX_K_rcm = DataFrame([
+        (; DX=5, K=1, rate_coverage_min=0.8f0),
+        (; DX=5, K=20, rate_coverage_min=0.8f0),
+        (; DX=9, K=9, rate_coverage_min=0.8f0),
+        (; DX=9, K=20, rate_coverage_min=0.8f0),
+    ])
+    dgps_sel = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
+
+    # Add single-config sentinel for each with rcm=0.5 (test carry-over to other
+    # rcm).
+    DX_K_rcm[:, :rate_coverage_min] .= 0.5f0
+    dgps05 = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
+    # Make this deterministic. I rolled that from [1, 100] using Random.org.
+    seed = 40
+    dgps_sentinels = combine(@groupby dgps05 :DX :K) do sdf
+        return sample(Random.Xoshiro(seed), eachrow(sdf))
+    end
+    append!(dgps_sel, dgps_sentinels)
+
+    # Make sentinels run close to their companions.
+    sort!(dgps_sel, [:DX, :K])
+    return (; dgps_sel, git_dgps)
+end
+
+function prestudy_dgp(idx_dgp)
+    dgps_sel, git_dgps = prestudy_dgps()
+    return loaddgp(dgps_sel[idx_dgp, :], git_dgps)
+end
+
 function runreps(
     dgp,
     dgpmeta,
