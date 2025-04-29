@@ -239,6 +239,7 @@ function runprestudy(
             idxconfig,
             info,
             study=(; m, seedconfigs, nreps),
+            loghistory=false,
         )
     end
 
@@ -270,6 +271,7 @@ function runreps(
     idxconfig=nothing,
     info=(;),
     study=(;),
+    loghistory=true,
 )
     datas = loadtrainingdata(dgp, dgpmeta)
     datas_test = loadtestdata(dgp, dgpmeta)
@@ -365,23 +367,25 @@ function runreps(
                 logmetric(mlf, mlfrun, "convscore", convscore)
                 @info "Logged convscore=$convscore."
 
-                @info "Logging optimization history …"
-                hstry = history(fitresult, rprt, X, y, dgp)
-                for metric in propertynames(hstry)
-                    mdict = getproperty(hstry, metric)
-                    idxs = sort(collect(keys(mdict)))
-                    ms = [
-                        MLFlowRunDataMetric(
-                            "alg.$metric", # key
-                            mdict[k], # value
-                            k, # step
-                            0, # timestamp
-                        ) for k in idxs
-                    ]
-                    # MLflow does not support logbatch for more than
-                    # 1000, split it in this case.
-                    for part in Iterators.partition(ms, 999)
-                        logbatch(mlf, mlfrun.info.run_id, [], part, [])
+                if loghistory
+                    @info "Logging optimization history …"
+                    hstry = history(fitresult, rprt, X, y, dgp)
+                    for metric in propertynames(hstry)
+                        mdict = getproperty(hstry, metric)
+                        idxs = sort(collect(keys(mdict)))
+                        ms = [
+                            MLFlowRunDataMetric(
+                                "alg.$metric", # key
+                                mdict[k], # value
+                                k, # step
+                                0, # timestamp
+                            ) for k in idxs
+                        ]
+                        # MLflow does not support logbatch for more than
+                        # 1000, split it in this case.
+                        for part in Iterators.partition(ms, 999)
+                            logbatch(mlf, mlfrun.info.run_id, [], part, [])
+                        end
                     end
                 end
 
