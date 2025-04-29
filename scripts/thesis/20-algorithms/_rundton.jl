@@ -69,6 +69,20 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     end
 end
 
+function modeltype(alg)
+    return if alg == "XCSF"
+        XCSF
+    elseif alg == "SupRB"
+        SupRB
+    elseif alg == "DT"
+        DTRegressor
+    elseif alg == "MGA"
+        MGARegressor
+    else
+        error("unsupported model type: $alg")
+    end
+end
+
 """
 # Arguments
 
@@ -95,15 +109,7 @@ function doit(
               "fitted properly"
     end
 
-    type_model = if alg == "XCSF"
-        XCSF
-    elseif alg == "SupRB"
-        SupRB
-    elseif alg == "DT"
-        DTRegressor
-    elseif alg == "MGA"
-        MGARegressor
-    end
+    type_model = modeltype(alg)
 
     # Some algorithms require `N` to set hyperparameters (e.g. it makes sense to
     # choose DTs' `min_samples_split` based on `N`). Using the hardcoded `N`
@@ -147,14 +153,37 @@ function prestudy_dgps()
     ])
     dgps_sel = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
 
+    # Add columns for nreps and ndatasets and plan to eval 2 per group on 3×3
+    # instead of 1×1.
+    seed = 39
+    rng = Random.Xoshiro(seed)
+    combine(@groupby dgps_sel :DX :K) do sdf
+        ndatasets = ones(Int, nrow(sdf))
+        nreps = ones(Int, nrow(sdf))
+        idx_ext = sample(rng, eachindex(nreps), 2)
+        ndatasets[idx_ext] .= 3
+        nreps[idx_ext] .= 3
+        sdf[!, :ndatasets] = ndatasets
+        sdf[!, :nreps] = nreps
+        return sdf
+    end
+
     # Add single-config sentinel for each with rcm=0.5 (test carry-over to other
     # rcm).
     DX_K_rcm[:, :rate_coverage_min] .= 0.5f0
     dgps05 = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
-    # Make this deterministic. I rolled that from [1, 100] using Random.org.
+    # Make this deterministic.
     seed = 40
+    rng = Random.Xoshiro(seed)
     dgps_sentinels = combine(@groupby dgps05 :DX :K) do sdf
-        return sample(Random.Xoshiro(seed), eachrow(sdf))
+        # Eval sentinels always on 3×3 as well.
+        #
+        # Since adding an entry to a row isn't possible, we add this to the
+        # SubDataFrame. Doesn't matter because we then sample a single row
+        # anyways.
+        sdf[!, :ndatasets] .= 3
+        sdf[!, :nreps] .= 3
+        return sample(rng, eachrow(sdf))
     end
     append!(dgps_sel, dgps_sentinels)
 
@@ -165,15 +194,70 @@ end
 
 function prestudy_dgp(idx_dgp)
     dgps_sel, git_dgps = prestudy_dgps()
-    return loaddgp(dgps_sel[idx_dgp, :], git_dgps)
+    row = dgps_sel[idx_dgp, :]
+    return merge(loaddgp(row, git_dgps), (; row.ndatasets, row.nreps))
 end
 
+function runprestudy(
+    idx_dgp::Int,
+    alg::String,
+    variant::String="";
+    name_run::String="",
+    testonly::Bool=false,
+    shuffledgps::Bool=false,
+)
+    (dgp, dgpmeta, nreps, ndatasets) = prestudy_dgp(idx_dgp)
+    type_model = modeltype(alg)
+
+    # Some algorithms require `N` to set hyperparameters (e.g. it makes sense to
+    # choose DTs' `min_samples_split` based on `N`). Using the hardcoded `N`
+    # isn't nice but it's more important to me right now to load the actual
+    # datasets (which could be queried for `N` obviously) at a lower level (in
+    # `runreps`) and not here for parallelism's sake.
+    N = Models.Ns_precomputed[dimensions(dgp)]
+    hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
+    (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
+
+    # Generate `2^m` configurations deterministically.
+    m = convert(Int, log2(16))
+    seedconfigs = 4
+    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
+
+    name_exp = "prestudy"
+    @info "" name_exp
+    for (idxconfig, config) in enumerate(configs)
+        runreps(
+            dgp,
+            dgpmeta,
+            type_model,
+            merge(config, hps_fixed),
+            ndatasets,
+            nreps;
+            alg,
+            name_exp,
+            name_run,
+            idxconfig,
+            info,
+            study=(; m, seedconfigs, nreps),
+        )
+    end
+
+    return nothing
+end
+
+"""
+Fit `nreps` times on `ndatasets` training datasets, eval on all available test
+sets.
+"""
 function runreps(
     dgp,
     dgpmeta,
     # TODO Rename
     type_model,
     config,
+    # Number of training datasets to run on. Note that there are only up to 3
+    # available (b/c pregenerated) as of 2025-04-29.
+    ndatasets,
     nreps;
     alg=string(type_model),
     mlf=getmlf(; url=if gethostname() == "anaxagoras"
@@ -195,9 +279,9 @@ function runreps(
     ntest = length(datas_test)
 
     N = nrow(first(datas)[2].X)
-    @info "N=$N"
+    @info "N=$N" nreps ndatasets
 
-    for (seedtrain, (; X, y)) in datas
+    for (seedtrain, (; X, y)) in collect(sort(datas))[1:ndatasets]
         for idx_rep in 1:nreps
             runmlf(
                 mlf,
