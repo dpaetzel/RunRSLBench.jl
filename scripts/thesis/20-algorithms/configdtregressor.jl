@@ -20,10 +20,7 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
     #
     # Note that the scikit-learn docs say “the tree construction algorithm
     # attempts to generate balanced trees, they will not always be balanced.”
-    # (and DecisionTree.jl seems to be a reimplementation of that?).
     K_max = 128
-    max_depth_min = max(1, ceil(log2(K_min)))
-    max_depth_max = max(max_depth_min + 1, ceil(log2(K_max)))
 
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
@@ -33,10 +30,10 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
         hps_vary=(;
             # min_samples_split::Int = 2::(_ ≥ 0)
             min_samples_split=Int ∘ round ∘
-                              mkscale_geo(2, round(Int, 0.05 * N)),
+                              mkscale_geo(2, min(round(Int, 0.05 * N), 50)),
             # min_samples_leaf::Int = 1::(_ ≥ 0)
             min_samples_leaf=Int ∘ round ∘
-                             mkscale_geo(2, round(Int, 0.05 * N)),
+                             mkscale_geo(1, min(round(Int, 0.05 * N), 50)),
             # Would love to do mkscale_minmax but then it uses Floats and not
             # Ints.
             max_leaf_nodes=mkscale_discrete(K_min:K_max),
@@ -44,10 +41,15 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
             # it?
             # min_impurity_decrease::Float64 = 0.0::(_ ≥ 0)
             # 1.0f0 seemed too high still (visual/manual inspection).
-            min_impurity_decrease=mkscale_geo(0.0f0, 0.5f0),
+            #
+            # Do not include 0 here, always perform some during-growth
+            # regularization.
+            min_impurity_decrease=mkscale_geo(1.0f-6, 0.5f0),
             # Pruning parameter. I checked a few trees using
             # `fitresult.cost_complexity_pruning_path(Tables.matrix(X), y)` and
             # values were typically rather low.
+            #
+            # Include 0 here (corresponding to “don't prune”).
             ccp_alpha=mkscale_geo(0.0f0, 0.2f0),
         ),
     )
