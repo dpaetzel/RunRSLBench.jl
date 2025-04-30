@@ -12,10 +12,9 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
         # Maximum population size.
         # Note that we do not hyperparameter optimize `pop_size` because that
         # would be unfair. We will instead choose 4 fixed values.
-        :pop_size => begin
-            @warn "pop_size is fixed"
-            800
-        end,
+        :pop_size =>
+            isnothing(variant) ? 400 :
+            parse(Int, Base.match(r"N(.*)", variant)[1]),
         # Whether to perform action set subsumption.
         :set_subsumption => true,
         # Minimum experience of a rule to become a subsumer.
@@ -77,10 +76,10 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, N)
         info=(;),
         # The actual hyperparameters.
         hps_vary=(;
-            e0=mkscale_geo(0.01f0, 0.2f0),
+            e0=mkscale_geo(0.001f0, 0.1f0),
             # TODO Consider even higher beta values as well?
-            beta=mkscale_geo(0.001f0, 0.3f0),
-            nu=mkscale_discrete(collect(1:10)),
+            beta=mkscale_geo(0.01f0, 0.3f0),
+            nu=mkscale_discrete(collect(1:10)), # urbanowicz2017
             # Note that the actual maximum spread possible is 0.6 since XCSF's
             # conditions are allowed to be in [-0.1, 1.1] to allow some wiggle
             # room for the GA (data is in [0.0, 1.0] only).
