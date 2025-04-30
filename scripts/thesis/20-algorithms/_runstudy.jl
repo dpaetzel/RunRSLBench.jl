@@ -518,7 +518,13 @@ function runreps(
                         Arrow.write(fpath, df_test_pred)
                         logartifact(mlf, mlfrun, fpath)
                         fpath = path * "/dissim_pairwise.arrow"
-                        Arrow.write(fpath, dissim_pairwise)
+                        Arrow.write(
+                            fpath,
+                            DataFrame(
+                                dissim_pairwise,
+                                "rule" .* string.(1:size(dissim_pairwise, 2)),
+                            ),
+                        )
                         logartifact(mlf, mlfrun, fpath)
                         return nothing
                     end
