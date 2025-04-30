@@ -496,12 +496,14 @@ function runreps(
                     df_test_pred[!, colname] = y_test_pred
                 end
 
-                # Store pairwise dissimilarity.
+                # Compute pairwise dissimilarity, want to store that as well.
                 dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
                     dgp.conditions,
                     condset,
                     Tables.matrix(X)',
                 )
+
+                # Log total dissimilarity.
                 logmetric(
                     mlf,
                     mlfrun,
@@ -509,6 +511,7 @@ function runreps(
                     ScoresLiterate.dissim(dissim_pairwise),
                 )
 
+                # Store pairwise dissim and AEs.
                 if gethostname() != "anaxagoras"
                     mktempdir() do path
                         fpath = path * "/df_test_pred.arrow"
