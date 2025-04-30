@@ -1,11 +1,14 @@
 now := `date +%s`
 remote_data_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data"
+# Required if I use GLMakie on NixOS.
+# julia := "LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/run/opengl-driver/lib/ julia"
+julia := "julia"
 
 
 # Start a Julia REPL for this project.
 repl:
     @# Interestingly, I need to provide `--interactive` when I provide `-L startup.jl`
-    julia --startup-file=no -L startup.jl --project=. --interactive
+    {{julia}} --startup-file=no -L startup.jl --project=. --interactive
 
 
 # TODO Consider getting this fetch alternative to work (rsync is slow on many
@@ -28,8 +31,8 @@ setup:
         sleep 1
     end
     echo "Acquired lock $fpath_lock."
-    and julia --project=. --eval "using Pkg; Pkg.instantiate()"
-    and julia --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
+    and {{julia}} --project=. --eval "using Pkg; Pkg.instantiate()"
+    and {{julia}} --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
     echo "Relinquishing lock $fpath_lock …"
     rmdir $fpath_lock
     echo "Relinquished lock $fpath_lock."
@@ -41,7 +44,7 @@ gencondsets DX rcm jobid="": setup
     # sampling and writing files).
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
-    julia --procs=$procs --project=. \
+    {{julia}} --procs=$procs --project=. \
         scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
 
 
@@ -51,30 +54,30 @@ gencondsets_fabs DX rcm jobid="": setup
     # sampling and writing files).
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
-    julia --procs=$procs --project=. \
+    {{julia}} --procs=$procs --project=. \
         scripts/thesis/10-dgps/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
 
 
 gendgps jobid: setup
-    julia --project=. \
+    {{julia}} --project=. \
         scripts/thesis/10-dgps/gendgps.jl {{jobid}}
 
 
 genalldatasets jobid: setup
-    julia --project=. \
+    {{julia}} --project=. \
         scripts/thesis/10-dgps/genalldatasets.jl
 
 
-rundton alg variant idx name_run: setup
-    julia --project=. scripts/thesis/20-algorithms/rundton.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
+runstudy study alg variant idx name_run: setup
+    {{julia}} --project=. scripts/thesis/20-algorithms/runstudy.jl {{study}} --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
 
 randomwalks jobid idxdgps: setup
-    julia --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
+    {{julia}} --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
 
 
 analyse_N jobid: setup
-    julia --project=. scripts/thesis/10-dgps/analyse_N.jl
+    {{julia}} --project=. scripts/thesis/10-dgps/analyse_N.jl
 
 
 # Fetch the latest simulation results.

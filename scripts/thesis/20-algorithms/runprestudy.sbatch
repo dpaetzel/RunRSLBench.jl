@@ -4,7 +4,7 @@
 #SBATCH --mem-per-cpu=20G
 #SBATCH --cpus-per-task=1
 #SBATCH --time=4-00:00:00
-#SBATCH --array=1-200%100
+#SBATCH --array=1-24%100
 #SBATCH --output=output/%x-%A-%a.txt
 
 
@@ -42,5 +42,5 @@ fi
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just rundton $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just runstudy pre $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "
