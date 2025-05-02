@@ -8,7 +8,7 @@ using DrWatson
 using StatsBase
 using Distributions
 
-include("plots.jl")
+using RunRSLBench.Plots
 
 function doit()
     set_mytheme!()
@@ -20,6 +20,7 @@ function doit()
         ylabel=LaTeXString("Density"),
         yticksvisible=false,
         yticklabelsvisible=false,
+        yautolimitmargin=(0.05, 0.2),
     )
 
     smax = 0.5
@@ -40,13 +41,13 @@ function doit()
                 join(
                     [
                         prettyval(:spread_min, smin),
-                        L"a=%$(convert(Int, a))",
-                        L"b=%$(convert(Int, b))",
+                        L"\alpha_s=%$(convert(Int, a))",
+                        L"\beta_s=%$(convert(Int, b))",
                     ],
                     ", ",
                 ),
             ),
-            linewidth=3,
+            linewidth=2,
             cycle=Cycle([:color, :linestyle]; covary=true),
         )
 
@@ -54,7 +55,6 @@ function doit()
         # out = smin .+ rand(Beta(a, b), 1000) .* (smax - smin)
         # hist!(ax, out; normalization=:pdf)
     end
-    # fig[1, 1] = Legend(fig, ax; orientation=:horizontal, nbanks=2)
     axislegend(ax; orientation=:horizontal, nbanks=2, position=(0.1, 1))
     display(fig)
     println()
