@@ -123,24 +123,26 @@ function createplots(df=nothing)
     Ks = sort(unique(df.K))
     colors = Dict(Ks .=> 1:length(Ks))
 
-    # Columns of the figure correspond to input space dimensionalities.
-    DXs = sort(unique(df.DX))
-    cols = Dict(DXs .=> 1:length(DXs))
-    # Rows correspond to rate_coverage_min.
+    # Columns of the figure correspond to rate_coverage_min.
     rcms = sort(unique(df.rcm))
-    rows = Dict(rcms .=> 1:length(rcms))
+    cols = Dict(rcms .=> 1:length(rcms))
+    # Rows correspond to input space dimensionalities.
+    DXs = sort(unique(df.DX))
+    rows = Dict(DXs .=> 1:length(DXs))
 
     currentplot = nothing
-    fig = Figure(; size=(400 * length(cols), 600))
+    fig = Figure(; size=(800, 200 * length(rows)))
     for row in eachrow(unique(@select df :DX :rcm))
         df_ax = @subset df :DX .== row.DX .&& :rcm .== row.rcm
 
-        figrow = rows[row.rcm]
+        figrow = cols[row.rcm]
         # Columns of the figure correspond to input space dimensionalities.
-        figcol = cols[row.DX]
+        figcol = rows[row.DX]
         Ns = sort(unique(filter(>=(1), df_ax.N)))
         ax = Axis(
-            fig[figrow, figcol];
+            # fig[figrow, figcol];
+            # Make a vertical figure instead.
+            fig[figcol, figrow];
             xticks=unique(Ns[[1; (max(1, length(Ns) - 3)):end]]),
             xtickformat=x -> string.(convert.(Int, x)),
             # ytickformat=y -> string.(convert.(Int, y)),
@@ -190,6 +192,8 @@ function createplots(df=nothing)
                 color=colors[first(sdf.K)],
                 colorrange=(1, length(colors)),
                 colormap=cgrad(:viridis, length(Ks); categorical=true),
+                marker='+',
+                markersize=15,
             )
             lines!(
                 ax,
@@ -210,17 +214,17 @@ function createplots(df=nothing)
     # count them during the loop `end+1` adds a column and from then on we can
     # use `end` to refer to the same column.
     addedone = false
-    for rcm in rcms
+    for DX in DXs
         Label(
-            fig[rows[rcm], addedone ? end : end + 1],
-            prettyval(:rate_coverage_min, rcm);
+            fig[rows[DX], addedone ? end : end + 1],
+            prettyval(:DX, DX);
             tellheight=false,
-            rotation=pi / 2,
+            rotation=-pi / 2,
         )
         addedone = true
     end
-    for DX in DXs
-        Label(fig[0, cols[DX]], prettyval(:DX, DX); tellwidth=false)
+    for rcm in rcms
+        Label(fig[0, cols[rcm]], prettyval(:rate_coverage_min, rcm); tellwidth=false)
     end
 
     Label(
