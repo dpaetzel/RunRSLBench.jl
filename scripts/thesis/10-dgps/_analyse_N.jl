@@ -33,6 +33,9 @@ const fpath =
 const fpath_choice_N =
     datadir("10-dgps", "analyse_N", savename("choice_N", (;), "jls"))
 
+const fpath_pattern_quotas =
+    datadir("10-dgps", "analyse_N", savename("pattern_quotas", (;), "jls"))
+
 function simulate(; testonly=false)
     dgps, gitdgps = getdgps()
     Nfactorbig = 128
@@ -224,7 +227,11 @@ function createplots(df=nothing)
         addedone = true
     end
     for rcm in rcms
-        Label(fig[0, cols[rcm]], prettyval(:rate_coverage_min, rcm); tellwidth=false)
+        Label(
+            fig[0, cols[rcm]],
+            prettyval(:rate_coverage_min, rcm);
+            tellwidth=false,
+        )
     end
 
     Label(
@@ -292,6 +299,7 @@ end
 
 function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
     df_choice_N, _ = deserialize(fpath_choice_N)
+    @transform! df_choice_N :Nbig = 2 .^ :DX .* 128
 
     dgp, dgpmeta = loaddgp(idxdgp)
 
@@ -299,10 +307,12 @@ function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
     K = nrules_ndef(dgp)
     rcm = dgpmeta.rate_coverage_min
     @show (DX, rcm, K)
+
+    N = only(@subset df_choice_N :DX .== DX).N
     rng = Random.Xoshiro(seeddata)
-    Xbig = sample_Xbig(rng, DX)
+    Xbig = Models._sample_Xbig(rng, DX)
     Nbig = size(Xbig, 2)
-    N = 2^DX
+    @show (N, Nbig)
 
     M = elemof(Xbig, dgp.conditions)
     # cm = countmap(eachrow(M))
@@ -344,16 +354,16 @@ function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
     display(fig)
     println()
 
-    fig = Figure()
-    ax = Axis(fig[1, 1])
-    scatter!(ax, Xbig[1, :], Xbig[2, :])
-    for cond in dgp.conditions
-        poly!(ax, cond; args_poly_condset...)
+    if DX == 2
+        fig = Figure()
+        ax = Axis(fig[1, 1])
+        scatter!(ax, Xbig[1, :], Xbig[2, :])
+        for cond in dgp.conditions
+            poly!(ax, cond; args_poly_condset...)
+        end
+        display(fig)
+        println()
     end
-    display(fig)
-    println()
-
-    N = only(@subset df_choice_N :DX .== DX).N
 
     # Sample rate per pattern.
     samplerate = N / Nbig
@@ -419,43 +429,22 @@ function understandsampling(idxdgp=20; rng=Random.default_rng(), seeddata=100)
         push!(idxs_X, _sample)
     end
 
-    X = Xbig[:, reduce(vcat, idxs_X)]
+    if DX == 2
+        X = Xbig[:, reduce(vcat, idxs_X)]
 
-    # Plot data points.
-    fig = Figure()
-    ax = Axis(fig[1, 1])
-    scatter!(ax, Xbig[1, :], Xbig[2, :])
-    scatter!(ax, X[1, :], X[2, :])
-    for cond in dgp.conditions
-        poly!(ax, cond; args_poly_condset...)
+        # Plot data points.
+        fig = Figure()
+        ax = Axis(fig[1, 1])
+        scatter!(ax, Xbig[1, :], Xbig[2, :])
+        scatter!(ax, X[1, :], X[2, :])
+        for cond in dgp.conditions
+            poly!(ax, cond; args_poly_condset...)
+        end
+        display(fig)
+        println()
     end
-    display(fig)
-    println()
 
     return nothing
-end
-
-function sample_Xbig(rng, DX, Nfactorbig=128)
-    Nbig = 2^DX * Nfactorbig
-    m = ceil(Int, log2(Nbig))
-
-    # Preallocate these for a small speed bonus. Since we group by `DX`,
-    # they have the same size for `eachrow(sdf)`.
-    #
-    # This is the default for the Matoušek scramble.
-    pad = 32
-    bitarray = Array{Int,3}(undef, pad, 2^m, DX)
-    Xbig = Matrix{Float32}(undef, DX, 2^m)
-
-    sample_Xbig!(rng, bitarray, Xbig)
-    return Xbig
-end
-
-function sample_Xbig!(rng, bitarray, out)
-    # Draw all the data first (i.e. draw `maximum(Ns)` points and then only
-    # use the first `N` points in the next step for different `N`).
-    sobols!(rng, out, bitarray)
-    return out
 end
 
 """
@@ -468,4 +457,55 @@ function allindexmap(v)
         push!(get!(d, val, Int[]), idx)
     end
     return d
+end
+
+function analysehowmanypatternsihitwhensampling(;
+    rng=Random.default_rng(),
+    seeddata=100,
+    rerun=true,
+    verbose=false,
+)
+    (; dgps, git_dgps) = getdgps()
+    dgps[!, "patternquota"] .= -Inf
+
+    if rerun || !isfile(fpath_pattern_quotas)
+        @showprogress for (idx, row) in
+                          shuffle(collect(enumerate(eachrow(dgps))))
+            (; dgp, dgpmeta) = loaddgp(row, git_dgps)
+
+            DX = dimensions(dgp)
+            K = nrules_ndef(dgp)
+            rcm = dgpmeta.rate_coverage_min
+            verbose || @info "Loaded DGP with stats:" DX rcm K
+
+            (; Xbig, M, nsamples_pattern, X) = Models._drawinputs(rng, dgp)
+
+            dgps[idx, "patternquota"] =
+                count(nsamples_pattern .> 0) / length(nsamples_pattern)
+        end
+
+        safesave(fpath_pattern_quotas, (; gitdgps=git_dgps, seeddata, dgps))
+        @info "Wrote DataFrame to $fpath_pattern_quotas ."
+    else
+        @info "Deserializing existing DataFrame …"
+        nt = deserialize(fpath_pattern_quotas)
+        @assert nt.gitdgps == git_dgps
+        dgps = nt.dgps
+    end
+
+    table = @chain dgps begin
+        @by [:DX, :rate_coverage_min, :K] begin
+            :minpq = round(Int, minimum(:patternquota) * 100)
+            :medianpq = round(Int, median(:patternquota) * 100)
+            :maxpq = round(Int, maximum(:patternquota) * 100)
+        end
+        @orderby :rate_coverage_min :DX :K
+        @subset :K .== 20 .|| :minpq .< 1.0
+    end
+    latexify(string.(table); env=:table)
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    return nothing
 end
