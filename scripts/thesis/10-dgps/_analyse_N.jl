@@ -8,6 +8,7 @@ using DataFrames
 using DataFramesMeta
 using DrWatson
 using LandscapeSimple
+using Latexify
 using Random
 using Serialization
 using SHA
@@ -268,8 +269,17 @@ function createplots(df=nothing)
         @transform :m = convert.(Int, log2.(:N))
         # See Zettel on rough SupRB scaling estimate.
         @transform :runtime_SupRB_h = (10 .+ :N ./ 60) ./ 60
+        @select begin
+            :DX
+            :Nbig = 2 .^ (:DX .+ 7)
+            :nmatch_unique_maximum
+            :N
+        end
     end
     display(df_N_choice)
+    println()
+    println(latexify(string.(df_N_choice); env=:table))
+    println()
     sha = bytes2hex(SHA.sha256(fpath))
     safesave(fpath_choice_N, (; df_N_choice, sha))
     @info "Wrote DataFrame to $fpath_choice_N ."
@@ -502,7 +512,7 @@ function analysehowmanypatternsihitwhensampling(;
         @orderby :rate_coverage_min :DX :K
         @subset :K .== 20 .|| :minpq .< 1.0
     end
-    latexify(string.(table); env=:table)
+    println(latexify(string.(table); env=:table))
 
     Main.@infiltrate
     error("Infiltrated")
