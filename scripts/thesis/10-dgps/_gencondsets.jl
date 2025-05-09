@@ -27,7 +27,7 @@ function mysample1(
         dist = fit_moments(Beta, mean_beta, vardist)
     end
 
-    rate_coverage, intervals = draw_intervals(
+    intervals, rate_coverage, M = draw_intervals(
         rng,
         DX;
         rate_coverage_min=rate_coverage_min,

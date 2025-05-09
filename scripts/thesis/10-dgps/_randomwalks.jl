@@ -61,7 +61,7 @@ function getcondset(rng, DX, rate_coverage_min)
     vardist = varfromrate(mean_beta, rate_var_beta)
     dist = fit_moments(Beta, mean_beta, vardist)
 
-    rate_coverage, intervals = draw_intervals(
+    intervals, rate_coverage, M = draw_intervals(
         rng,
         DX;
         rate_coverage_min=rate_coverage_min,
