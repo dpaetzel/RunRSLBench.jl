@@ -23,11 +23,7 @@ function sampledenough(df; n_iter_max=nothing)
 
     # Minimum number to generate for each `K` before doing any check (esp.
     # important for the `rate_overlap` tail check).
-    countperk_cond = 30
-
-    # Tail check parameters.
-    tails = 0.05
-    countpertail_cond = 3
+    countperk_cond = 100
 
     for K in Ks
         df_ = @subset df :K .== K
@@ -37,34 +33,6 @@ function sampledenough(df; n_iter_max=nothing)
                 "Missing $(countperk_cond - nrow(df_))/$countperk_cond " *
                 "samples for K=$K …",
             )
-        end
-
-        # Quantile-based tail count of overlap rate (overlap is 0 if `K==1`,
-        # tail checks are thus not necessary in that case).
-        if K > 1
-            rates_overlap = df_.rate_overlap
-            quantlower = quantile(rates_overlap, tails)
-            quantupper = quantile(rates_overlap, 1 - tails)
-
-            count_lowertail = count(rates_overlap .<= quantlower)
-            count_uppertail = count(rates_overlap .>= quantupper)
-            if count_lowertail < countpertail_cond
-                return (
-                    false,
-                    "Missing " *
-                    "$(countpertail_cond - count_lowertail)/" *
-                    "$countpertail_cond " *
-                    "samples from the lower tail for K=$K …",
-                )
-            end
-            if count_uppertail < countpertail_cond
-                return (
-                    false,
-                    "Missing " *
-                    "$(countpertail_cond - count_uppertail)/$countpertail_cond " *
-                    "samples from the upper tail for K=$K …",
-                )
-            end
         end
     end
 
