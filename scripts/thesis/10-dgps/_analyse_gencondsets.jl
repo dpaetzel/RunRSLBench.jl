@@ -188,10 +188,6 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
     @info "Loaded a sample of the joint distribution of (K, spread_min, " *
           "alpha_s, beta_s). Sample has size $(nrow(df))."
 
-    @info "Discarding samples with too large K …"
-    @subset! df :K .<= maximum(Ks)
-    @info "$(nrow(df)) valid data points remain."
-
     @info "Adding helpful columns …"
     @transform! df :mean_spread =
         :spread_min .+ :mean_beta .* (0.5f0 .- :spread_min)
@@ -219,7 +215,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 ylabel="Count",
                 yticks=(log10.(10 .^ (1:4)), string.(10 .^ (1:4))),
                 xlabel=pretty(:K),
-                xticks=[1, 10, 20],
+                xticks=[1, 10, 20, 30, 40],
             ),
         )
         safesave(
