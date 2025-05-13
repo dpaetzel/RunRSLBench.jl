@@ -21,7 +21,7 @@ function mysample1(
     else
         mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
         rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
-        spread_min = Float32(rand(rng, Uniform(0.0f0, 0.5f0)))
+        spread_min = 0.0f0
 
         vardist = varfromrate(mean_beta, rate_var_beta)
         dist = fit_moments(Beta, mean_beta, vardist)
