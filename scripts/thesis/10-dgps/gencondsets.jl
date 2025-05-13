@@ -184,7 +184,7 @@ include("_gencondsetscriterion.jl")
                     DX,
                     rate_coverage_min;
                     usemmap=usemmap,
-                    n_intervals_max=40,
+                    n_intervals_max=30,
                     fixed_alpha_beta_smin=fixed_abs,
                 )
 
