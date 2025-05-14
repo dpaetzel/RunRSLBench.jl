@@ -33,6 +33,8 @@ include("_gencondsetscriterion.jl")
 - `--seed`: Random seed to use for scrambling the Sobol' sequence.
 - `--jobid`: For storing artifacts in the right location.
 - `--fixed-abs`: Whether to use fixed alpha_s, beta_s, s_min parameters.
+- `--boxfrom`: If given, which JobID to use to compute boxes for restricting
+  beta hyperparameter priors.
 """
 @main function mysample(
     DX::Int,
@@ -42,7 +44,21 @@ include("_gencondsetscriterion.jl")
     seed::Int=31,
     jobid::String="",
     fixed_abs::Bool=false,
+    boxfrom::String=""
 )
+    # If beta hyperparameter priors are to be boxed, compute that right away.
+    if !isempty(boxfrom)
+        # We compute all the boxes here every time, I don't think this matters
+        # but it's of course ugly.
+        dfboxes = Experiments.boxes(boxfrom)
+
+        # Restrict to the boxes that this process cares about.
+        @subset! dfboxes :DX .== DX .&&
+            :rate_coverage_min .== rate_coverage_min .&&
+            :K .∈ Ref([1,2,4,9,20])
+        # TODO Un-hardcode Ks here
+    end
+
     # Note that this is of course not the nicest DrWatson way but I don't want
     # to rewrite everything right now. We thus only generate the path via
     # DrWatson and keep the rest as is.
@@ -179,13 +195,35 @@ include("_gencondsetscriterion.jl")
                 if isready(channel_done)
                     break
                 end
+
+                rng = Random.Xoshiro(seed_local)
+
+                if !isempty(boxfrom)
+                    # Draw one of the boxes.
+                    (;lmean_beta, umean_beta, lrate_var_beta, urate_var_beta) =
+                        sample(rng, eachrow(dfboxes))
+                    mean_beta_min = lmean_beta
+                    mean_beta_max = umean_beta
+                    rate_var_beta_min = lrate_var_beta
+                    rate_var_beta_max = urate_var_beta
+                else
+                    mean_beta_min = 0.01f0
+                    mean_beta_max = 0.99f0
+                    rate_var_beta_min = 0.0f0
+                    rate_var_beta_max = 1.0f0
+                end
+
                 out = mysample1(
-                    seed_local,
+                    rng,
                     DX,
                     rate_coverage_min;
                     usemmap=usemmap,
                     n_intervals_max=30,
                     fixed_alpha_beta_smin=fixed_abs,
+                    mean_beta_min,
+                    mean_beta_max,
+                    rate_var_beta_min,
+                    rate_var_beta_max,
                 )
 
                 # Trigger process bar update and result fetching.

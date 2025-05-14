@@ -10,6 +10,7 @@ using Reexport
 @reexport using DataFrames
 @reexport using DataFramesMeta
 @reexport using DrWatson
+@reexport using MLFlowUtils
 @reexport using ProgressMeter
 @reexport using TOML
 
@@ -34,6 +35,8 @@ export AOG,
     loadtrainingdata,
     loadtestdata,
     loaddgp,
+    loadorfetchdata,
+    fetchhistories,
     path_gencondsets
 
 const AOG = AlgebraOfGraphics
@@ -90,13 +93,12 @@ function fpath_dgps(jobid::String, seedcs, seed, git)
     )
 end
 
-function readgencondsets(jobid; dropcensored=true, verbosity=0)
-    path = path_gencondsets(jobid)
-    df = if isdir(path)
+function readgencondsets(path::String; dropcensored=true, verbosity=0, endings=[".csv"])
+    if isdir(path)
         combined_df = DataFrame()
 
         fnames = filter(path .* "/" .* readdir(path)) do fpath
-            return isfile(fpath) && endswith(fpath, ".csv")
+            return isfile(fpath) && any(endswith.(Ref(fpath), endings))
         end
         if verbosity > 0
             @info "Loading $(length(fnames)) CSV files from directory \"$path\" …"
@@ -104,43 +106,49 @@ function readgencondsets(jobid; dropcensored=true, verbosity=0)
         @showprogress desc = "Loading CSVs …" enabled = verbosity > 9 for f in
                                                                           fnames
             fpath = joinpath(path, f)
-            df = DataFrame(
-                CSV.File(
-                    fpath;
-                    header=collect(keys(csv_header_types_gencondsets)),
-                    types=collect(values(csv_header_types_gencondsets)),
-                ),
-            )
+            df = readgencondsets(fpath; dropcensored, verbosity=verbosity - 1)
             combined_df = vcat(combined_df, df)
         end
 
         if verbosity > 0
             @info "Loaded $(length(fnames)) CSV files from directory \"$path\"."
         end
-        combined_df
-    else
-        error("readgencondsets: Provided path is not a directory: $path")
-    end
 
-    # When generating the data for this, we cancel trials at some number of
-    # rules to not waste time with configurations that we're not interested in.
-    # We can filter these based on whether the coverage condition is fulfilled
-    # (if we cancel early, the coverage condition is not yet fulfilled).
-    # Filtering these out may of course result in some of the configurations
-    # having less trials than others. This could be done more elegantly but
-    # fully serves our purpose for now.
-    if dropcensored
-        nrow_before = nrow(df)
-        df = df[df.rate_coverage .>= df.rate_coverage_min, :]
-        if verbosity > 0
-            @info "Dropped $(nrow_before - nrow(df)) data points due to " *
-                  "censoring, i.e. `rate_coverage` not achieving " *
-                  "`rate_coverage_min` (before: $nrow_before, after: " *
-                  "$(nrow(df)))."
+        return combined_df
+
+    elseif isfile(path)
+        df = DataFrame(
+            CSV.File(
+                path;
+                header=collect(keys(csv_header_types_gencondsets)),
+                types=collect(values(csv_header_types_gencondsets)),
+            ),
+        )
+
+        # When generating the data for this, we cancel trials at some number of
+        # rules to not waste time with configurations that we're not interested in.
+        # We can filter these based on whether the coverage condition is fulfilled
+        # (if we cancel early, the coverage condition is not yet fulfilled).
+        # Filtering these out may of course result in some of the configurations
+        # having less trials than others. This could be done more elegantly but
+        # fully serves our purpose for now.
+        if dropcensored
+            nrow_before = nrow(df)
+            df = df[df.rate_coverage .>= df.rate_coverage_min, :]
+            if verbosity > 0
+                @info "Dropped $(nrow_before - nrow(df)) data points due to " *
+                      "censoring, i.e. `rate_coverage` not achieving " *
+                      "`rate_coverage_min` (before: $nrow_before, after: " *
+                      "$(nrow(df)))."
+            end
         end
-    end
 
-    return df
+        return df
+    else
+        # Assume it's a JobID.
+        path = path_gencondsets(path)
+        return readgencondsets(path; dropcensored, verbosity, endings)
+    end
 end
 
 function selection(jobid, seed; git)
@@ -457,6 +465,137 @@ function loadtestdata(dgp, dgpmeta)
         datas[seed] = (; X_test, y_test, y_test_pred_dgp)
     end
     return datas
+end
+
+"""
+Load all completed runs of that experiment having that Slurm JobID.
+
+Cache the result of querying MLflow, return that cached result next time, unless
+`reload=true`.
+"""
+function loadorfetchdata(mlf, jobid; expname, reload=false)
+    fpath = datadir(
+        "20-algorithms",
+        "loadorfetchdata",
+        savename("mlfrunsdf", (; jobid), "jls"),
+    )
+    (; mlfruns, df) = if !reload && isfile(fpath)
+        @info "Deserializing existing DataFrame …"
+        deserialize(fpath)
+    else
+        if reload
+            @info "Reload requested, loading afresh from MLflow …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from MLflow …"
+        end
+        mlfexp = getexperiment(mlf, expname)
+        mlfruns = searchruns(
+            mlf,
+            mlfexp;
+            filter="attributes.run_name LIKE \"$(jobid)_%\" AND attributes.status = \"FINISHED\"",
+        )
+        @info "Loaded $(length(mlfruns)) runs from JobID=$jobid."
+        df = runs2df(mlfruns)
+        nt = (; mlfruns, df)
+        safesave(fpath, nt)
+        nt
+    end
+    return (; mlfruns, df)
+end
+
+"""
+This is expensive, consider running it in isolation/in the background by doing:
+
+```
+julia> fetchhistories("655846")
+```
+"""
+function fetchhistories(mlf, df; dname)
+    jobids = get.(split.(df.run_name, "_"), 1, missing)
+    if any(jobids .!= jobids[1])
+        error("Different JobIDs are not supported yet by `fetchhistories`")
+    end
+    jobid = jobids[1]
+    # TODO Try safesave instead of mkpath & serialize
+    mkpath(dname)
+    # TODO Load this from disk and check which ones are missing and load only
+    # those
+    # Each of these @showprogress loops takes ~0.5s * nrow(df) time which is a
+    # lot.
+    for metric in
+        ["alg.diss", "alg.mae", "alg.nrules", "alg.internal.elitist_fitness"]
+        runid_dgpsha = @chain df begin
+            @subset $"params.algorithm" .== "SupRB"
+            @select Cols("run_id", "params.dgp.sha_condset")
+        end
+        dfmetric = DataFrame()
+        @showprogress for row in eachrow(runid_dgpsha)
+            local hst = gethistory(mlf, row.run_id, metric)
+            dfmetric_run = DataFrame(fill(row, nrow(hst)))
+            dfmetric_run = hcat(dfmetric_run, hst)
+            append!(dfmetric, dfmetric_run)
+        end
+        # TODO Deduplicate fname with deserialize below
+        serialize(dname * "/$(jobid)_$metric.jls", dfmetric)
+    end
+end
+function fetchhistories(jobid)
+    urlmlf = if gethostname() == "anaxagoras"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+    (; mlfruns, df) = loadorfetchdata(mlf, jobid; reload=true)
+    return fetchhistories(mlf, df)
+end
+
+function boxes(jobid)
+    @info "Will now compute boxes from JobID=$jobid."
+
+    # This parse thing is so so very ugly but no time to make nicer rn.
+    df = Experiments.readgencondsets(jobid; dropcensored=false, endings=[".csv", ".csv.part"])
+
+    @info "Sampling efficiency per K of interest of $jobid:"
+    progress = @chain df begin
+        @subset :K .∈ Ref([1, 2, 4, 9, 20])
+        @groupby [:DX, :rate_coverage_min, :K]
+        combine(_, nrow)
+        @rename :count = :nrow
+        @transform :successrate = :count ./ nrow(df)
+        @transform :completedrate = min.(:count ./ 100, 1.0)
+        @orderby :K
+    end
+    display(progress)
+
+    @info "Dropping rows not achieving `rate_coverage_min` …"
+    @subset! df :rate_coverage .>= :rate_coverage_min
+
+    @info "Computing boxes …"
+    c = 2.0
+    colmin = 0.0
+    colmax = 1.0
+    dfboxes = @chain df begin
+        @groupby [:DX, :rate_coverage_min, :K]
+        combine(_) do sdf
+            merge(box(sdf, :mean_beta; c, colmin, colmax),
+                  box(sdf, :rate_var_beta; c, colmin, colmax))
+        end
+    end
+    # innerjoin(df, dfboxes, on=[:DX, :rate_coverage_min, :K])
+
+    return dfboxes
+end
+
+function box(sdf, col; c, colmin, colmax)
+    factor_padding = c / sqrt(length(sdf[:, col]))
+    col_min = minimum(sdf[:, col])
+    col_max = maximum(sdf[:, col])
+    col_maxmin = col_max - col_min
+    lcol = max(col_min - factor_padding .* col_maxmin, colmin)
+    ucol = min(col_max + factor_padding .* col_maxmin, colmax)
+    return NamedTuple((Symbol("l" * string(col)) => lcol,
+                        Symbol("u" * string(col)) => ucol))
 end
 
 end # module

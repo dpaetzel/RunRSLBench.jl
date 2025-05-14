@@ -7,20 +7,23 @@ using RSLModels.Intervals
 using RSLModels.Utils
 
 function mysample1(
-    seed,
+    rng,
     DX,
     rate_coverage_min;
     usemmap=false,
     n_intervals_max=100,
     fixed_alpha_beta_smin=false,
+    mean_beta_min=0.01f0,
+    mean_beta_max=0.99f0,
+    rate_var_beta_min=0.0f0,
+    rate_var_beta_max=1.0f0,
 )
-    rng = Random.Xoshiro(seed)
     if fixed_alpha_beta_smin
         spread_min = 0.0f0
         dist = Beta(1.0f0, 1.0f0)
     else
-        mean_beta = Float32(rand(rng, Uniform(0.01f0, 0.99f0)))
-        rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
+        mean_beta = Float32(rand(rng, Uniform(mean_beta_min, mean_beta_max)))
+        rate_var_beta = Float32(rand(rng, Uniform(rate_var_beta_min, rate_var_beta_max)))
         spread_min = 0.0f0
 
         vardist = varfromrate(mean_beta, rate_var_beta)
