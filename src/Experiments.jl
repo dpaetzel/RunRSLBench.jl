@@ -587,7 +587,7 @@ function boxes(jobid)
     return dfboxes
 end
 
-function box(sdf, col; c, colmin, colmax)
+function box(sdf, col; c, colmin, colmax, region=1.0)
     factor_padding = c / sqrt(length(sdf[:, col]))
     col_min = minimum(sdf[:, col])
     col_max = maximum(sdf[:, col])

@@ -105,6 +105,9 @@ include("_gencondsetscriterion.jl")
     # Note that we make this channel buffered such that we can put a value there
     # and every worker only queries that value (without removing it).
     channel_done = RemoteChannel(() -> Channel{Bool}(1))
+    # Same with this, the only process that cleans this is the aggregator that
+    # keeps it updated.
+    channel_enoughs = RemoteChannel(() -> Channel{Dict{Int,Bool}}(1))
 
     # Open partial summary file in append mode.
     fpath = dpath * "/" * fname
@@ -162,8 +165,9 @@ include("_gencondsetscriterion.jl")
             line = join(row, ",")
             println(fhandle, line)
 
-            (isenough, msg) = sampledenough(df; n_iter_max=n_iter_max)
-            if isenough
+            (enoughs, counts) = sampledenough(df; n_iter_max=n_iter_max)
+
+            if all(values(enoughs))
                 # If we did not yet signal done, signal it. We can check whether
                 # we signalled already by invoking `isready` which checks
                 # whether the channel contains a value.
@@ -171,6 +175,14 @@ include("_gencondsetscriterion.jl")
                     put!(channel_done, true)
                 end
             end
+
+            # Update counts by taking the previous value out of the channel (if
+            # there is one) and setting the new value.
+            if isready(channel_enoughs)
+                take!(channel_enoughs)
+            end
+            put!(channel_enoughs, enoughs)
+
             # Flush the file every 100th time or so.
             if rand() < 0.01
                 flush(fhandle)
@@ -179,7 +191,7 @@ include("_gencondsetscriterion.jl")
                 prog;
                 showvalues=[
                     ("Signalled stop", isready(channel_done)),
-                    ("Last message", msg),
+                    ("Last message", counts),
                 ],
             )
         end
@@ -196,21 +208,40 @@ include("_gencondsetscriterion.jl")
                     break
                 end
 
+                if isready(channel_enoughs)
+                    useenoughs = true
+                    enoughs = fetch(channel_enoughs)
+                else
+                    useenoughs = false
+                end
+
                 rng = Random.Xoshiro(seed_local)
 
+                # Default values to use.
+                mean_beta_min = 0.01f0
+                mean_beta_max = 0.99f0
+                rate_var_beta_min = 0.0f0
+                rate_var_beta_max = 1.0f0
+
+                # If we should sample from boxes defined by a pilot, overwrite
+                # the default values.
                 if !isempty(boxfrom)
-                    # Draw one of the boxes.
-                    (;lmean_beta, umean_beta, lrate_var_beta, urate_var_beta) =
-                        sample(rng, eachrow(dfboxes))
-                    mean_beta_min = lmean_beta
-                    mean_beta_max = umean_beta
-                    rate_var_beta_min = lrate_var_beta
-                    rate_var_beta_max = urate_var_beta
-                else
-                    mean_beta_min = 0.01f0
-                    mean_beta_max = 0.99f0
-                    rate_var_beta_min = 0.0f0
-                    rate_var_beta_max = 1.0f0
+                    let dfboxes = if useenoughs
+                            # Only consider boxes that we did not yet sample enough from.
+                            @subset dfboxes .!get.(Ref(enoughs), :K, false)
+                        else
+                            # If we don't have info on what box was sampled
+                            # enough, sample from either of them.
+                            dfboxes
+                        end
+                        # Draw one of the boxes.
+                        (;lmean_beta, umean_beta, lrate_var_beta, urate_var_beta) =
+                            sample(rng, eachrow(dfboxes))
+                        mean_beta_min = lmean_beta
+                        mean_beta_max = umean_beta
+                        rate_var_beta_min = lrate_var_beta
+                        rate_var_beta_max = urate_var_beta
+                    end
                 end
 
                 out = mysample1(

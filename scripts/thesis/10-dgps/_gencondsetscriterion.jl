@@ -25,17 +25,16 @@ function sampledenough(df; n_iter_max=nothing)
     # important for the `rate_overlap` tail check).
     countperk_cond = 100
 
-    for K in Ks
-        df_ = @subset df :K .== K
-        if nrow(df_) < countperk_cond
-            return (
-                false,
-                "Missing $(countperk_cond - nrow(df_))/$countperk_cond " *
-                "samples for K=$K …",
-            )
+    counts = let df = @chain df begin
+            @subset :K .∈ Ref(Ks)
+            @groupby :K
+            combine(_, nrow)
         end
+        # counts = Dict(Ks .=> something.([findfirst(==(K), df.K) for K in Ks], 0))
+        Ktonrow = Dict(row.K => row.nrow for row in eachrow(df))
+        Dict(K => get(Ktonrow, K, 0) for K in Ks)
     end
+    enoughs = Dict(K => v >= countperk_cond for (K, v) in counts)
 
-    # Super ugly but at least it's type stable?
-    return (true, "")
+    return (enoughs, counts)
 end

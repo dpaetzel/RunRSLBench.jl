@@ -42,7 +42,7 @@ function mysample1(
     )
 
     K = length(intervals)
-    volumes = volume.(intervals)
+    volumes = Intervals.volume.(intervals)
     rate_overlap = overlap_rate(intervals)
 
     # Prefer Tuple over Dict because this keeps the order.

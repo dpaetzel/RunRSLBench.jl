@@ -372,6 +372,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
     end
 
     @info "Checking whether sampled enough for each combination …"
+    error("have to update this after change to sampledenough")
     println(@chain df_sel begin
         @by [:DX, :rate_coverage_min] begin
             :sampledenough = sampledenough(DataFrame(AsTable(All())))
