@@ -85,6 +85,10 @@ fetch:
     @# Make sure that we don't mess up existing files.
     find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
     @# Abuse my own root access for faster transfers.
-    rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps
+    if [[ $(hostname) = sokrates ]]; then \
+        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.ocadmin" -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data/10-dgps/ data/10-dgps; \
+    else \
+        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps; \
+    fi
     @# Make sure that we don't mess up existing files.
     find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
