@@ -2,7 +2,7 @@
 
 julia_version = "1.10.4"
 manifest_format = "2.0"
-project_hash = "7c4a2cd156edccb8670f3bbeb0f539cfbdaff68c"
+project_hash = "d3f09a8d7c8f98d34b82583af02fa5c63037a1e1"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "e2478490447631aedba0823d4d7a80b2cc8cdb32"
@@ -2790,6 +2790,12 @@ deps = ["ArrayInterface"]
 git-tree-sha1 = "566c4ed301ccb2a44cbd5a27da5f885e0ed1d5df"
 uuid = "53ae85a6-f571-4167-b2af-e1d143709226"
 version = "1.7.0"
+
+[[deps.SciPy]]
+deps = ["InteractiveUtils", "PyCall"]
+git-tree-sha1 = "b82bc3390c68975bc70e943f6cedf14e5050b7b5"
+uuid = "ebc72ef8-9537-4fb0-b64e-ac76025fed2d"
+version = "0.1.4"
 
 [[deps.ScientificTypes]]
 deps = ["CategoricalArrays", "ColorTypes", "Dates", "Distributions", "PrettyTables", "Reexport", "ScientificTypesBase", "StatisticalTraits", "Tables"]
