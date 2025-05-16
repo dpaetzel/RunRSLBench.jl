@@ -1,4 +1,6 @@
 function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
+    size_pop = 32
+
     # xs: crossover spatial
     # xc: crossover cutsplice
     # x0: crossover disabled
@@ -29,10 +31,18 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
     else
         throw(ArgumentError("no known selection method configured"))
     end
+
+    if "ml" ∈ vardecoded
+        mutate_p_addrm = 1 / size_pop
+    elseif "mh" ∈ vardecoded
+        mutate_p_addrm = 0.25
+    else
+        throw(ArgumentError("no known rm/add mutation strength configured"))
+    end
+
     return (;
         n_iter=testonly ? 100 : 2000,
-        size_pop=32,
-        # TODO Consider to vary this
+        size_pop,
         fiteval=:NegAIC,
         x_min=0.0f0,
         x_max=1.0f0,
@@ -46,23 +56,35 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_length_min=1,
         init_length_max=32,
         # Mutation.
-        mutate_p_add=0.1,
-        mutate_p_rm=0.1,
+        mutate_p_add=mutate_p_addrm,
+        mutate_p_rm=mutate_p_addrm,
         # Recombination.
-        # Result from GECCO 2024 paper: Recombination :off trades lower rule count
-        # for higher MSE while keeping MAE approximately the same. I.e. increases
-        # outliers, probably due to fewer parameters.
-        # Setting this to :off means that we don't have to configure a recombination
-        # rate.
         recomb,
         recomb_rate,
         # Selection.
         select,
-        # Defaults from the original length niching paper.
+        # Defaults from the original length niching paper (which had a popsize
+        # of 20):
+        # select_width_window=7,
+        # select_lambda_window=0.004,
+        # select_size_tournament=4,
         select_width_window=7,
+        # ryerkerk2020: An empirically determined decay factor λ of 0.004 is
+        # used here. In the absence of further changes to best solution length,
+        # this will decay |BG| to values less than 0.5 within several hundred
+        # generations.
+        # TODO Check whether bias factor is sensible for 2000 generations as well.
         select_lambda_window=0.004,
         select_size_tournament=4,
     )
+end
+
+function bias_factor_after(λ=0.004, niter=2000, bgstart=0)
+    bg = bgstart
+    for _ in 1:niter
+        bg = bg * exp(-λ * sqrt(abs(bg)))
+    end
+    return bg
 end
 
 function hpsvary(::Type{MGARegressor}, variant, hps_fixed, N)

@@ -198,6 +198,8 @@ function prestudy_dgp(idx_dgp)
     return merge(loaddgp(row, git_dgps), (; row.ndatasets, row.nreps))
 end
 
+const m_prestudy = convert(Int, log2(16))
+
 function runprestudy(
     idx_dgp::Int,
     alg::String,
@@ -219,7 +221,7 @@ function runprestudy(
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
 
     # Generate `2^m` configurations deterministically.
-    m = convert(Int, log2(16))
+    m = m_prestudy
     seedconfigs = 4
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
