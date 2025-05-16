@@ -10,7 +10,13 @@ AOG = AlgebraOfGraphics
 
 @recipe(KNNDensity) do scene
     # Not sure whether I need any attributes right now.
-    return Attributes(; rpoints=1, k=missing, kfactor=missing, marker='.')
+    return Attributes(;
+        rpoints=1,
+        k=missing,
+        kfactor=missing,
+        marker='.',
+        densitytransform=identity,
+    )
 end
 
 function Makie.plot!(
@@ -52,7 +58,7 @@ function Makie.plot!(
         knnd,
         points[1, :],
         points[2, :];
-        color=density,
+        color=knnd.densitytransform[](density),
         marker=knnd.marker[],
         # Doesn't do anything, colorrange is always computed per scatter plot it
         # seems (I'm not sure yet how color ranges of AOG's `density`s work.)
