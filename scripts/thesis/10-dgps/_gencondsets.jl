@@ -1,5 +1,6 @@
 # This file is sent to all workers by gencondsets.jl (which is itself a
 # Comonicon CLI app and cannot itself be sent to all workers straightforwardly).
+using DataFramesMeta
 using Distributions
 using Random
 

@@ -226,7 +226,10 @@ include("_gencondsetscriterion.jl")
                 # If we should sample from boxes defined by a pilot, overwrite
                 # the default values.
                 if !isempty(boxfrom)
-                    let dfboxes = if useenoughs
+                    # The check whether there are values of false prevents edge
+                    # cases where `dfboxes` is empty which results in `sample`
+                    # failing.
+                    let dfboxes = if useenoughs && !all(values(enoughs))
                             # Only consider boxes that we did not yet sample enough from.
                             @subset dfboxes .!get.(Ref(enoughs), :K, false)
                         else

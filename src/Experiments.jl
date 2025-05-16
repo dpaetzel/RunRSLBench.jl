@@ -20,6 +20,7 @@ using CSV: CSV
 using MLJ
 using Random
 using Serialization
+using StatsBase
 
 using RSLModels.Models
 
@@ -93,7 +94,12 @@ function fpath_dgps(jobid::String, seedcs, seed, git)
     )
 end
 
-function readgencondsets(path::String; dropcensored=true, verbosity=0, endings=[".csv"])
+function readgencondsets(
+    path::String;
+    dropcensored=true,
+    verbosity=0,
+    endings=[".csv"],
+)
     if isdir(path)
         combined_df = DataFrame()
 
@@ -145,6 +151,13 @@ function readgencondsets(path::String; dropcensored=true, verbosity=0, endings=[
 
         return df
     else
+        try
+            parse(Int, path)
+        catch
+            @warn "Assuming you gave me a JobID but it might not be one:" *
+                  "$path\n" *
+                  "The directory may not (yet?) exist?"
+        end
         # Assume it's a JobID.
         path = path_gencondsets(path)
         return readgencondsets(path; dropcensored, verbosity, endings)
@@ -550,11 +563,15 @@ function fetchhistories(jobid)
     return fetchhistories(mlf, df)
 end
 
-function boxes(jobid)
+function boxes(jobid; region=0.95)
     @info "Will now compute boxes from JobID=$jobid."
 
     # This parse thing is so so very ugly but no time to make nicer rn.
-    df = Experiments.readgencondsets(jobid; dropcensored=false, endings=[".csv", ".csv.part"])
+    df = Experiments.readgencondsets(
+        jobid;
+        dropcensored=false,
+        endings=[".csv", ".csv.part"],
+    )
 
     @info "Sampling efficiency per K of interest of $jobid:"
     progress = @chain df begin
@@ -578,8 +595,10 @@ function boxes(jobid)
     dfboxes = @chain df begin
         @groupby [:DX, :rate_coverage_min, :K]
         combine(_) do sdf
-            merge(box(sdf, :mean_beta; c, colmin, colmax),
-                  box(sdf, :rate_var_beta; c, colmin, colmax))
+            return merge(
+                box(sdf, :mean_beta; c, colmin, colmax, region),
+                box(sdf, :rate_var_beta; c, colmin, colmax, region),
+            )
         end
     end
     # innerjoin(df, dfboxes, on=[:DX, :rate_coverage_min, :K])
@@ -587,15 +606,20 @@ function boxes(jobid)
     return dfboxes
 end
 
-function box(sdf, col; c, colmin, colmax, region=1.0)
+function box(sdf, col; c, colmin, colmax, region=0.95)
     factor_padding = c / sqrt(length(sdf[:, col]))
-    col_min = minimum(sdf[:, col])
-    col_max = maximum(sdf[:, col])
+    # col_min = minimum(sdf[:, col])
+    # col_max = maximum(sdf[:, col])
+    padding = (1 - region) / 2
+    col_min = quantile(sdf[:, col], padding)
+    col_max = quantile(sdf[:, col], 1 - padding)
     col_maxmin = col_max - col_min
     lcol = max(col_min - factor_padding .* col_maxmin, colmin)
     ucol = min(col_max + factor_padding .* col_maxmin, colmax)
-    return NamedTuple((Symbol("l" * string(col)) => lcol,
-                        Symbol("u" * string(col)) => ucol))
+    return NamedTuple((
+        Symbol("l" * string(col)) => lcol,
+        Symbol("u" * string(col)) => ucol,
+    ))
 end
 
 end # module
