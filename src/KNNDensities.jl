@@ -9,12 +9,14 @@ using NearestNeighbors
 AOG = AlgebraOfGraphics
 
 @recipe(KNNDensity) do scene
-    # Not sure whether I need any attributes right now.
     return Attributes(;
         rpoints=1,
         k=missing,
         kfactor=missing,
         marker='.',
+        # This function receives the vector of densities and can e.g. apply a
+        # log (by setting this to `x -> log.(x)`) but also use density
+        # statistics to transform them.
         densitytransform=identity,
     )
 end

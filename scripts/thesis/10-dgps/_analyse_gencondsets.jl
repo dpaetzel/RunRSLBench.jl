@@ -167,6 +167,184 @@ function sample_quantiles(
     return df__
 end
 
+function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
+    set_mytheme!()
+
+    # Note that the same data is read several times here. This is due to
+    # originally developing each part in isolation. Right now I don't care
+    # enough to fix this.
+
+    df = Experiments.readgencondsets(jobidpilot; endings=[".csv", ".csv.part"])
+    boxperc = 95
+    dfbox = Experiments.boxes(jobidpilot; region=boxperc / 100)
+    configpilot = TOML.parsefile(path_gencondsets(jobidpilot) * "/meta.toml")
+    @info "Loaded pilot sample from JobID=$jobidpilot that was " *
+          "started at $(configpilot["date"])"
+
+    dfboxed =
+        Experiments.readgencondsets(jobidfinal; endings=[".csv", ".csv.part"])
+    configfinal = TOML.parsefile(path_gencondsets(jobidfinal) * "/meta.toml")
+    @info "Loaded final sample from JobID=$jobidfinal that was " *
+          "started at $(configfinal["date"])"
+
+    colors = Makie.wong_colors()
+    DXs = sort(unique(dfbox.DX))
+    rcms = sort(unique(dfbox.rate_coverage_min))
+
+    for param in [:mean_beta, :rate_var_beta]
+        for mode in [:pilot, :pilotranges, :all]
+            fig = Figure(; size=(200 * length(DXs), 200 * length(rcms)))
+            for (idx_DX, DX) in enumerate(DXs)
+                for (idx_rcm, rcm) in enumerate(rcms)
+                    ax = Axis(fig[idx_rcm, idx_DX])
+                    let dfbox = (@chain dfbox begin
+                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
+                            @orderby :K
+                        end),
+                        df = (@chain df begin
+                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
+                            @orderby :K
+                        end),
+                        dfboxed = (@chain dfboxed begin
+                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
+                            @orderby :K
+                        end)
+
+                        if mode == :pilot
+                            knndensity!(
+                                ax,
+                                df.K,
+                                df[:, param];
+                                marker='-',
+                                markersize=(12, 5),
+                                label="Unboxed pilot samples" =>
+                                    (; markersize=20, alpha=1.0),
+                                # densitytransform=densities -> log.(densities),
+                                # Improve visibility of density differences.
+                                densitytransform=densities ->
+                                    densities .^ (1 / 3),
+                            )
+                            # Otherwise plot pilot samples as they are.
+                        else
+                            scatter!(
+                                ax,
+                                # df.K .+ randn(length(df.K)) ./ 4,
+                                df.K .+ randn(length(df.K)) ./ 6,
+                                df[:, param];
+                                alpha=mode == :all ? 0.3 : 1.0,
+                                marker='.',
+                                markersize=(12, 5),
+                                # color=colors[2],
+                                color=:black,
+                                label="Unboxed pilot samples" =>
+                                    (; markersize=20, alpha=1.0),
+                            )
+                        end
+
+                        # Ranges/boxes.
+                        if mode == :pilotranges
+                            rangebars!(
+                                ax,
+                                dfbox.K,
+                                dfbox[:, "l" * string(param)],
+                                dfbox[:, "u" * string(param)];
+                                whiskerwidth=4,
+                                color=ifelse.(
+                                    dfbox.K .∈ Ref(Ks),
+                                    colors[1],
+                                    colors[3],
+                                ),
+                                linewidth=ifelse.(dfbox.K .∈ Ref(Ks), 2, 1),
+                                label=L"Box (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
+                                    (; markersize=15, alpha=1.0),
+                            )
+                        end
+                        if mode == :all
+                            let dfbox = @subset dfbox :K .∈ Ref(Ks)
+                                rangebars!(
+                                    ax,
+                                    dfbox.K,
+                                    dfbox[:, "l" * string(param)],
+                                    dfbox[:, "u" * string(param)];
+                                    whiskerwidth=4,
+                                    linewidth=1,
+                                    color=colors[1],
+                                    label=L"Box (%$boxperc %, $2/\sqrt{n}$ padding)" =>
+                                        (; markersize=15, alpha=1.0),
+                                )
+                            end
+                        end
+
+                        if mode == :all
+                            scatter!(
+                                ax,
+                                dfboxed.K,
+                                dfboxed[:, param];
+                                alpha=0.3,
+                                marker='-',
+                                markersize=(12, 5),
+                                color=colors[3],
+                                # Override legend marker size.
+                                label="Boxed final samples" =>
+                                    (; markersize=20, alpha=1.0),
+                            )
+                        end
+                    end
+                end
+                Label(fig[0, idx_DX], prettyval(:DX)(DX); tellwidth=false)
+            end
+            for (idx_rcm, rcm) in enumerate(rcms)
+                Label(
+                    fig[idx_rcm, length(unique(dfbox.DX)) + 1],
+                    prettyval(:rate_coverage_min)(rcm);
+                    tellheight=false,
+                    rotation=-pi / 2,
+                )
+                # Only link axes in pilot because otherwise the intervals aren't
+                # visible as well.
+                if mode == :pilot
+                    linkyaxes!(
+                        filter(
+                            c -> typeof(c) == Axis,
+                            contents(fig[idx_rcm, :]),
+                        )...,
+                    )
+                end
+            end
+            content(fig[end, 1]).xlabel = pretty(:K)
+            if param == :mean_beta
+                content(fig[end, 1]).ylabel = L"\mu_s"
+            elseif param == :rate_var_beta
+                content(fig[end, 1]).ylabel = L"\sigma^2_s"
+            end
+
+            if mode == :all
+                Legend(
+                    fig[end + 1, :],
+                    content(fig[1, 1]);
+                    orientation=:horizontal,
+                )
+            end
+
+            display(fig)
+            println()
+
+            safesave(
+                plotsdir(
+                    "boxes",
+                    savename(
+                        (; mode, param, jobidpilot, jobidfinal, boxperc),
+                        "pdf",
+                    ),
+                ),
+                fig,
+            )
+        end
+    end
+
+    return nothing
+end
+
 """
 Analyse data generated by `gencondsets.jl` with Slurm JobID `jobid` for the grid
 of `K` values given by `Ks`. Then subsample that data to create a set of

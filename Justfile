@@ -45,7 +45,8 @@ gencondsets DX rcm jobid="": setup
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
     {{julia}} --procs=$procs --project=. \
-        scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
+        # scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
+        scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} --boxfrom=703518 {{DX}} {{rcm}}
 
 
 gencondsets_fabs DX rcm jobid="": setup
@@ -58,9 +59,9 @@ gencondsets_fabs DX rcm jobid="": setup
         scripts/thesis/10-dgps/gencondsets.jl --fixed-abs --jobid={{jobid}} {{DX}} {{rcm}}
 
 
-gendgps jobid: setup
+gendgps jobid jobidpilot="": setup
     {{julia}} --project=. \
-        scripts/thesis/10-dgps/gendgps.jl {{jobid}}
+        scripts/thesis/10-dgps/gendgps.jl --jobidpilot={{jobidpilot}} {{jobid}}
 
 
 genalldatasets jobid: setup
