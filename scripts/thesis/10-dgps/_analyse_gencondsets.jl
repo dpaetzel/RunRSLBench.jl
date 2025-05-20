@@ -192,176 +192,108 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
     rcms = sort(unique(dfbox.rate_coverage_min))
 
     for param in [:mean_beta, :rate_var_beta]
-        for mode in [:pilot, :pilotranges, :all]
-            fig = Figure(; size=(200 * length(DXs), 200 * length(rcms)))
-            for (idx_DX, DX) in enumerate(DXs)
-                for (idx_rcm, rcm) in enumerate(rcms)
-                    ax = Axis(fig[idx_rcm, idx_DX])
-                    let dfbox = (@chain dfbox begin
-                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
-                            @orderby :K
-                        end),
-                        df = (@chain df begin
-                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
-                            @orderby :K
-                        end),
-                        dfboxed = (@chain dfboxed begin
-                            @subset :DX .== DX .&& :rate_coverage_min .== rcm
-                            @orderby :K
-                        end)
-
-                        if mode == :pilot
-                            knndensity!(
-                                ax,
-                                df.K,
-                                df[:, param];
-                                marker='-',
-                                markersize=(12, 5),
-                                label="Unboxed pilot samples" =>
-                                    (; markersize=20, alpha=1.0),
-                                # densitytransform=densities -> log.(densities),
-                                # Improve visibility of density differences.
-                                densitytransform=densities ->
-                                    densities .^ (1 / 3),
-                            )
-                            # Otherwise plot pilot samples as they are.
-                        else
-                            scatter!(
-                                ax,
-                                # Unimodal scatter.
-                                df.K .+ randn(length(df.K)) ./ 6,
-                                # Bimodal scatter.
-                                # df.K .+
-                                # 0.25 .* (-1) .^ (rand(Bool, length(df.K))) .+
-                                # randn(length(df.K)) ./ 30,
-                                df[:, param];
-                                alpha=mode == :all ? 0.3 : 1.0,
-                                marker='.',
-                                color=colors[2],
-                                label="Unboxed pilot samples" =>
-                                    (; markersize=20, alpha=1.0),
-                            )
-                        end
-
-                        # Ranges/boxes.
-                        if mode == :pilotranges
-                            # `rangebars` where too difficult to read.
-                            scatter!(
-                                ax,
-                                dfbox.K,
-                                dfbox[:, "l" * string(param)];
-                                color=colors[1],
-                                marker=:utriangle,
-                                markersize=5,
-                                label=L"Lower Bound (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
-                                    (; markersize=15, alpha=1.0),
-                            )
-                            scatter!(
-                                ax,
-                                dfbox.K,
-                                dfbox[:, "u" * string(param)];
-                                color=colors[1],
-                                marker=:dtriangle,
-                                markersize=5,
-                                label=L"Upper Bound (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
-                                    (; markersize=15, alpha=1.0),
-                            )
-                            lines!(
-                                ax,
-                                dfbox.K,
-                                dfbox[:, "l" * string(param)];
-                                color=colors[1],
-                                alpha=0.5,
-                            )
-                            lines!(
-                                ax,
-                                dfbox.K,
-                                dfbox[:, "u" * string(param)];
-                                color=colors[1],
-                                alpha=0.5,
-                            )
-                        end
-                        if mode == :all
-                            let dfbox = @subset dfbox :K .∈ Ref(Ks)
-                                rangebars!(
-                                    ax,
-                                    dfbox.K,
-                                    dfbox[:, "l" * string(param)],
-                                    dfbox[:, "u" * string(param)];
-                                    whiskerwidth=4,
-                                    linewidth=1,
-                                    color=colors[1],
-                                    label=L"Box (%$boxperc %, $2/\sqrt{n}$ padding)" =>
-                                        (; markersize=15, alpha=1.0),
-                                )
-                            end
-                        end
-
-                        if mode == :all
-                            scatter!(
-                                ax,
-                                dfboxed.K,
-                                dfboxed[:, param];
-                                alpha=0.3,
-                                marker='-',
-                                markersize=(12, 5),
-                                color=colors[3],
-                                # Override legend marker size.
-                                label="Boxed final samples" =>
-                                    (; markersize=20, alpha=1.0),
-                            )
-                        end
-                    end
-                end
-                Label(fig[0, idx_DX], prettyval(:DX)(DX); tellwidth=false)
-            end
-            for (idx_rcm, rcm) in enumerate(rcms)
-                Label(
-                    fig[idx_rcm, length(unique(dfbox.DX)) + 1],
-                    prettyval(:rate_coverage_min)(rcm);
-                    tellheight=false,
-                    rotation=-pi / 2,
+        fig = draw(
+            data(df) *
+            mapping(;
+                col=:DX => prettyval(:DX),
+                row=:rate_coverage_min => prettyval(:rate_coverage_min),
+            ) *
+            mapping(:K => pretty(:K), param => pretty(param)) *
+            # mapping(:K, param) *
+            visual(
+                KNNDensity;
+                marker='-',
+                markersize=(12, 5),
+                # Improve visibility of density differences.
+                densitytransform=densities -> densities .^ (1 / 3),
+            );
+            axis=(; xticks=[1, 10, 20, 30]),
+            figure=(;
+                size=(
+                    200 * length(unique(df.DX)),
+                    200 * length(unique(df.rate_coverage_min)),
                 )
-                # Only link axes in pilot because otherwise the intervals aren't
-                # visible as well.
-                if mode == :pilot
-                    linkyaxes!(
-                        filter(
-                            c -> typeof(c) == Axis,
-                            contents(fig[idx_rcm, :]),
-                        )...,
-                    )
-                end
-            end
-            content(fig[end, 1]).xlabel = pretty(:K)
-            if param == :mean_beta
-                content(fig[end, 1]).ylabel = L"\mu_s"
-            elseif param == :rate_var_beta
-                content(fig[end, 1]).ylabel = L"\sigma^2_s"
-            end
+            ),
+        )
+        display(fig)
+        println()
 
-            if mode == :all
-                Legend(
-                    fig[end + 1, :],
-                    content(fig[1, 1]);
-                    orientation=:horizontal,
-                )
-            end
-
-            display(fig)
-            println()
-
-            safesave(
-                plotsdir(
-                    "boxes",
-                    savename(
-                        (; mode, param, jobidpilot, jobidfinal, boxperc),
-                        "pdf",
-                    ),
+        safesave(
+            plotsdir(
+                "analyse_gencondsets",
+                savename(
+                    "Pilot",
+                    (; param, jobidpilot, jobidfinal, boxperc),
+                    "pdf",
                 ),
-                fig,
-            )
-        end
+            ),
+            fig,
+        )
+    end
+
+    for param in [:mean_beta, :rate_var_beta]
+        fig = draw(
+            # Group everything by DX and rcm.
+            mapping(;
+                col=:DX => prettyval(:DX),
+                row=:rate_coverage_min => prettyval(:rate_coverage_min),
+            ) * (
+                data(df) *
+                mapping(
+                    # Unimodal scatter.
+                    :K => (K -> K + randn() / 6) => pretty(:K),
+                    # Bimodal scatter. (Would have to make it pointwise before using
+                    # it with AOG.)
+                    # df.K .+
+                    # 0.25 .* (-1) .^ (rand(Bool, length(df.K))) .+
+                    # randn(length(df.K)) ./ 30,
+                    param => pretty(param),
+                ) *
+                visual(Scatter; marker='.', color=colors[2]) +
+                data(@orderby dfbox :K) *
+                # `rangebars` where too difficult to read.
+                (
+                    mapping(:K, "l" * string(param)) * (
+                        visual(
+                            Scatter;
+                            color=colors[1],
+                            marker=:utriangle,
+                            markersize=5,
+                        ) + visual(Lines; color=colors[1], alpha=0.5)
+                    ) +
+                    mapping(:K, "u" * string(param)) * (
+                        visual(
+                            Scatter;
+                            color=colors[1],
+                            marker=:dtriangle,
+                            markersize=5,
+                        ) + visual(Lines; color=colors[1], alpha=0.5)
+                    )
+                )
+            );
+            axis=(; xticks=[1, 10, 20, 30]),
+            figure=(;
+                size=(
+                    200 * length(unique(df.DX)),
+                    200 * length(unique(df.rate_coverage_min)),
+                )
+            ),
+            facet=(; linkyaxes=false),
+        )
+        display(fig)
+        println()
+
+        safesave(
+            plotsdir(
+                "analyse_gencondsets",
+                savename(
+                    "Boxes",
+                    (; param, jobidpilot, jobidfinal, boxperc),
+                    "pdf",
+                ),
+            ),
+            fig,
+        )
     end
 
     return nothing
@@ -517,13 +449,11 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         end
     end
 
-    Main.@infiltrate
-    error("Infiltrated")
-
     @info "Restricting sample to `K`s of interest …"
     df_sel = @subset df :K .∈ Ref(Ks)
     @info "$(nrow(df_sel)) points remain in total."
 
+    # Requires `using Bootstrap`.
     if false
         quantiles = [0.1, 0.2, 0.3, 0.4, 0.5]
         # Analyse how uncertain we are about the quantiles.
@@ -586,9 +516,6 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
 
         display(fig)
         println()
-
-        Main.@infiltrate
-        error("Infiltrated")
     end
 
     if plots
