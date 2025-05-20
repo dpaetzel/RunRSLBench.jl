@@ -17,13 +17,13 @@ prettydict = Dict(
     :DX => raw"D_\mathcal{X}",
     :rate_coverage_min => raw"r_{\text{cov min}}",
     :K => raw"K",
-    :spread_min => raw"s_{\text{min}}",
+    # :spread_min => raw"s_{\text{min}}",
     :mean_beta => raw"\mu_s",
     :rate_var_beta => raw"\sigma_s^2",
     :rate_overlap => raw"r_{\text{over}}",
     :a => raw"\alpha_s",
     :b => raw"\beta_s",
-    :mean_spread => raw"s_{\text{min}} + \mu_s",
+    # :mean_spread => raw"s_{\text{min}} + \mu_s",
     :volume_mean => raw"\overline{V}",
     :rate_coverage => raw"r_{\text{cov}}",
     :spread_d => raw"s_{d}",
@@ -241,4 +241,111 @@ end
 AOG.full_rescale(data, aes::Type{AesParetoBest}, scale::AOG.ContinuousScale) =
     data
 
+function gridit(
+    f,
+    fig,
+    df;
+    col=:DX,
+    row=:rate_coverage_min,
+    linkxaxes=:all,
+    linkyaxes=:all,
+    xlabel="",
+    ylabel="",
+    axis=(;),
+)
+    cols = sort(unique(df[:, col]))
+    rows = sort(unique(df[:, row]))
+
+    gplots = fig[1:length(rows), 1:length(cols)] = GridLayout()
+
+    for (idx_col, vcol) in enumerate(cols)
+        for (idx_row, vrow) in enumerate(rows)
+            # ax = Axis(fig[idx_row, idx_col]; axis...)
+            ax = Axis(gplots[idx_row, idx_col]; axis...)
+            let df = (@chain df begin
+                    @subset $col .== vcol .&& $row .== vrow
+                end)
+                f(ax, df)
+            end
+        end
+    end
+
+    # Link axes.
+
+    if linkyaxes == :row
+        for (idx_row, vrow) in enumerate(rows)
+            linkyaxes!(
+                filter(
+                    c -> typeof(c) == Axis,
+                    contents(gplots[idx_row, :]),
+                )...,
+            )
+        end
+        # Remove tick labels.
+        for idx_col in 2:length(cols)
+            for ax in contents(gplots[:, idx_col])
+                ax.yticklabelsvisible = false
+            end
+        end
+    elseif linkyaxes == :all
+        linkyaxes!(filter(c -> typeof(c) == Axis, contents(gplots[:, :]))...)
+        # Remove tick labels.
+        for idx_col in 2:length(cols)
+            for ax in contents(gplots[:, idx_col])
+                ax.yticklabelsvisible = false
+            end
+        end
+    end
+
+    if linkxaxes == :col
+        for (idx_col, vcol) in enumerate(cols)
+            linkxaxes!(
+                filter(
+                    c -> typeof(c) == Axis,
+                    contents(gplots[:, idx_col]),
+                )...,
+            )
+        end
+        # Remove tick labels.
+        for idx_row in 1:(length(rows) - 1)
+            for ax in contents(gplots[idx_row, :])
+                ax.xticklabelsvisible = false
+            end
+        end
+    elseif linkxaxes == :all
+        linkxaxes!(filter(c -> typeof(c) == Axis, contents(gplots[:, :]))...)
+        # Remove tick labels.
+        for idx_row in 1:(length(rows) - 1)
+            for ax in contents(gplots[idx_row, :])
+                ax.xticklabelsvisible = false
+            end
+        end
+    end
+
+    # Add plot labels.
+
+    Label(gplots[:, 0], ylabel; rotation=pi / 2, padding=(0, -10, 0, 0))
+
+    Label(gplots[end + 1, :], xlabel; padding=(0, 0, 0, -10))
+
+    for (idx_col, vcol) in enumerate(cols)
+        Label(
+            gplots[0, idx_col],
+            prettyval(col)(vcol);
+            tellwidth=false,
+            padding=(0, 0, -10, 0),
+        )
+    end
+
+    for (idx_row, vrow) in enumerate(rows)
+        Label(
+            gplots[idx_row, length(cols) + 1],
+            prettyval(row)(vrow);
+            tellheight=false,
+            rotation=-pi / 2,
+            padding=(-10, 0, 0, 0),
+        )
+    end
 end
+
+end # module Plots
