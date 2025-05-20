@@ -590,12 +590,17 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 col=:DX => prettyval(:DX),
                 row=:rate_coverage_min => prettyval(:rate_coverage_min),
             ) *
-            mapping(:mean_spread, :rate_overlap) *
+            mapping(:mean_beta, :rate_overlap) *
             # TODO Consider to give rng to this
-            visual(KNNDensity; marker='+', kfactor=2);
+            visual(
+                KNNDensity;
+                marker='+',
+                kfactor=2,
+                densitytransform=densities -> densities .^ (1 / 3),
+            );
             axis=(;
                 ylabel=pretty(:rate_overlap),
-                xlabel=pretty(:mean_spread),
+                xlabel=pretty(:mean_beta),
                 xticks=[0.25, 0.5],
             ),
         )
@@ -628,7 +633,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 row=:rate_coverage_min => prettyval(:rate_coverage_min),
             ) *
             mapping(
-                :mean_spread,
+                :mean_beta,
                 :rate_overlap;
                 color=:K => prettyval(:K) => "",
                 marker=:K => prettyval(:K) => "",
@@ -637,7 +642,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
             scales(; Marker=(; palette=['×', '▫', '+', '▵']));
             axis=(;
                 ylabel=pretty(:rate_overlap),
-                xlabel=pretty(:mean_spread),
+                xlabel=pretty(:mean_beta),
                 xticks=[0.25, 0.5],
             ),
         )
@@ -655,6 +660,9 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         display(fig)
         println()
     end
+
+    Main.@infiltrate
+    error("Infiltrated")
 
     @info "Checking whether sampled enough for each combination …"
     error("have to update this after change to sampledenough")
