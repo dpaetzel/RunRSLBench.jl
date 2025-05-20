@@ -389,8 +389,8 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
           "alpha_s, beta_s). Sample has size $(nrow(df))."
 
     @info "Adding helpful columns …"
-    @transform! df :mean_spread =
-        :spread_min .+ :mean_beta .* (0.5f0 .- :spread_min)
+    # @transform! df :mean_spread =
+    #     :spread_min .+ :mean_beta .* (0.5f0 .- :spread_min)
 
     if plots
         @info "Plotting for each combination of `DX` and `rate_coverage_min` in " *
@@ -429,9 +429,167 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         println()
     end
 
+    if plots
+        @info "Plotting for each combination of `DX` and `rate_coverage_min` " *
+              "in the sample the connection between `K`, `mean_spread` and " *
+              "`rate_var_spread` …"
+        # Only use 20 data points per K.
+        let df_evenly =
+                combine(@groupby df [:DX, :rate_coverage_min, :K]) do sdf
+                    return DataFrame(
+                        sample(
+                            eachrow(sdf),
+                            min(20, nrow(sdf));
+                            replace=false,
+                        ),
+                    )
+                end
+            fig = draw(
+                data(df_evenly) *
+                mapping(;
+                    col=:DX => prettyval(:DX),
+                    row=:rate_coverage_min =>
+                        prettyval(:rate_coverage_min),
+                    color=:K => pretty(:K),
+                ) *
+                mapping(
+                    :mean_beta => pretty(:mean_beta),
+                    :rate_var_beta => pretty(:rate_var_beta),
+                ) *
+                visual(Scatter; marker='+');
+                axis=(;
+                    xticks=[0, 0.5, 1],
+                    xminorticks=[0.25, 0.75],
+                    xgridvisible=true,
+                    xminorgridvisible=true,
+                ),
+            )
+            safesave(
+                plotsdir(
+                    "analyse_gencondsets",
+                    savename(
+                        "ScatterMeanSpreadRateVarBetaK",
+                        (; jobid),
+                        "pdf",
+                    ),
+                ),
+                fig,
+            )
+            display(fig)
+            println()
+        end
+
+        let df_evenly =
+                combine(@groupby df [:DX, :rate_coverage_min, :K]) do sdf
+                    return DataFrame(
+                        sample(
+                            eachrow(sdf),
+                            min(20, nrow(sdf));
+                            replace=false,
+                        ),
+                    )
+                end
+            fig = Figure()
+            Plots.gridit(
+                fig,
+                df_evenly;
+                axis=(;
+                    xticks=[0, 0.5, 1.0],
+                    xminorticks=[0.25, 0.75],
+                    xgridvisible=true,
+                    xminorgridvisible=true,
+                    xautolimitmargin=(0.1, 0.1),
+                ),
+                linkyaxes=:row,
+                xlabel=pretty(:mean_beta),
+                ylabel=pretty(:rate_var_beta),
+            ) do ax, sdf
+                return scatter!(
+                    ax,
+                    sdf.mean_beta,
+                    sdf.rate_var_beta;
+                    color=sdf.K,
+                    marker='+',
+                )
+            end
+            display(fig)
+            println()
+        end
+    end
+
+    Main.@infiltrate
+    error("Infiltrated")
+
     @info "Restricting sample to `K`s of interest …"
     df_sel = @subset df :K .∈ Ref(Ks)
     @info "$(nrow(df_sel)) points remain in total."
+
+    if false
+        quantiles = [0.1, 0.2, 0.3, 0.4, 0.5]
+        # Analyse how uncertain we are about the quantiles.
+        fig = Figure()
+        for (idx_DX, DX) in enumerate(sort(unique(df_sel.DX)))
+            for (idx_rcm, rcm) in
+                enumerate(sort(unique(df_sel.rate_coverage_min)))
+                df_sel_ = @subset df_sel :K .== 20 .&&
+                               :DX .== DX .&&
+                               :rate_coverage_min .== rcm
+
+                bs = bootstrap(
+                    df_sel_.rate_overlap,
+                    BasicSampling(10000),
+                ) do bsample
+                    return quantile.(Ref(bsample), quantiles)
+                end
+                ci = confint(bs, BCaConfInt(0.95))
+
+                ax = Axis(
+                    fig[idx_rcm, idx_DX];
+                    xlabel=if idx_rcm == 2 && idx_DX == 1
+                        "Bin Index"
+                    else
+                        ""
+                    end,
+                    ylabel=if idx_rcm == 2 && idx_DX == 1
+                        "Overlap"
+                    else
+                        ""
+                    end,
+                    title=if idx_rcm == 1
+                        prettyval(:DX)(DX)
+                    else
+                        ""
+                    end,
+                    xticks=(1:length(quantiles), string.(quantiles)),
+                    # xticks=[],
+                )
+                # idx = (1:(length(ci)))
+                idx = quantiles
+                est = [ci[1] for ci in ci]
+                low = [ci[2] for ci in ci]
+                high = [ci[3] for ci in ci]
+                errs = (est .- low, high .- est)
+                # errorbars!(ax, idx, est, errs...; whiskerwidth=10)
+                # scatter!(ax, idx, est; markersize=8, color=:black)
+                errorbars!(
+                    ax,
+                    est,
+                    idx,
+                    errs...;
+                    whiskerwidth=10,
+                    direction=:x,
+                )
+                scatter!(ax, est, idx; markersize=8, color=:black)
+                ecdfplot!(ax, df_sel_.rate_overlap)
+            end
+        end
+
+        display(fig)
+        println()
+
+        Main.@infiltrate
+        error("Infiltrated")
+    end
 
     if plots
         @info "Plotting for each combination of `DX` and `rate_coverage_min` in the " *
