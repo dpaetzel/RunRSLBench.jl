@@ -14,7 +14,7 @@ args_poly_condset = (;
 )
 
 prettydict = Dict(
-    :DX => raw"\mathcal{D}_\mathcal{X}",
+    :DX => raw"D_\mathcal{X}",
     :rate_coverage_min => raw"r_{\text{cov min}}",
     :K => raw"K",
     :spread_min => raw"s_{\text{min}}",

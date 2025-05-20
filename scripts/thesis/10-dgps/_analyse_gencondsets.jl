@@ -228,14 +228,16 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
                         else
                             scatter!(
                                 ax,
-                                # df.K .+ randn(length(df.K)) ./ 4,
+                                # Unimodal scatter.
                                 df.K .+ randn(length(df.K)) ./ 6,
+                                # Bimodal scatter.
+                                # df.K .+
+                                # 0.25 .* (-1) .^ (rand(Bool, length(df.K))) .+
+                                # randn(length(df.K)) ./ 30,
                                 df[:, param];
                                 alpha=mode == :all ? 0.3 : 1.0,
                                 marker='.',
-                                markersize=(12, 5),
-                                # color=colors[2],
-                                color=:black,
+                                color=colors[2],
                                 label="Unboxed pilot samples" =>
                                     (; markersize=20, alpha=1.0),
                             )
@@ -243,20 +245,40 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
 
                         # Ranges/boxes.
                         if mode == :pilotranges
-                            rangebars!(
+                            # `rangebars` where too difficult to read.
+                            scatter!(
                                 ax,
                                 dfbox.K,
-                                dfbox[:, "l" * string(param)],
-                                dfbox[:, "u" * string(param)];
-                                whiskerwidth=4,
-                                color=ifelse.(
-                                    dfbox.K .∈ Ref(Ks),
-                                    colors[1],
-                                    colors[3],
-                                ),
-                                linewidth=ifelse.(dfbox.K .∈ Ref(Ks), 2, 1),
-                                label=L"Box (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
+                                dfbox[:, "l" * string(param)];
+                                color=colors[1],
+                                marker=:utriangle,
+                                markersize=5,
+                                label=L"Lower Bound (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
                                     (; markersize=15, alpha=1.0),
+                            )
+                            scatter!(
+                                ax,
+                                dfbox.K,
+                                dfbox[:, "u" * string(param)];
+                                color=colors[1],
+                                marker=:dtriangle,
+                                markersize=5,
+                                label=L"Upper Bound (%$boxperc %, $\frac{1}{\sqrt{n}}$ padding)" =>
+                                    (; markersize=15, alpha=1.0),
+                            )
+                            lines!(
+                                ax,
+                                dfbox.K,
+                                dfbox[:, "l" * string(param)];
+                                color=colors[1],
+                                alpha=0.5,
+                            )
+                            lines!(
+                                ax,
+                                dfbox.K,
+                                dfbox[:, "u" * string(param)];
+                                color=colors[1],
+                                alpha=0.5,
                             )
                         end
                         if mode == :all
