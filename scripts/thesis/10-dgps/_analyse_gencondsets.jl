@@ -621,29 +621,217 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
               "`rate_coverage_min` the joint distribution of overlap and spread " *
               "distribution mean"
         # Overlap for condition sets of size 1 is always 0.
-        df_sel_Kgt1 = @subset df_sel :K .> 1
+        let df_sel_Kgt1 = @subset df_sel :K .> 1
+            fig = draw(
+                # Only plot a fraction of the points.
+                # TODO Consider to fix rng here
+                data(df_sel_Kgt1[rand(Bernoulli(0.2), nrow(df_sel_Kgt1)), :]) *
+                # data(df_sel_Kgt1) *
+                mapping(;
+                    col=:DX => prettyval(:DX),
+                    row=:rate_coverage_min =>
+                        prettyval(:rate_coverage_min),
+                ) *
+                mapping(
+                    :mean_beta => pretty(:mean_beta),
+                    :rate_overlap => pretty(:rate_overlap);
+                    color=:K => pretty(:K),
+                    marker=:K => prettyval(:K),
+                ) *
+                visual(Scatter; markersize=10, alpha=0.5),
+                # scales(; Color=(; colormap=cgrad(:viridis, length(Ks); categorical=true)),
+                scales(;
+                    Color=(;
+                        colormap=cgrad(:viridis, length(Ks); categorical=true)
+                    ),
+                    # scales(; Color=(; colormap=cgrad(:seaborn_rocket_gradient, length(Ks); categorical=true)),
+                    Marker=(; palette=['×', '▫', '+', '▵']),
+                );
+                colorbar=(;
+                    colormap=cgrad(:viridis, length(Ks); categorical=true),
+                    limits=(1, 6),
+                    ticks=(1.5:5.5),
+                    tickformat=x -> string.(Ks),
+                    label=L"\textbf{Number of Conditions} $K$",
+                ),
+                axis=(; xticks=[0.0, 0.5, 1.0],),
+                legend=(; position=:bottom),
+            )
+            # titlevisible=false is ignored, we map :K => prettyval(:K) => "" above
+            # to get rid of the superfluous legend title.
+            # legend!(fig[2, 1], axs; orientation=:horizontal)
+            safesave(
+                plotsdir(
+                    "analyse_gencondsets",
+                    savename("ScatterMeanSpreadRateOverlap", (; jobid), "pdf"),
+                ),
+                fig,
+            )
+            @info "Note that the 0 overlap stuff is almost fully explained by K = 2 cases."
+            display(fig)
+            println()
+        end
+    end
+
+    colrow = mapping(;
+        col=:DX => prettyval(:DX),
+        row=:rate_coverage_min => prettyval(:rate_coverage_min),
+    )
+    colrowK = mapping(; col=:DX => prettyval(:DX), row=:K => prettyval(:K))
+
+    let df_sel = (@chain df_sel begin
+            @orderby :rate_overlap
+            @groupby [:DX, :rate_coverage_min, :K]
+            # Add an index for each condset within each grid point.
+            @transform :idxcondset = 1:length(:K)
+            @subset :rate_coverage_min .== 0.5f0
+        end)
+        fig = draw(
+            data(df_sel) *
+            colrowK *
+            mapping(:idxcondset, :rate_overlap) *
+            visual(Scatter; marker=:hline, markersize=(4, 4));
+            # facet=(; linkxaxes=:none, linkyaxes=:none),
+            facet=(; linkxaxes=:none),
+            figure=(;
+                size=(
+                    100 * length(unique(df_sel.DX)),
+                    100 * length(unique(df_sel.K)),
+                )
+            ),
+        )
+        display(fig)
+        println()
+    end
+
+    # Overlap rate is only really defined for more than one condition.
+    let df_sel = (@subset df_sel :K .> 1)
+        df_meds = @chain df_sel begin
+            @groupby [:DX, :rate_coverage_min, :K]
+            @combine :groupmedian = median(:rate_overlap)
+            # @combine :ismedian = :rate_overlap .== :groupmedian
+        end
+        fig = draw(
+            colrowK * (
+                data(df_sel) *
+                mapping(
+                    :mean_beta => pretty(:mean_beta),
+                    :rate_overlap => pretty(:rate_overlap);
+                    color=:rate_coverage_min =>
+                        prettyval(:rate_coverage_min) => "",
+                    marker=:rate_coverage_min =>
+                        prettyval(:rate_coverage_min) => "",
+                ) *
+                visual(Scatter; marker='+') +
+                data(df_meds) *
+                mapping(
+                    :groupmedian => pretty(:rate_overlap);
+                    color=:rate_coverage_min =>
+                        prettyval(:rate_coverage_min) => "",
+                    # linestyle=:rate_coverage_min =>
+                    #     prettyval(:rate_coverage_min) => "",
+                ) *
+                visual(HLines; linewidth=1, linestyle=:dash)
+            ),
+            scales(;
+                Marker=(; palette=['×', '▫', '+', '▵']),
+            );
+            # facet=(; linkxaxes=:minimal, linkyaxes=:minimal),
+            # facet=(; linkxaxes=:all, linkyaxes=:minimal),
+            facet=(; linkxaxes=:all, linkyaxes=:all),
+            axis=(;
+                # xticks=WilkinsonTicks(2; k_max=3),
+                xticks=LinearTicks(2),
+                yticks=WilkinsonTicks(2; k_max=2),
+            ),
+            legend=(; position=:bottom),
+            figure=(;
+                size=(
+                    200 * length(unique(df_sel.DX)),
+                    200 * length(unique(df_sel.K)),
+                )
+            ),
+        )
+        display(fig)
+        println()
+
+        safesave(
+            plotsdir(
+                "analyse_gencondsets",
+                savename("ScatterMeanBetaVRateOverlap", (; jobid), "pdf"),
+            ),
+            fig,
+        )
+    end
+
+    @info "Checking whether sampled enough for each combination …"
+    println(
+        @chain df_sel begin
+            @by [:DX, :rate_coverage_min] begin
+                :sampledenough =
+                    all(values(sampledenough(DataFrame(AsTable(All())))[1]))
+            end
+        end
+    )
+
+    # Number of condsets per grid point (i.e. per combination of (:DX,
+    # :rate_coverage_min, :K)).
+    nsample = 5
+
+    df_sel_final = @chain df_sel begin
+        @groupby [:DX, :rate_coverage_min, :K]
+        combine(_) do sdf
+            return sample_quantiles(
+                rng,
+                sdf,
+                :rate_overlap;
+                nsample=nsample,
+                innerqbounds=if first(sdf.K) == 1
+                    # [0.49 / nsample]
+                    [0.5 / nsample]
+                else
+                    # LinRange(0.49 / nsample, 0.49, nsample)
+                    LinRange(0.5 / nsample, 0.5, nsample)
+                end,
+                # Do sample from the [0, 0.1] quantile range.
+                includelow=true,
+                # Do not sample from the [0.5, 1] quantile range.
+                includehigh=false,
+            )
+        end
+    end
+
+    @assert nrow(df_sel_final) ==
+            length(unique(df_sel.DX)) *
+            length(unique(df_sel.rate_coverage_min)) *
+            length(unique(df_sel.K)) *
+            nsample
+
+    if plots
+        @info "Plotting selected condition sets' overlap and mean volumes …"
         fig = Figure()
         axs = draw!(
             fig[1, 1],
-            # Only plot a fraction of the points.
-            # TODO Consider to fix rng here
-            data(df_sel_Kgt1[rand(Bernoulli(0.2), nrow(df_sel_Kgt1)), :]) *
+            # Overlap for condition sets of size 1 is always 0.
+            data(@subset df_sel_final :K .> 1) *
             mapping(;
                 col=:DX => prettyval(:DX),
                 row=:rate_coverage_min => prettyval(:rate_coverage_min),
             ) *
             mapping(
-                :mean_beta,
+                :volume_mean,
                 :rate_overlap;
                 color=:K => prettyval(:K) => "",
                 marker=:K => prettyval(:K) => "",
             ) *
-            visual(Scatter; markersize=10),
+            visual(Scatter),
             scales(; Marker=(; palette=['×', '▫', '+', '▵']));
             axis=(;
+                xlabel=pretty(:volume_mean),
                 ylabel=pretty(:rate_overlap),
-                xlabel=pretty(:mean_beta),
-                xticks=[0.25, 0.5],
+                limits=((0, 1), (0, 1)),
+                yticks=([0, 0.5, 1], ["0", "", "1"]),
+                xticks=([0, 0.5, 1], ["0", "", "1"]),
             ),
         )
         # titlevisible=false is ignored, we map :K => prettyval(:K) => "" above
@@ -652,104 +840,12 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                savename("ScatterMeanSpreadRateOverlap", (; jobid), "pdf"),
+                savename("ScatterVolumeMeanRateOverlap", (; jobid), "pdf"),
             ),
             fig,
         )
-        @info "Note that the 0 overlap stuff is almost fully explained by K = 2 cases."
         display(fig)
         println()
-    end
-
-    Main.@infiltrate
-    error("Infiltrated")
-
-    @info "Checking whether sampled enough for each combination …"
-    error("have to update this after change to sampledenough")
-    println(@chain df_sel begin
-        @by [:DX, :rate_coverage_min] begin
-            :sampledenough = sampledenough(DataFrame(AsTable(All())))
-        end
-    end)
-
-    df_sel_final = DataFrame()
-    for i in 1:10
-        @info "Drawing $i'th condition sets …"
-        nsample = 5
-        df_sel_final = @chain df_sel begin
-            @groupby [:DX, :rate_coverage_min, :K]
-            combine(_) do sdf
-                return sample_quantiles(
-                    rng,
-                    sdf,
-                    :rate_overlap;
-                    nsample=nsample,
-                    innerqbounds=if first(sdf.K) == 1
-                        # [0.49 / nsample]
-                        [0.5 / nsample]
-                    else
-                        # LinRange(0.49 / nsample, 0.49, nsample)
-                        LinRange(0.5 / nsample, 0.5, nsample)
-                    end,
-                    # Do sample from the [0, 0.1] quantile range.
-                    includelow=true,
-                    # Do not sample from the [0.5, 1] quantile range.
-                    includehigh=false,
-                )
-            end
-        end
-
-        @assert nrow(df_sel_final) ==
-                length(unique(df_sel.DX)) *
-                length(unique(df_sel.rate_coverage_min)) *
-                length(unique(df_sel.K)) *
-                nsample
-
-        if plots
-            @info "Plotting $i'th selected condition sets' overlap and mean volumes …"
-            fig = Figure()
-            axs = draw!(
-                fig[1, 1],
-                # Overlap for condition sets of size 1 is always 0.
-                data(@subset df_sel_final :K .> 1) *
-                mapping(;
-                    col=:DX => prettyval(:DX),
-                    row=:rate_coverage_min =>
-                        prettyval(:rate_coverage_min),
-                ) *
-                mapping(
-                    :volume_mean,
-                    :rate_overlap;
-                    color=:K => prettyval(:K) => "",
-                    marker=:K => prettyval(:K) => "",
-                ) *
-                visual(Scatter),
-                scales(; Marker=(; palette=['×', '▫', '+', '▵']));
-                axis=(;
-                    xlabel=pretty(:volume_mean),
-                    ylabel=pretty(:rate_overlap),
-                    limits=((0, 1), (0, 1)),
-                    yticks=([0, 0.5, 1], ["0", "", "1"]),
-                    xticks=([0, 0.5, 1], ["0", "", "1"]),
-                ),
-            )
-            # titlevisible=false is ignored, we map :K => prettyval(:K) => "" above
-            # to get rid of the superfluous legend title.
-            legend!(fig[2, 1], axs; orientation=:horizontal)
-            safesave(
-                plotsdir(
-                    "analyse_gencondsets",
-                    savename(
-                        "ScatterVolumeMeanRateOverlap$i",
-                        (; jobid),
-                        "pdf",
-                    ),
-                ),
-                fig,
-            )
-            display(fig)
-            println()
-        end
     end
     @info "The sets of condition sets differ visually in terms of overlap and mean volume."
 
@@ -847,14 +943,22 @@ function analyse_condsets(df)
         condset = row.condset
         ax = Axis(
             fig[idx...];
-            limits=((-0.05, 1.05), (-0.05, 1.05)),
-            yticks=([0, 0.5, 1], ["0", "", "1"]),
-            xticks=([0, 0.5, 1], ["0", "", "1"]),
+            limits=((0, 1), (0, 1)),
+            # yticks=([0, 0.5, 1], ["0", "", "1"]),
+            # xticks=([0, 0.5, 1], ["0", "", "1"]),
+            xticksvisible=false,
+            yticksvisible=false,
+            xticklabelsvisible=false,
+            yticklabelsvisible=false,
+            rightspinevisible=true,
+            topspinevisible=true,
             title=prettyval(
                 :rate_overlap,
                 round.(row.rate_overlap, sigdigits=2),
             ),
         )
+        ax.rightspinecolor = ax.leftspinecolor[]
+        ax.topspinecolor = ax.leftspinecolor[]
         for cond in condset
             poly!(
                 ax,
