@@ -20,16 +20,17 @@ function doit()
         ylabel=LaTeXString("Density"),
         yticksvisible=false,
         yticklabelsvisible=false,
-        yautolimitmargin=(0.05, 0.2),
+        yautolimitmargin=(0.05, 0.05),
     )
 
+    smin = 0.0
     smax = 0.5
 
-    for (; smin, a, b) in [
-        (; smin=0.1, a=2.0, b=3.0),
-        (; smin=0.1, a=3.0, b=2.0),
-        (; smin=0.2, a=2.0, b=5.0),
-        (; smin=0.3, a=5.0, b=5.0),
+    for (; a, b) in [
+        (; a=3.0, b=3.0),
+        (; a=2.0, b=3.0),
+        (; a=2.0, b=4.0),
+        (; a=15.0, b=5.0),
     ]
         X = LinRange(0.0, smax, 100)
         y = pdf(Beta(a, b), (X .- smin) ./ (smax - smin)) ./ (smax - smin)
@@ -40,7 +41,7 @@ function doit()
             label=LaTeXString(
                 join(
                     [
-                        prettyval(:spread_min, smin),
+                        # prettyval(:spread_min, smin),
                         L"\alpha_s=%$(convert(Int, a))",
                         L"\beta_s=%$(convert(Int, b))",
                     ],
