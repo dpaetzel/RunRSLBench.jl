@@ -18,6 +18,8 @@ iqr(arr) = quantile(arr, 0.75) - quantile(arr, 0.25)
 Draw `K` rules of dimension `DX`, compute mean volume of the three options.
 """
 function drawmeanvols(K=10, DX=3)
+    @warn "This analysis may not help b/c of the iterative process not being used"
+    error("nope")
     K = 10
     sd = rand(Uniform(0.0, 0.5), DX, K)
 
@@ -34,17 +36,55 @@ function drawmeanvols(K=10, DX=3)
     smin = rand(Uniform(0.0, smax))
     sd3 = @. smin + rs * (smax - smin)
 
-    vols = vec.(prod.([sd, sd2, sd3], dims=1))
+    mu = rand(Uniform(0.01, 0.99))
+    rvar = rand(Uniform(0.0, 1.0))
+    sigma2 = varfromrate(mu, rvar)
+    rs = rand(fit_moments(Beta, mu, sigma2), DX, K)
+    smax = 0.5
+    smin = 0.0
+    sd4 = @. smin + rs * (smax - smin)
+
+    @warn "Note that changing rvar doesn't change the mean and we're only interested in the mean here"
+    mu = rand(Uniform(0.01, 0.99))
+    rvar = rand(Uniform(0.5, 1.0))
+    sigma2 = varfromrate(mu, rvar)
+    rs = rand(fit_moments(Beta, mu, sigma2), DX, K)
+    smax = 0.5
+    smin = 0.0
+    sd5 = @. smin + rs * (smax - smin)
+
+    vols = vec.(prod.([sd, sd2, sd3, sd4, sd5], dims=1))
     return OrderedDict(
-        Symbol("Volume Mean") =>
-            (Dict([:Usd, :Ur_Usmin, :Betar_Usmin] .=> mean.(vols))),
+        Symbol("Volume Mean") => (Dict(
+            [
+                :Usd,
+                :Ur_Usmin,
+                :Betar_Usmin,
+                :Betar_nosmin,
+                :Betar_nosmin_highvar,
+            ] .=> mean.(vols),
+        )),
         # "Volume Variance" =>
         #     (Dict([:Usd, :Ur_Usmin, :Betar_Usmin] .=> var.(vols))),
         # "Volume IQR" => (Dict([:Usd, :Ur_Usmin, :Betar_Usmin] .=> iqr.(vols))),
-        Symbol("Volume 25% Quantile") =>
-            (Dict([:Usd, :Ur_Usmin, :Betar_Usmin] .=> quantile.(vols, 0.25))),
-        Symbol("Volume 75% Quantile") =>
-            (Dict([:Usd, :Ur_Usmin, :Betar_Usmin] .=> quantile.(vols, 0.75))),
+        Symbol("Volume 25% Quantile") => (Dict(
+            [
+                :Usd,
+                :Ur_Usmin,
+                :Betar_Usmin,
+                :Betar_nosmin,
+                :Betar_nosmin_highvar,
+            ] .=> quantile.(vols, 0.25),
+        )),
+        Symbol("Volume 75% Quantile") => (Dict(
+            [
+                :Usd,
+                :Ur_Usmin,
+                :Betar_Usmin,
+                :Betar_nosmin,
+                :Betar_nosmin_highvar,
+            ] .=> quantile.(vols, 0.75),
+        )),
     )
 end
 
@@ -60,6 +100,16 @@ function doit(ax, K=10, DX=3)
             s_d \sim -\!\!/\!/\!\!-,
             s_{\min} \sim \mathcal{U}(0,\ 1),
             r_s \sim \text{Beta}(\mu_s,\ \sigma^2_s)
+        """,
+        "Betar_nosmin" => L"""
+            s_d \sim -\!\!/\!/\!\!-,
+            s_{\min} = 0,
+            r_s \sim \text{Beta}(\mu_s,\ \sigma^2_s)
+        """,
+        "Betar_nosmin_highvar" => L"""
+            s_d \sim -\!\!/\!/\!\!-,
+            s_{\min} = 0,
+            r_s \sim \text{Beta}(\mu_s,\ ++\sigma^2_s)
         """,
     ]
 
