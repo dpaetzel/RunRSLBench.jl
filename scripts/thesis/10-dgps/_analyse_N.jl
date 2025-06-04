@@ -514,8 +514,5 @@ function analysehowmanypatternsihitwhensampling(;
     end
     println(latexify(string.(table); env=:table))
 
-    Main.@infiltrate
-    error("Infiltrated")
-
     return nothing
 end
