@@ -13,7 +13,7 @@ using RunRSLBench.Plots
 function doit()
     set_mytheme!()
 
-    fig = Figure(; size=(450, 300))
+    fig = Figure()
     ax = Axis(
         fig[1, 1];
         xlabel=LaTeXString("Spread " * pretty(:spread_d)),
@@ -21,6 +21,7 @@ function doit()
         yticksvisible=false,
         yticklabelsvisible=false,
         yautolimitmargin=(0.05, 0.05),
+        width=200, height=200
     )
 
     smin = 0.0
@@ -28,8 +29,8 @@ function doit()
 
     for (; a, b) in [
         (; a=3.0, b=3.0),
-        (; a=2.0, b=3.0),
         (; a=2.0, b=4.0),
+        (; a=3.0, b=1.0),
         (; a=15.0, b=5.0),
     ]
         X = LinRange(0.0, smax, 100)
@@ -56,7 +57,11 @@ function doit()
         # out = smin .+ rand(Beta(a, b), 1000) .* (smax - smin)
         # hist!(ax, out; normalization=:pdf)
     end
-    axislegend(ax; orientation=:horizontal, nbanks=2, position=(0.1, 1))
+    # axislegend(ax; orientation=:horizontal, nbanks=2, position=(0.1, 1))
+    Legend(fig[1,2], ax)
+
+    resize_to_layout!(fig)
+
     display(fig)
     println()
 
@@ -64,6 +69,7 @@ function doit()
         plotsdir("illustrations", "Benchmarks", "Method", "DistSpread.pdf"),
         fig,
     )
+
 
     return nothing
 end

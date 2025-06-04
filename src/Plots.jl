@@ -26,7 +26,7 @@ prettydict = Dict(
     # :mean_spread => raw"s_{\text{min}} + \mu_s",
     :volume_mean => raw"\overline{V}",
     :rate_coverage => raw"r_{\text{cov}}",
-    :spread_d => raw"s_{d}",
+    :spread_d => raw"\sigma_{d}",
 )
 pretty(var) = L"%$(prettydict[var])"
 prettyval(var, val) = L"%$(prettydict[var]) = %$val"

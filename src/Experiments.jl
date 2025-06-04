@@ -329,6 +329,7 @@ function getdgps(; shuffle=false)
     # 648728 was run on 2025-01-09.
     # 673560 was run on 2025-03-07.
     jobid = "673560"
+    error("Update, I reran generation")
     # A selection was made at Git commit
     # 0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty on 2025-01-20.
     # A selection was made at Git commit
