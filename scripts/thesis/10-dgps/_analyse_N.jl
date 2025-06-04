@@ -224,6 +224,7 @@ function createplots(df=nothing)
             prettyval(:DX, DX);
             tellheight=false,
             rotation=-pi / 2,
+            padding=(-15, 10, 0, 0),
         )
         addedone = true
     end
@@ -470,8 +471,8 @@ function allindexmap(v)
 end
 
 function analysehowmanypatternsihitwhensampling(;
-    rng=Random.default_rng(),
     seeddata=100,
+    rng=Random.Xoshiro(seeddata),
     rerun=true,
     verbose=false,
 )
