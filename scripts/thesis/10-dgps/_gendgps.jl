@@ -2,6 +2,7 @@ using DataFramesMeta
 using KittyTerminalImages
 using Random
 using Serialization
+using StatsBase
 
 using RSLModels.Models
 
@@ -46,30 +47,41 @@ function _gendgps(jobid; seedcs=1, seed=2, git, plots=true)
     if plots
         @info "Showing examples of two-dimensional DGPs …"
         for (K, rcm) in Iterators.product([1, 4, 9], [0.5f0, 0.8f0])
-            df_ = @subset df :DX .== 2 .&&
-                       :rate_coverage_min .== rcm .&&
-                       :K .== K
+            let df = @subset df :DX .== 2 .&&
+                           :rate_coverage_min .== rcm .&&
+                           :K .== K
 
-            local fig = analyse_dgp(df_)
-            safesave(
-                plotsdir("gendgps", savename("DGP", (@dict K rcm), "pdf")),
-                fig,
-            )
-            display(fig)
-            println()
+                # CairoMakie.save("scatter-$K-$rcm.png", analyse_dgp(df; checkcolors=true))
+                # CairoMakie.save("contourf-$K-$rcm.png", analyse_dgp(df; checkcolors=true))
+                display(analyse_dgp(df; checkcolors=true))
+                println()
+
+                local fig = analyse_dgp(df)
+                safesave(
+                    plotsdir("gendgps", savename("DGP", (@dict K rcm), "pdf")),
+                    fig,
+                )
+                display(fig)
+                println()
+            end
         end
     end
 
     return nothing
 end
 
-function analyse_dgp(rng, df)
+function analyse_dgp(rng, df; checkcolors=false)
+    ncols = 4
+    idxs = gridindices(nrow(df); ncolumns=ncols)
+    # Ugly af but gets the job done.
+    nrows = length(unique(first.(idxs)))
     fig = Figure(;
-        size=(600, 600),
+        # size=(200 * ncols, 200 * nrows),
         # To combine strokecolor with linestyle have to define a palette.
         palette=(; linestyle=[:solid, :dash, :dot, :dashdot],),
+        figure_padding=(10, 10, 10, 10),
     )
-    idxs = gridindices(nrow(df))
+    # idxs = gridindices(nrow(df))
     for (row, idx) in zip(eachrow(df), idxs)
         dgp = row.dgp
         ax = Axis(
@@ -81,33 +93,76 @@ function analyse_dgp(rng, df)
                 :rate_overlap,
                 round.(row.rate_overlap, sigdigits=2),
             ),
+            height=200, width=200
         )
+        hidespines!(ax)
+        hidedecorations!(ax)
 
         T = Float32
         # Quite a lot of points but otherwise we get even more ugly
         # interpolation artifacts.
         X = grid([0.0f0, 0.0f0], [1.0f0, 1.0f0], 100)
         y = output_mean(dgp, X)
-        # Number of possible combinations of intervals (i.e. number of possible
-        # y values). Each of the `K` rules may or may not match (and the default
-        # rule matches always but the default rule is not part of `row.K`).
-        nlevels = 2^(row.K)
+        yvals = sort(unique(y))
+
+        levels = LinRange(0, 1, 100)
+
         # TODO Constant interpolation would be better visually
-        contourf!(
-            ax,
-            X[1, :],
-            X[2, :],
-            y;
-            levels=0:(1 / nlevels):1,
-            mode=:relative,
-        )
+        contourf!(ax, X[1, :], X[2, :], y; levels)
+        # scatter!(ax, X[1, :], X[2, :];
+        #          color=y,
+        #          marker=Rect,
+        #          markersize=1 / nmarkers,
+        #          markerspace=:data)
+
+        # Check colors by adding an uglily placed y-value to each area.
+        if checkcolors
+            for idx in eachindex(yvals)
+                # idx2 = findfirst(==(yvals[idx]), y)
+                # idx2 = findall(==(yvals[idx]), y)[10]
+                idxs = findall(==(yvals[idx]), y)
+                idx2 = sample(rng, idxs)
+                text!(
+                    ax,
+                    string(round(y[idx2]; digits=2));
+                    position=(X[1, idx2], X[2, idx2]),
+                    color=:white,
+                    overdraw=true,
+                    fontsize=6,
+                    # align=(:left, :baseline),
+                    align=(:left, :bottom),
+                )
+                scatter!(
+                    ax,
+                    [X[1, idx2]],
+                    [X[2, idx2]];
+                    color=:white,
+                    overdraw=true,
+                    marker='+',
+                )
+            end
+        end
+
+        for cond in dgp.conditions
+            poly!(
+                ax,
+                cond;
+                color=:transparent,
+                strokecolor=:black,
+                strokewidth=2,
+                cycle=Cycle([:strokecolor => :color, :linestyle]; covary=true),
+            )
+        end
     end
     # Since all `contourf`s are relative, can use colorbar of any of them.
-    fig[1:2, 4] = Colorbar(fig[1, 1])
+    # fig[:, end + 1] = Colorbar(fig[1, 1])
+    fig[:, end + 1] = Colorbar(fig[:, :]; colorrange=(0, 1))
+
+    resize_to_layout!(fig)
 
     return fig
 end
-analyse_dgp(df) = analyse_dgp(Random.default_rng(), df)
+analyse_dgp(df; kwargs...) = analyse_dgp(Random.default_rng(), df; kwargs...)
 
 function grid(mins, maxs, nperdim)
     return reduce(
