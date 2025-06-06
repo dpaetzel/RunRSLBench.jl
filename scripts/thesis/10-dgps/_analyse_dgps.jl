@@ -76,7 +76,7 @@ function doit()
     nmatchingpatterns()
 
     for rcm in [0.5f0, 0, 8.0f0]
-        errordistworm(rcm)
+        errordistqq(rcm)
     end
 
     return nothing
@@ -126,7 +126,7 @@ function nmatchingpatterns()
     return nothing
 end
 
-function errordistworm(rcm, dist=Normal)
+function errordistqq(rcm)
     dfdgps, gitdgps = getdgps()
 
     DXs = sort(unique(dfdgps.DX))
@@ -134,6 +134,9 @@ function errordistworm(rcm, dist=Normal)
 
     fig = Figure()
     ncols = length(DXs)
+    maxpoints = 1000
+
+    dist = Normal()
 
     let dfdgps = @subset dfdgps :rate_coverage_min .== rcm
         for (idxDX, DX) in enumerate(DXs)
@@ -159,26 +162,31 @@ function errordistworm(rcm, dist=Normal)
                             Δ = (Δ .- mean(Δ)) ./ std(Δ)
                             sort!(Δ)
 
-                            let dist = fit_mle(dist, Δ)
-                                for _ in 1:3
-                                    sampl = rand(dist, length(Δ))
-                                    sort!(sampl)
-                                    mywormplot!(
-                                        ax,
-                                        sampl;
-                                        dist,
-                                        color=:gray,
-                                        alpha=0.3,
-                                    )
-                                end
-
-                                mywormplot!(ax, Δ; dist, color=colors[idxrow])
+                            for _ in 1:3
+                                sampl = rand(dist, length(Δ))
+                                sort!(sampl)
+                                myqqplot!(
+                                    ax,
+                                    sampl;
+                                    maxpoints,
+                                    dist,
+                                    color=:gray,
+                                    alpha=0.3,
+                                )
                             end
+
+                            myqqplot!(
+                                ax,
+                                Δ;
+                                maxpoints,
+                                dist,
+                                color=colors[idxrow],
+                            )
                         end
                     end
 
                     # Add a reference line.
-                    hlines!(ax, [0]; linestyle=:dash, color=:black)
+                    ablines!(ax, [0], [1]; linestyle=:dash, color=:black)
                 end
             end
             Label(fig[0, idxDX], prettyval(:DX)(DX); tellwidth=false)
@@ -212,7 +220,7 @@ function errordistworm(rcm, dist=Normal)
     Label(
         fig[:, begin - 1],
         # L"\textbf{Deviation from %$(string(dist))} / $\sqrt{N}$";
-        "Deviation of DGP Error Quantiles from $(string(dist))";
+        "DGP Error Quantile";
         rotation=pi / 2,
         tellheight=false,
         padding=(0, -15, 0, 0),
@@ -221,7 +229,7 @@ function errordistworm(rcm, dist=Normal)
 
     Label(
         fig[end + 1, :],
-        "$(string(dist)) Quantile";
+        "Normal Quantile";
         tellwidth=false,
         padding=(0, 0, 0, -15),
         font=:bold,
@@ -232,15 +240,13 @@ function errordistworm(rcm, dist=Normal)
     println()
 
     fpath_save =
-        plotsdir("analyse_dgps", savename("WormPlotDGPError", (; rcm), "pdf"))
+        plotsdir("analyse_dgps", savename("QQPlotDGPError", (; rcm), "pdf"))
     safesave(fpath_save, fig)
 
     return nothing
 end
 
-function mywormplot!(ax, Δ; dist, kwargs...)
-    maxpoints = 1000
-
+function myqqplot!(ax, Δ; maxpoints=1000, dist, kwargs...)
     # Number of data points.
     n = length(Δ)
 
@@ -264,9 +270,13 @@ function mywormplot!(ax, Δ; dist, kwargs...)
     # What to actually plot (“detrended residuals”).
     # y = (Δ[idx] .- qtheo) ./ se
 
+    # While I would love to do worm plots, they are more difficult to explain
+    # and it probably doesn't matter much anyways.
     # What to actually plot (“detrended residuals”).
-    y = Δ[idx] .- qtheo
-    lines!(ax, qtheo, y; kwargs...)
+    # y = Δ[idx] .- qtheo
+    # lines!(ax, qtheo, y; kwargs...)
+
+    lines!(ax, qtheo, Δ[idx]; kwargs...)
 
     return ax
 end
