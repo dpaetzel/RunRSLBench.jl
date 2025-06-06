@@ -325,18 +325,20 @@ function fpath_fpaths(dgp, dgpmeta; git=nothing)
     )
 end
 
-function getdgps(; shuffle=false)
+function getdgps(;
+    shuffle=false,
     # 648728 was run on 2025-01-09.
     # 673560 was run on 2025-03-07.
     # 704035 was run on 2025-05-15.
-    jobid = "704035"
+    jobid="704035",
     # A selection was made at Git commit
     # 0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty on 2025-01-20.
     # A selection was made at Git commit
     # bd58121b3e3029ce5099205123193721adb130f4-dirty on 2025-03-11.
     # A selection was made at Git commit
     # 2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty on 2025-06-03.
-    git = "2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty"
+    git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
+)
     seedcs = 1
     seeddgp = 2
     dgps, git_dgps =
@@ -441,8 +443,8 @@ end
 `name` should probably always be one of `"trainingdata"` or `"testdata"`.
 """
 function loaddatapaths(name, dgp, dgpmeta)
-    # This was the commit at which the datasets where created.
-    git = "1b44619ab0ab52031621c807c0866699a3c792d5"
+    # This was the commit at which the datasets where created (on 2025-06-04).
+    git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
 
     (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgp, dgpmeta; git))
     return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
