@@ -32,28 +32,27 @@ end
 
         fpaths =
             Dict("trainingdata" => [], "testdata" => [], "mach_stdz" => [])
-        (; datas, datas_test, preds_dgp, mach_stdz) = gendatasets(
+        (; datas, datas_test, mach_stdz) = gendatasets(
             dgp,
             ntrain,
             ntest,
             seeddata_start,
             seeddata_test_offset,
         )
-        for (seed, (X, y, M)) in datas
+        for (seed, (X, y, M, y_pred_dgp)) in datas
             # NOTE We silently drop M here, I don't think I ever use it rn.
             df = DataFrame(X', :auto)
             df[!, :y] = y
+            df[!, :y_pred_dgp] = y_pred_dgp
             fpath = fpath_dataset("trainingdata", dgp, dgpmeta, seed)
             safesave(fpath, df)
             push!(fpaths["trainingdata"], fpath)
         end
-        datas_test = Dict(datas_test)
-        preds_dgp = Dict(preds_dgp)
-        for seed in keys(datas_test)
-            X, y, M = datas_test[seed]
+        for (seed, (X, y, M, y_pred_dgp)) in datas_test
+            # NOTE We silently drop M here, I don't think I ever use it rn.
             df = DataFrame(X', :auto)
             df[!, :y] = y
-            df[!, :y_pred_dgp] = preds_dgp[seed]
+            df[!, :y_pred_dgp] = y_pred_dgp
             fpath = fpath_dataset("testdata", dgp, dgpmeta, seed)
             safesave(fpath, df)
             push!(fpaths["testdata"], fpath)

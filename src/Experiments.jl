@@ -396,25 +396,24 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     datas = []
     for (s, (X, y, M)) in datas_unstdz
         local y_stdz = MLJ.transform(mach_stdz, y)
-        push!(datas, (s, (X, y_stdz, M)))
+        # Do DGP predictions on the dataset.
+        y_pred_dgp = output_mean(dgp, X)
+        # Have to apply the standardization transformation to unstandardized DGP
+        # outputs.
+        y_pred_dgp = MLJ.transform(mach_stdz, y_pred_dgp)
+        push!(datas, (s, (X, y_stdz, M, y_pred_dgp)))
     end
     datas_test = []
     for (s, (X, y, M)) in datas_unstdz_test
         local y_stdz = MLJ.transform(mach_stdz, y)
-        push!(datas_test, (s, (X, y_stdz, M)))
-    end
-    @info "✅ Generated datasets, final N is $N."
-
-    @info "⏳ Evaluating DGP MAE and RMSE on test datasets …"
-    preds_dgp = Dict()
-    for (seedtest, (X_test, y_test, _)) in datas_test
-        y_test_pred_dgp = output_mean(dgp, X_test)
+        # Do DGP predictions on the dataset.
+        y_pred_dgp = output_mean(dgp, X)
         # Have to apply the standardization transformation to unstandardized DGP
         # outputs.
-        y_test_pred_dgp_stdz = MLJ.transform(mach_stdz, y_test_pred_dgp)
-        preds_dgp[seedtest] = y_test_pred_dgp_stdz
+        y_pred_dgp = MLJ.transform(mach_stdz, y_pred_dgp)
+        push!(datas_test, (s, (X, y_stdz, M, y_pred_dgp)))
     end
-    @info "✅ Evaluated DGP MAE and RMSE on test datasets."
+    @info "✅ Generated datasets, final N is $N."
 
     # The standardizer is returned as well just in case it is required in the
     # end (e.g. if at a later stage output from the DGP is produced, it has to
@@ -436,7 +435,7 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
     #
     # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz) ==
     # (@delete gendatasets(loaddgp(1)[1], 3, 3, 100, 1000).mach_stdz)
-    return (; datas, datas_test, preds_dgp, mach_stdz=serializable(mach_stdz))
+    return (; datas, datas_test, mach_stdz=serializable(mach_stdz))
 end
 
 """
