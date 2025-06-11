@@ -72,12 +72,10 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     pymodel_unpruned.fit(Xmat, y)
 
     # Copy and manually prune so that we can keep the unpruned tree.
+    pymodel_pruned = deepcopy(pymodel_unpruned)
     if model.ccp_alpha != 0
-        pymodel_pruned = deepcopy(pymodel_unpruned)
         pymodel_pruned.ccp_alpha = model.ccp_alpha
         pymodel_pruned._prune_tree()
-    else
-        pymodel_pruned = missing
     end
 
     fitresult = DTResult(pymodel_unpruned, pymodel_pruned)
