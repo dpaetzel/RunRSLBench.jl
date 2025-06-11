@@ -22,7 +22,6 @@ using RunRSLBench.Plots
 using RunRSLBench.RuleSupport
 using RunRSLBench.Utils
 
-include("configdt.jl")
 include("configdtregressor.jl")
 include("configmga.jl")
 include("configsuprb.jl")
@@ -249,8 +248,8 @@ function runprestudy(
 end
 
 """
-Fit `nreps` times on `ndatasets` training datasets, eval on all available test
-sets.
+Fit `nreps` times on `ndatasets` training datasets and eval on the other
+available ones.
 """
 function runreps(
     dgp,
@@ -275,12 +274,11 @@ function runreps(
     study=(;),
     loghistory=true,
 )
+    set_mytheme!()
+
     datas = loadtrainingdata(dgp, dgpmeta)
-    datas_test = loadtestdata(dgp, dgpmeta)
     seeddata_start = startseed(datas)
-    seeddata_test_start = startseed(datas_test)
     ntrain = length(datas)
-    ntest = length(datas_test)
 
     N = nrow(first(datas)[2].X)
     @info "N=$N" nreps ndatasets
@@ -297,16 +295,7 @@ function runreps(
                 prefixnt(dgpmeta, "dgp.")...,
                 # Log study parameters.
                 prefixnt(
-                    merge(
-                        study,
-                        (;
-                            seeddata_start,
-                            seeddata_test_start,
-                            ntrain,
-                            ntest,
-                            N,
-                        ),
-                    ),
+                    merge(study, (; seeddata_start, ntrain, N)),
                     "study.",
                 )...,
                 prefixnt((; seedtrain, idx_rep), "run.")...,
@@ -318,7 +307,8 @@ function runreps(
                 idxconfig,
             ) do mlf, mlfrun, params
                 # Configure.
-                @info "Config:\n" * string(config) * "\n" * string(info)
+                @info "Config:\n" * string(config)
+                @info "Info:\n" * string(info)
                 model = type_model(; rng=100 + idx_rep, config...)
 
                 # Fit.
@@ -391,6 +381,78 @@ function runreps(
                     end
                 end
 
+                df_train_pred = DataFrame()
+                for seed in filter(!=(seedtrain), keys(datas))
+                    @error "Update acc. to comment after regen of datasets"
+                    # X, y, y_pred_dpg = datas[seed]
+                    let (X, y) = datas[seed]
+                        y_pred = MLJ.predict(mach, X)
+
+                        # MGA yields distributional models, have to retrieve the
+                        # mode first to be able to compare.
+                        if eltype(y_pred) <: Distribution
+                            # Note that if the output distributions weren't
+                            # unimodal and symmetrical, we'd better predict
+                            # using mean instead of mode to measure `rmse` (but
+                            # keep using mode for `mae`).
+                            y_pred = mode.(y_pred)
+                        end
+                        colname = Symbol("seed_$seed")
+                        df_train_pred[!, colname] = y_pred
+                    end
+                end
+
+                # Compute pairwise dissimilarity, want to store that as well.
+                dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
+                    dgp.conditions,
+                    condset,
+                    Tables.matrix(X)',
+                )
+
+                # Store pairwise dissim and AEs.
+                if gethostname() != "anaxagoras"
+                    mktempdir() do path
+                        fpath = path * "/df_train_pred.arrow"
+                        Arrow.write(fpath, df_test_pred)
+                        logartifact(mlf, mlfrun, fpath)
+                        fpath = path * "/dissim_pairwise.arrow"
+                        Arrow.write(
+                            fpath,
+                            DataFrame(
+                                dissim_pairwise,
+                                "rule" .* string.(1:size(dissim_pairwise, 2)),
+                            ),
+                        )
+                        logartifact(mlf, mlfrun, fpath)
+                        return nothing
+                    end
+                else
+                    @warn "Skipping storing predictions and pairwise dissim on anaxagoras …"
+                end
+
+                # Log total dissimilarity.
+                logmetric(
+                    mlf,
+                    mlfrun,
+                    "dissimilarity",
+                    ScoresLiterate.dissim(dissim_pairwise),
+                )
+
+                if gethostname() != "anaxagoras"
+                    mktempdir() do path
+                        fpath = path * "/fitresult.jls"
+                        serialize(fpath, fitresult)
+                        logartifact(mlf, mlfrun, fpath)
+                        fpath = path * "/rsm.jls"
+                        serialize(fpath, rsm)
+                        logartifact(mlf, mlfrun, fpath)
+                        return nothing
+                    end
+                else
+                    @warn "Skipping storing model and condset on anaxagoras …"
+                end
+
+                # Now do some visualizations.
                 if dimensions(dgp) == 2
                     @info "Visualizing final model DGP comparison …"
                     fig = Figure(; size=(600, 300))
@@ -438,20 +500,6 @@ function runreps(
                     end
                 end
 
-                if gethostname() != "anaxagoras"
-                    mktempdir() do path
-                        fpath = path * "/fitresult.jls"
-                        serialize(fpath, fitresult)
-                        logartifact(mlf, mlfrun, fpath)
-                        fpath = path * "/rsm.jls"
-                        serialize(fpath, rsm)
-                        logartifact(mlf, mlfrun, fpath)
-                        return nothing
-                    end
-                else
-                    @warn "Skipping storing model and condset on anaxagoras …"
-                end
-
                 if false
                     @warn "Skipping XCSF analysis …"
 
@@ -478,60 +526,6 @@ function runreps(
                             1:length(train),
                         )
                     end
-                end
-
-                # Predict on test data.
-                df_test_pred = DataFrame()
-                for (seedtest, (; X_test, y_test, y_test_pred_dgp)) in
-                    datas_test
-                    y_test_pred = MLJ.predict(mach, X_test)
-                    # MGA yields distributional models, have to retrieve the
-                    # means first to be able to compare.
-                    if eltype(y_test_pred) <: Distribution
-                        # Note that if the output distributions weren't
-                        # unimodal and symmetrical, we'd better predict
-                        # using mean instead of mode to measure `rmse` (but
-                        # keep using mode for `mae`).
-                        y_test_pred = mode.(y_test_pred)
-                    end
-                    colname = Symbol("seedtest_$seedtest")
-                    df_test_pred[!, colname] = y_test_pred
-                end
-
-                # Compute pairwise dissimilarity, want to store that as well.
-                dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
-                    dgp.conditions,
-                    condset,
-                    Tables.matrix(X)',
-                )
-
-                # Log total dissimilarity.
-                logmetric(
-                    mlf,
-                    mlfrun,
-                    "dissimilarity",
-                    ScoresLiterate.dissim(dissim_pairwise),
-                )
-
-                # Store pairwise dissim and AEs.
-                if gethostname() != "anaxagoras"
-                    mktempdir() do path
-                        fpath = path * "/df_test_pred.arrow"
-                        Arrow.write(fpath, df_test_pred)
-                        logartifact(mlf, mlfrun, fpath)
-                        fpath = path * "/dissim_pairwise.arrow"
-                        Arrow.write(
-                            fpath,
-                            DataFrame(
-                                dissim_pairwise,
-                                "rule" .* string.(1:size(dissim_pairwise, 2)),
-                            ),
-                        )
-                        logartifact(mlf, mlfrun, fpath)
-                        return nothing
-                    end
-                else
-                    @warn "Skipping storing predictions and pairwise dissim on anaxagoras …"
                 end
 
                 return nothing
