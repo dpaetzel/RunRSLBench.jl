@@ -35,7 +35,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
     if "ml" ∈ vardecoded
         mutate_p_addrm = 1 / size_pop
     elseif "mh" ∈ vardecoded
-        mutate_p_addrm = 0.25
+        mutate_p_addrm = 8 / size_pop
     else
         throw(ArgumentError("no known rm/add mutation strength configured"))
     end
@@ -73,13 +73,19 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         # used here. In the absence of further changes to best solution length,
         # this will decay |BG| to values less than 0.5 within several hundred
         # generations.
-        # TODO Check whether bias factor is sensible for 2000 generations as well.
-        select_lambda_window=0.004,
+        # Note that ryerkerk2020 uses around 5000 generations which is kinda in
+        # the same ballpark as the present config. The original value is
+        # increased slightly to account for 2000<5000 (and make the window thus
+        # slightly faster decay to values less than 0.5, returning to a neutral
+        # position).
+        select_lambda_window=0.006,
         select_size_tournament=4,
     )
 end
 
 function bias_factor_after(λ=0.004, niter=2000, bgstart=0)
+    # [[bias_factor_after(λ, niter, 10) for λ in [0.002, 0.004, 0.006]] for
+    # niter in (100:100:500)]
     bg = bgstart
     for _ in 1:niter
         bg = bg * exp(-λ * sqrt(abs(bg)))
