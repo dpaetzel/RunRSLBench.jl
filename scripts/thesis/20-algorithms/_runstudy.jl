@@ -383,8 +383,7 @@ function runreps(
 
                 df_train_pred = DataFrame()
                 for seed in filter(!=(seedtrain), keys(datas))
-                    @error "Update acc. to comment after regen of datasets"
-                    # X, y, y_pred_dpg = datas[seed]
+                    X, y, y_pred_dpg = datas[seed]
                     let (X, y) = datas[seed]
                         y_pred = MLJ.predict(mach, X)
 
@@ -413,7 +412,7 @@ function runreps(
                 if gethostname() != "anaxagoras"
                     mktempdir() do path
                         fpath = path * "/df_train_pred.arrow"
-                        Arrow.write(fpath, df_test_pred)
+                        Arrow.write(fpath, df_train_pred)
                         logartifact(mlf, mlfrun, fpath)
                         fpath = path * "/dissim_pairwise.arrow"
                         Arrow.write(

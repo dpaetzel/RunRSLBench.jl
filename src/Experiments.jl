@@ -443,7 +443,9 @@ end
 """
 function loaddatapaths(name, dgp, dgpmeta)
     # This was the commit at which the datasets where created (on 2025-06-04).
-    git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
+    # git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
+    # This was the commit at which the datasets where created (on 2025-06-11).
+    git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
 
     (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgp, dgpmeta; git))
     return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
@@ -460,9 +462,10 @@ function loadtrainingdata(dgp, dgpmeta)
         params = Dict(split(param, '='; limit=2) for param in params)
         seed = parse(Int, params["seed"])
         df = DataFrame(Arrow.Table(fpath))
-        X = @select df Not(:y)
-        y = copy(df.y)
-        datas[seed] = (; X, y)
+        X = @select df Not(r"^y")
+        y = df.y
+        y_pred_dgp = df.y_pred_dgp
+        datas[seed] = (; X, y, y_pred_dgp)
     end
     return datas
 end
