@@ -1,3 +1,8 @@
+"""
+This may have lots of duplicate code with the later main study but I want to be
+able to freeze the prestudy results (and code) after the prestudy is completed.
+"""
+
 using Accessors
 using Arrow
 using Distributions
@@ -82,64 +87,6 @@ function modeltype(alg)
     end
 end
 
-"""
-# Arguments
-
-- `testonly::Bool=false`: Set this to true to only fit expensive models (e.g.
-  SupRB, XCSF) for a few iterations. Useful to check whether the code runs
-  through or to `infiltrate` somewhere to add features.
-"""
-function doit(
-    alg,
-    variant="",
-    idx_dgp::Int=1;
-    name_run::String="",
-    testonly::Bool=false,
-    shuffledgps::Bool=false,
-)
-    set_mytheme!()
-
-    dgp, dgpmeta = loaddgp(idx_dgp; shuffledgps)
-
-    nreps = 3
-
-    if testonly
-        @warn "`testonly==true`, i.e. the model is likely not " *
-              "fitted properly"
-    end
-
-    type_model = modeltype(alg)
-
-    # Some algorithms require `N` to set hyperparameters (e.g. it makes sense to
-    # choose DTs' `min_samples_split` based on `N`). Using the hardcoded `N`
-    # isn't nice but it's more important to me right now to load the actual
-    # datasets (which could be queried for `N` obviously) at a lower level (in
-    # `runreps`) and not here for parallelism's sake.
-    N = Models.Ns_precomputed[dimensions(dgp)]
-    hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
-    (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
-
-    # Generate `2^m` configurations deterministically.
-    m = 5
-    seedconfigs = 31
-    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
-
-    name_exp = "rundton"
-    @info "" name_exp
-    for (idxconfig, config) in enumerate(configs)
-        # Fit `nreps` times on each training set.
-        runreps(
-            dgp,
-            dgpmeta,
-            type_model,
-            merge(config, hps_fixed),
-            nreps;
-            alg,
-            study=(; m, seedconfigs, nreps),
-        )
-    end
-end
-
 function prestudy_dgps()
     (; dgps, git_dgps) = getdgps()
 
@@ -199,7 +146,7 @@ end
 
 const m_prestudy = convert(Int, log2(16))
 
-function runprestudy(
+function _runprestudy(
     idx_dgp::Int,
     alg::String,
     variant::String="";

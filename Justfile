@@ -69,8 +69,8 @@ genalldatasets jobid: setup
         scripts/thesis/10-dgps/genalldatasets.jl
 
 
-runstudy study alg variant idx name_run: setup
-    {{julia}} --project=. scripts/thesis/20-algorithms/runstudy.jl {{study}} --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
+runprestudy alg variant idx name_run: setup
+    {{julia}} --project=. scripts/thesis/20-algorithms/runprestudy.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
 
 randomwalks jobid idxdgps: setup
