@@ -38,13 +38,13 @@ include("_gencondsetscriterion.jl")
 """
 @main function mysample(
     DX::Int,
-    rate_coverage_min::Float32;
+    rate_coverage_min::Float64;
     n_iter_max::Int=2^20,
     usemmap::Bool=false,
     seed::Int=31,
     jobid::String="",
     fixed_abs::Bool=false,
-    boxfrom::String=""
+    boxfrom::String="",
 )
     # If beta hyperparameter priors are to be boxed, compute that right away.
     if !isempty(boxfrom)
@@ -54,8 +54,8 @@ include("_gencondsetscriterion.jl")
 
         # Restrict to the boxes that this process cares about.
         @subset! dfboxes :DX .== DX .&&
-            :rate_coverage_min .== rate_coverage_min .&&
-            :K .∈ Ref([1,2,4,9,20])
+                         :rate_coverage_min .== rate_coverage_min .&&
+                         :K .∈ Ref([1, 2, 4, 9, 20])
         # TODO Un-hardcode Ks here
     end
 
@@ -119,18 +119,18 @@ include("_gencondsetscriterion.jl")
     # summary file.
     df = DataFrame(;
         DX=Int[],
-        rate_coverage_min=Float32[],
+        rate_coverage_min=Float64[],
         sha=String[],
-        rate_coverage=Float32[],
+        rate_coverage=Float64[],
         K=Int[],
-        volume_mean=Float32[],
-        volume_var=Float32[],
-        rate_overlap=Float32[],
-        mean_beta=Float32[],
-        rate_var_beta=Float32[],
-        spread_min=Float32[],
-        a=Float32[],
-        b=Float32[],
+        volume_mean=Float64[],
+        volume_var=Float64[],
+        rate_overlap=Float64[],
+        mean_beta=Float64[],
+        rate_var_beta=Float64[],
+        spread_min=Float64[],
+        a=Float64[],
+        b=Float64[],
     )
 
     @sync begin
@@ -218,10 +218,10 @@ include("_gencondsetscriterion.jl")
                 rng = Random.Xoshiro(seed_local)
 
                 # Default values to use.
-                mean_beta_min = 0.01f0
-                mean_beta_max = 0.99f0
-                rate_var_beta_min = 0.0f0
-                rate_var_beta_max = 1.0f0
+                mean_beta_min = 0.01
+                mean_beta_max = 0.99
+                rate_var_beta_min = 0.0
+                rate_var_beta_max = 1.0
 
                 # If we should sample from boxes defined by a pilot, overwrite
                 # the default values.
@@ -238,8 +238,12 @@ include("_gencondsetscriterion.jl")
                             dfboxes
                         end
                         # Draw one of the boxes.
-                        (;lmean_beta, umean_beta, lrate_var_beta, urate_var_beta) =
-                            sample(rng, eachrow(dfboxes))
+                        (;
+                            lmean_beta,
+                            umean_beta,
+                            lrate_var_beta,
+                            urate_var_beta,
+                        ) = sample(rng, eachrow(dfboxes))
                         mean_beta_min = lmean_beta
                         mean_beta_max = umean_beta
                         rate_var_beta_min = lrate_var_beta

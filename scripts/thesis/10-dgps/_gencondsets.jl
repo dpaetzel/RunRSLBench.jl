@@ -14,18 +14,18 @@ function mysample1(
     usemmap=false,
     n_intervals_max=100,
     fixed_alpha_beta_smin=false,
-    mean_beta_min=0.01f0,
-    mean_beta_max=0.99f0,
-    rate_var_beta_min=0.0f0,
-    rate_var_beta_max=1.0f0,
+    mean_beta_min=0.01,
+    mean_beta_max=0.99,
+    rate_var_beta_min=0.0,
+    rate_var_beta_max=1.0,
 )
+    spread_min = 0.0
     if fixed_alpha_beta_smin
-        spread_min = 0.0f0
-        dist = Beta(1.0f0, 1.0f0)
+        dist = Beta(1.0, 1.0)
     else
-        mean_beta = Float32(rand(rng, Uniform(mean_beta_min, mean_beta_max)))
-        rate_var_beta = Float32(rand(rng, Uniform(rate_var_beta_min, rate_var_beta_max)))
-        spread_min = 0.0f0
+        mean_beta = rand(rng, Uniform(mean_beta_min, mean_beta_max))
+        rate_var_beta =
+            rand(rng, Uniform(rate_var_beta_min, rate_var_beta_max))
 
         vardist = varfromrate(mean_beta, rate_var_beta)
         dist = fit_moments(Beta, mean_beta, vardist)
