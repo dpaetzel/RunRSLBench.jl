@@ -167,7 +167,7 @@ function sample_quantiles(
     return df__
 end
 
-function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
+function _analyse_boxes(jobidpilot; Ks=[1, 2, 4, 9, 20])
     set_mytheme!()
 
     # Note that the same data is read several times here. This is due to
@@ -180,12 +180,6 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
     configpilot = TOML.parsefile(path_gencondsets(jobidpilot) * "/meta.toml")
     @info "Loaded pilot sample from JobID=$jobidpilot that was " *
           "started at $(configpilot["date"])"
-
-    dfboxed =
-        Experiments.readgencondsets(jobidfinal; endings=[".csv", ".csv.part"])
-    configfinal = TOML.parsefile(path_gencondsets(jobidfinal) * "/meta.toml")
-    @info "Loaded final sample from JobID=$jobidfinal that was " *
-          "started at $(configfinal["date"])"
 
     colors = Makie.wong_colors()
     DXs = sort(unique(dfbox.DX))
@@ -221,11 +215,7 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                savename(
-                    "Pilot",
-                    (; param, jobidpilot, jobidfinal, boxperc),
-                    "pdf",
-                ),
+                savename("Pilot", (; param, jobidpilot, boxperc), "pdf"),
             ),
             fig,
         )
@@ -286,11 +276,7 @@ function _analyse_boxes(jobidpilot, jobidfinal; Ks=[1, 2, 4, 9, 20])
         safesave(
             plotsdir(
                 "analyse_gencondsets",
-                savename(
-                    "Boxes",
-                    (; param, jobidpilot, jobidfinal, boxperc),
-                    "pdf",
-                ),
+                savename("Boxes", (; param, jobidpilot, boxperc), "pdf"),
             ),
             fig,
         )
@@ -733,9 +719,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
                 ) *
                 visual(HLines; linewidth=1, linestyle=:dash)
             ),
-            scales(;
-                Marker=(; palette=['×', '▫', '+', '▵']),
-            );
+            scales(; Marker=(; palette=['×', '▫', '+', '▵']));
             # facet=(; linkxaxes=:minimal, linkyaxes=:minimal),
             # facet=(; linkxaxes=:all, linkyaxes=:minimal),
             facet=(; linkxaxes=:all, linkyaxes=:all),
