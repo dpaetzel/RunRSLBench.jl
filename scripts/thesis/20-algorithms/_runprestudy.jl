@@ -182,6 +182,7 @@ function _runprestudy(
             ndatasets,
             nreps;
             alg,
+            variant,
             name_exp,
             name_run,
             idxconfig,
@@ -209,6 +210,7 @@ function runreps(
     ndatasets,
     nreps;
     alg=string(type_model),
+    variant="",
     mlf=getmlf(; url=if gethostname() == "anaxagoras"
         "http://localhost:5001/api"
     else
@@ -248,6 +250,7 @@ function runreps(
                 prefixnt((; seedtrain, idx_rep), "run.")...,
                 # Now all the fixed and tunable parameters.
                 algorithm=alg,
+                variant,
                 prefixnt(config, "alg.")...,
                 prefixnt(info, "info.")...,
                 # Simplify grouping the results by config.
