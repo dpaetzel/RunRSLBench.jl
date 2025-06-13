@@ -50,7 +50,7 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
             # values were typically rather low.
             #
             # Include 0 here (corresponding to “don't prune”).
-            ccp_alpha=mkscale_geo(0.0f0, 0.2f0),
+            ccp_alpha=mkscale_geo(0.0f0, 0.15f0),
         ),
     )
 end
