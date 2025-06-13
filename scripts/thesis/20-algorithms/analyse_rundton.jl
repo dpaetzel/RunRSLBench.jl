@@ -489,7 +489,7 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
                         # TODO Change this to "params.alg" after rundton was run
                         # once more
                         prefixnt(
-                            hpsvary(SupRB, "default", (;), 300).hps_vary,
+                            hpsvary(SupRB, "default", (;), 2, 300).hps_vary,
                             "params.",
                         ),
                     )

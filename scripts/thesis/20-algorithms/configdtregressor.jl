@@ -11,7 +11,7 @@ hpsfixed(::Type{DTRegressor}, variant, N; testonly=false) = (;
     min_weight_fraction_leaf=0.0,
 )
 
-function hpsvary(::Type{DTRegressor}, variant, hps_fixed, N)
+function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
     # Range of allowed number of rules. Since scikit-learn's DT requires
     # `max_leaf_nodes` to be at least 2, `K_min` is at least 2 as well.
     K_min = 2

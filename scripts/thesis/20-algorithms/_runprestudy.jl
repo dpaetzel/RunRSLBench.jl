@@ -157,14 +157,16 @@ function _runprestudy(
     (dgp, dgpmeta, nreps, ndatasets) = prestudy_dgp(idx_dgp)
     type_model = modeltype(alg)
 
+    DX = dimensions(dgp)
+
     # Some algorithms require `N` to set hyperparameters (e.g. it makes sense to
     # choose DTs' `min_samples_split` based on `N`). Using the hardcoded `N`
     # isn't nice but it's more important to me right now to load the actual
     # datasets (which could be queried for `N` obviously) at a lower level (in
     # `runreps`) and not here for parallelism's sake.
-    N = Models.Ns_precomputed[dimensions(dgp)]
+    N = Models.Ns_precomputed[DX]
     hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
-    (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, N)
+    (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, DX, N)
 
     # Generate `2^m` configurations deterministically.
     m = m_prestudy

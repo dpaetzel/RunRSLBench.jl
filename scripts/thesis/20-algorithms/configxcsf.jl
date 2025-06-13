@@ -69,7 +69,7 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
     ),
 )
 
-function hpsvary(::Type{XCSF}, variant, hps_fixed, N)
+function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
         # directly a model hyperparameter at the Julia level.

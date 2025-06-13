@@ -8,7 +8,7 @@ hpsfixed(::Type{DT}, variant, N; testonly=false) = (;
     n_subfeatures=0,
 )
 
-function hpsvary(::Type{DT}, variant, hps_fixed, N)
+function hpsvary(::Type{DT}, variant, hps_fixed, DX, N)
     if hps_fixed.post_prune
         @warn "`post_prune` activated, have to consider a sensible value " *
               "for merge_purity_threshold"

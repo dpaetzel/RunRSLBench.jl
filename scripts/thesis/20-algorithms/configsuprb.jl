@@ -14,7 +14,7 @@ hpsfixed(::Type{SupRB}, variant, N; testonly=false) = (;
     rule_generation__delay=146,
 )
 
-function hpsvary(::Type{SupRB}, variant, hps_fixed, N)
+function hpsvary(::Type{SupRB}, variant, hps_fixed, DX, N)
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
         # directly a model hyperparameter at the Julia level.

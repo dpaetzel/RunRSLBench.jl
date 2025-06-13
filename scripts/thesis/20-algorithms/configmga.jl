@@ -92,7 +92,7 @@ function bias_factor_after(λ=0.004, niter=2000, bgstart=0)
     return bg
 end
 
-function hpsvary(::Type{MGARegressor}, variant, hps_fixed, N)
+function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
     vardecoded = split(variant, "-")
     return (;
         info=(;),
