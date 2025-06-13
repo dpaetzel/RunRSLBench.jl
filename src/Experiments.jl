@@ -234,17 +234,17 @@ end
 # TODO Sync with gencondsets/_gencondsets
 const csv_header_types_gencondsets::NamedTuple = (;
     DX=Int,
-    rate_coverage_min=Float32,
-    rate_coverage=Float32,
+    rate_coverage_min=Float64,
+    rate_coverage=Float64,
     K=Int,
-    volume_mean=Float32,
-    volume_var=Float32,
-    rate_overlap=Float32,
-    mean_beta=Float32,
-    rate_var_beta=Float32,
-    spread_min=Float32,
-    a=Float32,
-    b=Float32,
+    volume_mean=Float64,
+    volume_var=Float64,
+    rate_overlap=Float64,
+    mean_beta=Float64,
+    rate_var_beta=Float64,
+    spread_min=Float64,
+    a=Float64,
+    b=Float64,
     sha=String,
 )
 
