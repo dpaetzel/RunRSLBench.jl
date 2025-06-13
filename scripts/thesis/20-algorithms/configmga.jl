@@ -16,8 +16,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         # Gets overwritten in hpsvary.
         recomb_rate = 0.9
     elseif "x0" ∈ vardecoded
-        # Unimportant what is set here, disable recomb by setting recomb rate to
-        # 0.
+        # Recomb type unimportant, recomb is disabled by 0 recomb rate.
         recomb = :spatial
         recomb_rate = 0.0
     else
@@ -44,8 +43,8 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         n_iter=testonly ? 100 : 2000,
         size_pop,
         fiteval=:NegAIC,
-        x_min=0.0f0,
-        x_max=1.0f0,
+        x_min=0.0,
+        x_max=1.0,
         nmatch_min=2,
         n_iter_earlystop=50,
         # init=:rejection means we only have to configure:
@@ -95,40 +94,26 @@ end
 
 function hpsvary(::Type{MGARegressor}, variant, hps_fixed, N)
     vardecoded = split(variant, "-")
-    return if "x0" ∈ vardecoded
-        # Do not vary recom rate.
-        (;
-            info=(;),
-            hps_vary=(;
+    return (;
+        info=(;),
+        hps_vary=merge(
+            (;
                 init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
                 # TODO Deduplicate branches using `merge(…)`
                 # 32 is popsize. `rate_mut=1` means on average mutate one bound
                 # per rule (per rule set in the population). 1/32 means one
                 # bound within the entire population of rule sets.
-                mutate_rate_mut=mkscale_minmax(Float32(1 / 32), 4.0f0),
+                mutate_rate_mut=mkscale_minmax(1 / 32, 4.0),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
                 # range.
-                mutate_rate_std=mkscale_minmax(0.01f0, 0.5f0),
+                mutate_rate_std=mkscale_minmax(0.01, 0.5),
             ),
-        )
-    else
-        (;
-            info=(;),
-            hps_vary=(;
-                init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
-                recomb_rate=mkscale_minmax(0.5f0, 1.0f0),
-                # 32 is popsize. `rate_mut=1` means on average mutate one bound
-                # per rule (per rule set in the population). 1/32 means one
-                # bound within the entire population of rule sets.
-                mutate_rate_mut=mkscale_minmax(Float32(1 / 32), 4.0f0),
-                # Std of bound mutation is rate_std * (xmax - xmin). This
-                # probably should depend on dimensionality, thus the large
-                # range.
-                mutate_rate_std=mkscale_minmax(0.01f0, 0.5f0),
-            ),
-        )
-    end
+            # Do not vary recomb rate if recomb is disabled.
+            "x0" ∈ vardecoded ? (;) :
+            (; recomb_rate=mkscale_minmax(0.5, 1.0),),
+        ),
+    )
 end
 
 convergencescore(::MGARegressor, fitresult, report; rate::Real=0.2) =
