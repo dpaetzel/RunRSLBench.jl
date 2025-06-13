@@ -180,10 +180,10 @@ function _runprestudy(
             dgp,
             dgpmeta,
             type_model,
-            config;
-            configfixed=hps_fixed,
+            hps_fixed,
+            config,
             ndatasets,
-            nreps,
+            nreps;
             alg,
             variant,
             name_exp,
@@ -207,8 +207,8 @@ function runreps(
     dgpmeta,
     # TODO Rename
     type_model,
-    config,
     configfixed,
+    config,
     # Number of training datasets to run on. Note that there are only up to 3
     # available (b/c pregenerated) as of 2025-04-29.
     ndatasets,
