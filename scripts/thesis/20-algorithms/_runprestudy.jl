@@ -178,9 +178,10 @@ function _runprestudy(
             dgp,
             dgpmeta,
             type_model,
-            merge(config, hps_fixed),
+            config;
+            configfixed=hps_fixed,
             ndatasets,
-            nreps;
+            nreps,
             alg,
             variant,
             name_exp,
@@ -205,6 +206,7 @@ function runreps(
     # TODO Rename
     type_model,
     config,
+    configfixed,
     # Number of training datasets to run on. Note that there are only up to 3
     # available (b/c pregenerated) as of 2025-04-29.
     ndatasets,
@@ -251,6 +253,7 @@ function runreps(
                 # Now all the fixed and tunable parameters.
                 algorithm=alg,
                 variant,
+                prefixnt(configfixed, "alg.fixed.")...,
                 prefixnt(config, "alg.")...,
                 prefixnt(info, "info.")...,
                 # Simplify grouping the results by config.
