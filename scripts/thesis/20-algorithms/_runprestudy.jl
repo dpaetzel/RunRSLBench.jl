@@ -353,6 +353,30 @@ function runreps(
                         end
                         colname = Symbol("seed_$seed")
                         df_train_pred[!, colname] = y_pred
+
+                        # Log absolute error statistics.
+                        absolute_error = abs.(y - y_pred)
+                        statistics = Dict(
+                            "absolute_error.mean.$seed" =>
+                                mean(absolute_error),
+                            "absolute_error.perc.1.$seed" =>
+                                percentile(absolute_error, 1),
+                            "absolute_error.perc.10.$seed" =>
+                                percentile(absolute_error, 10),
+                            "absolute_error.perc.25.$seed" =>
+                                percentile(absolute_error, 25),
+                            "absolute_error.perc.50.$seed" =>
+                                percentile(absolute_error, 50),
+                            "absolute_error.perc.75.$seed" =>
+                                percentile(absolute_error, 75),
+                            "absolute_error.perc.90.$seed" =>
+                                percentile(absolute_error, 90),
+                            "absolute_error.perc.99.$seed" =>
+                                percentile(absolute_error, 99),
+                        )
+                        for (key, val) in pairs(statistics)
+                            logmetric(mlf, mlfrun, string(key), val)
+                        end
                     end
                 end
 
