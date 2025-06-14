@@ -1,6 +1,9 @@
 module Utils
 
-export prefixnt, prefixdict
+using Arrow
+using DataFrames
+
+export prefixnt, prefixdict, readarrowartifact
 
 function nonprimitivetostring(value)
     # todo symbols are dropped this way
@@ -29,5 +32,44 @@ end
 function prefixdict(dict, prefix)
     return Dict("$prefix$k" => v for (k, v) in pairs(dict))
 end
+
+"""
+    readarrowartifact(userhost, artifact_uri, fname)
+
+Given an artifact URI and SSH login information (supplied to the `ssh` as the
+`user@host` info), try to copy the given file to a local temporary file using
+SSH, interpret it as an mmapped Arrow file and return that as a `DataFrame`.
+
+# Important security notice
+
+We put `userhost` directly into the `ssh` command where `user@hostname` is
+typically put. While Julia's handling of backtick stuff leads to some
+sanitization, this is probably unsafe nevertheless, so *don't expose this*.
+"""
+function readarrowartifact(userhost, artifact_uri, fname)
+    fpath = "$artifact_uri/$fname"
+
+    # Check whether the file exist.
+    if !success(`ssh $userhost "test -f $fpath"`)
+        error("file does not exist on the remote server")
+    end
+
+    # Create a temporary file.
+    path, io = mktemp()
+
+    # Copy from the remote path.
+    open(`ssh $userhost "cat $fpath"`) do ssh_io
+        return write(io, ssh_io)
+    end
+    close(io)
+
+    df = DataFrame(Arrow.Table(path))
+    return df
+end
+
+# function readarrowartifact(artifact_uri, fname)
+#     fpath = "$artifact_uri/$fname"
+#     return DataFrame(Arrow.Table(fpath))
+# end
 
 end # module Utils

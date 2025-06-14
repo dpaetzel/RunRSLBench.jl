@@ -36,6 +36,7 @@ export AOG,
     loadtrainingdata,
     loadtestdata,
     loaddgp,
+    loadrundgp,
     loadorfetchdata,
     fetchhistories,
     path_gencondsets
@@ -376,6 +377,30 @@ function loaddgp(row_dgp::DataFrameRow, git_dgps::String)
     @info "Using DGPs from selection at Git commit $git_dgps."
     @info "DGP corresponds to condset with SHA $(dgpmeta.sha_condset)."
     return (; dgp, dgpmeta)
+end
+
+"""
+Load the DGP that the run stored in that `DataFrameRow` was trying to solve.
+"""
+function loadrundgp(row)
+    DX, rate_coverage_min, K, sha_condset, seeddgp = row[[
+        "params.dgp." * k for
+        k in ["DX", "rate_coverage_min", "K", "sha_condset", "seeddgp"]
+    ]]
+    @warn "Remove Git commit and JobID here as soon as runs have been run with new data"
+    (dfdgps, gitdgps) = getdgps(;
+        git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
+        jobid="704035",
+    )
+    rowdgp = @chain dfdgps begin
+        @rsubset :DX == DX &&
+                 :rate_coverage_min == rate_coverage_min &&
+                 :K == K &&
+                 :sha == sha_condset &&
+                 :seeddgp == seeddgp
+        only
+    end
+    return loaddgp(rowdgp, gitdgps)
 end
 
 function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
