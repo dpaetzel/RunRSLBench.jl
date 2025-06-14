@@ -22,7 +22,7 @@ Generate DGPs from the given job ID.
     plots = true
 
     if jobidpilot != ""
-        _analyse_boxes(jobidpilot, jobid; Ks)
+        _analyse_boxes(jobidpilot; Ks)
     end
     git = _analyse_gencondsets(jobid, Ks; seed=seedcs, plots=plots)
     _gendgps(jobid; (; seedcs, seed, git, plots)...)
