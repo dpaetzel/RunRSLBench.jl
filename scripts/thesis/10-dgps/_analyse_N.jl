@@ -72,7 +72,7 @@ function simulate(; testonly=false)
         # This is the default for the Matoušek scramble.
         pad = 32
         bitarray = Array{Int,3}(undef, pad, 2^m, DX)
-        Xbig = Matrix{Float32}(undef, DX, 2^m)
+        Xbig = Matrix{Float64}(undef, DX, 2^m)
 
         for row in eachrow(sdf)
             dgp = row.dgp
