@@ -46,7 +46,7 @@ function _gendgps(jobid; seedcs=1, seed=2, git, plots=true)
 
     if plots
         @info "Showing examples of two-dimensional DGPs …"
-        for (K, rcm) in Iterators.product([1, 4, 9], [0.5f0, 0.8f0])
+        for (K, rcm) in Iterators.product([1, 4, 9], [0.5, 0.8])
             let df = @subset df :DX .== 2 .&&
                            :rate_coverage_min .== rcm .&&
                            :K .== K
@@ -93,15 +93,15 @@ function analyse_dgp(rng, df; checkcolors=false)
                 :rate_overlap,
                 round.(row.rate_overlap, sigdigits=2),
             ),
-            height=200, width=200
+            height=200,
+            width=200,
         )
         hidespines!(ax)
         hidedecorations!(ax)
 
-        T = Float32
         # Quite a lot of points but otherwise we get even more ugly
         # interpolation artifacts.
-        X = grid([0.0f0, 0.0f0], [1.0f0, 1.0f0], 100)
+        X = grid([0.0, 0.0], [1.0, 1.0], 100)
         y = output_mean(dgp, X)
         yvals = sort(unique(y))
 

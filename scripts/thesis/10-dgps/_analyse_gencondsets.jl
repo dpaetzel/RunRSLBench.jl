@@ -308,7 +308,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
 
     @info "Adding helpful columns …"
     # @transform! df :mean_spread =
-    #     :spread_min .+ :mean_beta .* (0.5f0 .- :spread_min)
+    #     :spread_min .+ :mean_beta .* (0.5 .- :spread_min)
 
     if plots
         @info "Plotting for each combination of `DX` and `rate_coverage_min` in " *
@@ -670,7 +670,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
             @groupby [:DX, :rate_coverage_min, :K]
             # Add an index for each condset within each grid point.
             @transform :idxcondset = 1:length(:K)
-            @subset :rate_coverage_min .== 0.5f0
+            @subset :rate_coverage_min .== 0.5
         end)
         fig = draw(
             data(df_sel) *
@@ -876,7 +876,7 @@ function _analyse_gencondsets(jobid, Ks=[1, 2, 4, 9, 20]; seed=1, plots=true)
 
     if plots
         @info "Showing examples of two-dimensional condition sets …"
-        for (K, rcm) in Iterators.product([4, 9], [0.5f0, 0.8f0])
+        for (K, rcm) in Iterators.product([4, 9], [0.5, 0.8])
             df_ = @subset df_sel_final :DX .== 2 .&&
                                  :rate_coverage_min .== rcm .&&
                                  :K .== K
