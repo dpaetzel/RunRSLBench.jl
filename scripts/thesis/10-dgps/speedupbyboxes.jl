@@ -43,12 +43,12 @@ end
 
 # I wrap this into a doit() function so that I can `includet()` this file without it running already.
 function doit()
-    @warn "If you run this any later than 2025-05-16 10:39, you have to " *
+    @warn "If you run this any later than 2025-06-14 09:26, you have to " *
           "update constants (see comment)."
     @warn "Remember to UPDATE the % done times if you use different JobIDs!"
 
-    old_jobid = "703518"
-    new_jobid = "704035"
+    old_jobid = "729432"
+    new_jobid = "729647"
 
     raw_old_jobs = retrieve_sacct_output(old_jobid)
     raw_new_jobs = retrieve_sacct_output(new_jobid)
@@ -56,10 +56,10 @@ function doit()
     old_durs = extract_job_durations(raw_old_jobs)
     new_durs = extract_job_durations(raw_new_jobs)
 
-    # Estimate old job 6 full runtime (30% done)
-    estimated_old6 = haskey(old_durs, 6) ? old_durs[6] / 0.3 : 0.0
-    # Estimate old job 7 full runtime (24% done)
-    estimated_old7 = haskey(old_durs, 7) ? old_durs[7] / 0.24 : 0.0
+    # Estimate old job 6 full runtime (22% done, 22 of 100 of size 20)
+    estimated_old6 = haskey(old_durs, 6) ? old_durs[6] / 0.22 : 0.0
+    # Estimate old job 7 full runtime (21% done, 21 of 100 of size 20)
+    estimated_old7 = haskey(old_durs, 7) ? old_durs[7] / 0.21 : 0.0
 
     # Total durations including extrapolated jobs
     full_old =
