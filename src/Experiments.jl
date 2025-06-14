@@ -330,14 +330,17 @@ function getdgps(;
     # 648728 was run on 2025-01-09.
     # 673560 was run on 2025-03-07.
     # 704035 was run on 2025-05-15.
-    jobid="704035",
+    # 729647 was run on 2025-06-13.
+    jobid="729647",
     # A selection was made at Git commit
     # 0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty on 2025-01-20.
     # A selection was made at Git commit
     # bd58121b3e3029ce5099205123193721adb130f4-dirty on 2025-03-11.
     # A selection was made at Git commit
     # 2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty on 2025-06-03.
-    git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
+    # A selection was made at Git commit
+    # f153e16698359a8b02cdc071d0a007fb8f5ceb26-dirty on 2025-06-14.
+    git="f153e16698359a8b02cdc071d0a007fb8f5ceb26-dirty",
 )
     seedcs = 1
     seeddgp = 2
