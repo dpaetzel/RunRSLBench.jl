@@ -203,6 +203,8 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
 end
 
 function plotduration(jobid, df)
+    set_mytheme!()
+
     # Plot duration distribution.
     fig = draw(
         data(df) *
@@ -287,7 +289,7 @@ function absolute_error_distributions(jobid, df)
         # Long DataFrame collecting all the prediction data for all the algorithm
         # variants on all the DGPs with the current (DX, rcm, K).
         dfeval = DataFrame()
-        dfresidualsdgp = DataFrame()
+        dfdgp = DataFrame()
 
         # The inner loop goes over DGPs. per DGP taking part in the prestudy,
         # per algorithm and variant, 16 configs were run either once or repeated
@@ -318,7 +320,14 @@ function absolute_error_distributions(jobid, df)
                     # to map them. This would complicate things and I think I have
                     # enough RAM for these extra columns.
 
-                    @warn "TODO Add params.alg.[^fixed]. to Dataframe as well (in place/in addition to run_id)"
+                    residuals_model = datas[seedval].y .- df_train_pred[:, col]
+                    # Since I only need this for plotting rn I can as well only
+                    # use as many points as required to plot sensibly.
+                    #
+                    # Note that the zeroth quantile is defined as the lowest
+                    # datapoint (and the 100% one as the highest).
+                    quant = LinRange(0, 1, 101)
+                    qabserr = quantile(abs.(residuals_model), quant)
 
                     # Copy the data we have so far.
                     append!(
@@ -330,71 +339,113 @@ function absolute_error_distributions(jobid, df)
                             # Distinguish training sets; there may be multiple training
                             # sets per DGP.
                             seedtrain=row.var"params.run.seedtrain",
-                            # Keep run_id to distinguish parametrizations.
+                            # Keep run_id to be able to distinguish
+                            # parametrizations. Alternative would be to include
+                            # `params.alg.` but not `params.alg.fixed` but for
+                            # the plots this does not matter much.
                             run_id=row.var"run_id",
                             # Distinguish repetitions (`run_id` could be used as well
                             # but I think `idx_rep` may facilitate some things).
                             idx_rep=row.var"params.run.idx_rep",
                             # Distinguish validation sets.
                             seedval,
-                            idx_obs=1:(length(datas[seedval].y)),
                             # No need to be this verbose if we only care about residuals.
+                            # idx_obs=1:(length(datas[seedval].y)),
                             # y=datas[seedval].y,
                             # y_pred_dgp=datas[seedval].y_pred_dgp,
                             # y_pred=df_train_pred[:, col],
                             # Add residuals.
-                            residuals_model=datas[seedval].y .-
-                                            df_train_pred[:, col],
+                            # residuals_model=datas[seedval].y .- df_train_pred[:, col],
+                            # Since I only need this for plotting rn I can as
+                            # well only use as many points as required to plot
+                            # sensibly.
+                            quant,
+                            qabserr,
                         ),
                     )
                 end
             end
 
-            dfresidualsdgp_ = DataFrame()
+            dfdgp_ = DataFrame()
             for seedval in unique(dfeval.seedval)
+                residuals_dgp = datas[seedval].y .- datas[seedval].y_pred_dgp
+                quant = LinRange(0, 1, 101)
+                qabserr = quantile(abs.(residuals_dgp), quant)
                 append!(
-                    dfresidualsdgp_,
+                    dfdgp_,
                     DataFrame(;
                         sha_condset=key_dgp.var"params.dgp.sha_condset",
                         seedval,
-                        residuals_dgp=datas[seedval].y .-
-                                      datas[seedval].y_pred_dgp,
+                        quant,
+                        qabserr,
                     ),
                 )
             end
-            append!(dfresidualsdgp, dfresidualsdgp_)
+            append!(dfdgp, dfdgp_)
         end
 
-        title = "DX=$DX, rcm=$rcm, K=$K"
-        fig = AOG.draw(
-            AOG.mapping(;
-                linestyle=:seedval => nonnumeric,
-                layout=:sha_condset => (x -> first(x, 8)),
-            ) *
-            (
-                AOG.data(dfresidualsdgp) *
-                AOG.mapping(:residuals_dgp => abs) *
-                AOG.visual(; color=:black) +
-                # Later, plot all 200 DGPs?
-                # AOG.mapping(; layout=:sha_condset) *
-                AOG.data(dfeval) *
-                AOG.mapping(:residuals_model => abs; color=:run_id)
-            ) *
-            AOG.visual(ECDFPlot);
-            facet=(; linkxaxes=:none, linkyaxes=:none),
-            legend=(; show=false),
-            figure=(; title),
-        )
-        display(fig)
-        println()
+        # Check whether mean over :seedval is OK. For the purpose of plotting
+        # “being OK” is defined as deviation from the mean is less than 1000th
+        # of the data spread.
+        for df in [dfeval, dfdgp]
+            let df = @chain df begin
+                    @groupby Not(:seedval)
+                    @transform begin
+                        :difftomean = abs.(:qabserr .- mean(:qabserr))
+                    end
+                end
+                @assert all(
+                    df.difftomean .<=
+                    0.001 * (maximum(df.qabserr) - minimum(df.qabserr)),
+                )
+            end
+        end
 
-        safesave(
-            plotsdir(
-                "analyse_prestudy",
-                savename("AEECDF", (; jobid, DX, rcm, K), "pdf"),
-            ),
-            fig,
-        )
+        # Compute mean of :qabserr over :seedval.
+        let dfeval = (@chain dfeval begin
+                @groupby Not(:seedval, :qabserr)
+                @combine begin
+                    :qabserr = mean(:qabserr)
+                end
+            end),
+            dfdgp = (@chain dfdgp begin
+                @groupby Not(:seedval, :qabserr)
+                @combine begin
+                    :qabserr = mean(:qabserr)
+                end
+            end)
+
+            # title = "$(prettyval(:DX)(DX))"
+            fig = AOG.draw(
+                AOG.mapping(;
+                    # Since :seedval does not introduce visual variance, we mean
+                    # over it (see above).
+                    # linestyle=:seedval => nonnumeric,
+                    layout=:sha_condset => (x -> first(x, 8)),
+                ) *
+                (
+                    AOG.data(dfdgp) *
+                    AOG.mapping(:qabserr, :quant) *
+                    AOG.visual(; color=:black) +
+                    AOG.data(dfeval) *
+                    AOG.mapping(:qabserr, :quant; color=:run_id)
+                ) *
+                AOG.visual(Lines);
+                facet=(; linkxaxes=:none, linkyaxes=:none),
+                legend=(; show=false),
+                figure=(;),
+            )
+            display(fig)
+            println()
+
+            safesave(
+                plotsdir(
+                    "analyse_prestudy",
+                    savename("AEECDF", (; jobid, DX, rcm, K), "pdf"),
+                ),
+                fig,
+            )
+        end
     end
 
     return nothing
