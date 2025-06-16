@@ -146,7 +146,7 @@ end
 function prestudy_dgp(idx_dgp)
     dgps_sel, git_dgps = prestudy_dgps()
     row = dgps_sel[idx_dgp, :]
-    return merge(loaddgp(row, git_dgps), (; row.ndatasets, row.nreps))
+    return loaddgp(row, git_dgps)
 end
 
 const m_prestudy = convert(Int, log2(16))
@@ -159,7 +159,7 @@ function _runprestudy(
     testonly::Bool=false,
     shuffledgps::Bool=false,
 )
-    (dgp, dgpmeta, nreps, ndatasets) = prestudy_dgp(idx_dgp)
+    (dgp, dgpmeta) = prestudy_dgp(idx_dgp)
     type_model = modeltype(alg)
 
     DX = dimensions(dgp)
@@ -187,15 +187,18 @@ function _runprestudy(
             type_model,
             hps_fixed,
             config,
-            ndatasets,
-            nreps;
+            dgpmeta.ndatasets,
+            dgpmeta.nreps;
             alg,
             variant,
             name_exp,
             name_run,
             idxconfig,
             info,
-            study=(; m, seedconfigs, nreps),
+            # ndatasets and nreps belong to study but they are also in dgpmeta
+            # (`prestudy_dgps()` writes it to that DataFrame). I think this
+            # doesn't matter enough to care right now.
+            study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
             loghistory=false,
         )
     end
