@@ -362,6 +362,7 @@ function absolute_error_distributions(jobid, df)
                             # Distinguish DGPs; `sha_condset` should be unique across
                             # DGPs.
                             sha_condset=key_dgp.var"params.dgp.sha_condset",
+                            nrunsperconfig=nrow(group_dgp),
                             # Distinguish training sets; there may be multiple training
                             # sets per DGP.
                             seedtrain=row.var"params.run.seedtrain",
@@ -402,6 +403,9 @@ function absolute_error_distributions(jobid, df)
                     dfdgp_,
                     DataFrame(;
                         sha_condset=key_dgp.var"params.dgp.sha_condset",
+                        # Ugly that I have to add this here as well but
+                        # otherwise grouping/layouting is difficult.
+                        nrunsperconfig=nrow(group_dgp),
                         seedval,
                         quant,
                         qabserr,
@@ -448,7 +452,10 @@ function absolute_error_distributions(jobid, df)
                     # Since :seedval does not introduce visual variance, we mean
                     # over it (see above).
                     # linestyle=:seedval => nonnumeric,
-                    layout=:sha_condset => (x -> first(x, 8)),
+                    layout=(:sha_condset, :nrunsperconfig) => (
+                        (sha, nruns) ->
+                            "DGP: $(first(sha, 6)),\nTotal Runs: $nruns"
+                    ),
                 ) *
                 AOG.mapping(
                     :qabserr => "Absolute Error",
