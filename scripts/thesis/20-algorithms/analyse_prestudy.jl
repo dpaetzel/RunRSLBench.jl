@@ -256,12 +256,12 @@ function absolute_error_distributions(jobid, df)
     set_mytheme!()
 
     _df = df
-    df = @chain df begin
-        @rsubset $"params.dgp.rate_coverage_min" == 0.8
-        @rsubset $"params.dgp.DX" == 5 && $"params.dgp.K" == 1 ||
-                 $"params.dgp.DX" == 5 && $"params.dgp.K" == 20 ||
-                 $"params.dgp.DX" == 9 && $"params.dgp.K" == 20
-    end
+    # df = @chain df begin
+    #     @rsubset $"params.dgp.rate_coverage_min" == 0.8
+    #     @rsubset $"params.dgp.DX" == 5 && $"params.dgp.K" == 1 ||
+    #              $"params.dgp.DX" == 5 && $"params.dgp.K" == 20 ||
+    #              $"params.dgp.DX" == 9 && $"params.dgp.K" == 20
+    # end
 
     # There are two nested loops. The outer loop goes over DX, rcm and K (and
     # algorithms and variants but right now these are usually homogeneous) so
