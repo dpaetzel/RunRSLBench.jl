@@ -111,7 +111,7 @@ function prestudy_dgps()
     combine(@groupby dgps_sel :DX :K) do sdf
         ndatasets = ones(Int, nrow(sdf))
         nreps = ones(Int, nrow(sdf))
-        idx_ext = sample(rng, eachindex(nreps), 2)
+        idx_ext = sample(rng, eachindex(nreps), 2; replace=false)
         ndatasets[idx_ext] .= 3
         nreps[idx_ext] .= 3
         sdf[!, :ndatasets] = ndatasets
