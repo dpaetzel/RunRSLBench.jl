@@ -303,12 +303,16 @@ function absolute_error_distributions(jobid, df)
         for key_dgp in keys(groups_dgp)
             group_dgp = groups_dgp[key_dgp]
 
+            @info "Inner group size of DGP " *
+                  "$(first(key_dgp.var"params.dgp.sha_condset", 8)): " *
+                  "$(nrow(group_dgp))"
+
             # Since the DGP and training datasets are the same for all runs in this
             # group, can load it for any of the rows once.
             (; dgp, dgpmeta) = loadrundgp(group_dgp[1, :])
             datas = loadtrainingdata(dgp, dgpmeta)
 
-            @showprogress for row in eachrow(group)
+            @showprogress for row in eachrow(group_dgp)
                 df_train_pred = if gethostname() != "oc-compute03"
                     readarrowartifact(
                         "hoffmada@oc-compute03.informatik.uni-augsburg.de",
