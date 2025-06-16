@@ -88,14 +88,19 @@ function modeltype(alg)
 end
 
 function prestudy_dgps()
-    (; dgps, git_dgps) = getdgps()
+    # (; dgps, git_dgps) = getdgps()
+    @warn "Remove Git commit and JobID here as soon as runs have been run with new data"
+    (; dgps, git_dgps) = getdgps(;
+        git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
+        jobid="704035",
+    )
 
     # The main configs to use for the prestudy.
     DX_K_rcm = DataFrame([
-        (; DX=5, K=1, rate_coverage_min=0.8f0),
-        (; DX=5, K=20, rate_coverage_min=0.8f0),
-        (; DX=9, K=9, rate_coverage_min=0.8f0),
-        (; DX=9, K=20, rate_coverage_min=0.8f0),
+        (; DX=5, K=1, rate_coverage_min=0.8),
+        (; DX=5, K=20, rate_coverage_min=0.8),
+        (; DX=9, K=9, rate_coverage_min=0.8),
+        (; DX=9, K=20, rate_coverage_min=0.8),
     ])
     dgps_sel = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
 
