@@ -255,9 +255,11 @@ end
 function absolute_error_distributions(jobid, df)
     set_mytheme!()
 
+    _df = df
     df = @chain df begin
         @rsubset $"params.dgp.rate_coverage_min" == 0.8
         @rsubset $"params.dgp.DX" == 5 && $"params.dgp.K" == 1 ||
+                 $"params.dgp.DX" == 5 && $"params.dgp.K" == 20 ||
                  $"params.dgp.DX" == 9 && $"params.dgp.K" == 20
     end
 
@@ -285,6 +287,7 @@ function absolute_error_distributions(jobid, df)
         K = key.var"params.dgp.K"
 
         group = groups[key]
+        @info "Group size (number of runs in the group): $(nrow(group))"
 
         # Long DataFrame collecting all the prediction data for all the algorithm
         # variants on all the DGPs with the current (DX, rcm, K).
@@ -333,6 +336,21 @@ function absolute_error_distributions(jobid, df)
                     quant = LinRange(0, 1, 101)
                     qabserr = quantile(abs.(residuals_model), quant)
 
+                    # Build a nice string summarizing the config of this
+                    # particular run so we can group on it later on.
+                    config = @chain DataFrame(row) begin
+                        # Select all parameters that vary during HPO for this
+                        # algorithm.
+                        @select Cols(Regex("^params\\.alg\\.(?!fixed.*)"))
+                        # Remove common "params.alg." prefix (11 characters).
+                        rename(_) do x
+                            return x[12:end]
+                        end
+                        only
+                        pairs
+                        join(["$k=$v" for (k, v) in _], ", ")
+                    end
+
                     # Copy the data we have so far.
                     append!(
                         dfeval,
@@ -343,10 +361,11 @@ function absolute_error_distributions(jobid, df)
                             # Distinguish training sets; there may be multiple training
                             # sets per DGP.
                             seedtrain=row.var"params.run.seedtrain",
-                            # Keep run_id to be able to distinguish
-                            # parametrizations. Alternative would be to include
-                            # `params.alg.` but not `params.alg.fixed` but for
-                            # the plots this does not matter much.
+                            # Distinguish HP configs.
+                            config,
+                            # Plotting using this.
+                            idxconfig=row.var"params.idxconfig",
+                            # Keep run_id.
                             run_id=row.var"run_id",
                             # Distinguish repetitions (`run_id` could be used as well
                             # but I think `idx_rep` may facilitate some things).
@@ -427,12 +446,18 @@ function absolute_error_distributions(jobid, df)
                     # linestyle=:seedval => nonnumeric,
                     layout=:sha_condset => (x -> first(x, 8)),
                 ) *
+                AOG.mapping(
+                    :qabserr => "Absolute Error",
+                    :quant => "Cumulative Probability",
+                ) *
                 (
-                    AOG.data(dfdgp) *
-                    AOG.mapping(:qabserr, :quant) *
-                    AOG.visual(; color=:black) +
                     AOG.data(dfeval) *
-                    AOG.mapping(:qabserr, :quant; color=:run_id)
+                    # Color should be based on the HP config but start a new
+                    # line per run.
+                    # AOG.mapping(; color=:config, group=:run_id)
+                    AOG.mapping(; color=:idxconfig, group=:run_id) +
+                    # Add ECDF of DGP's Absolute Error.
+                    AOG.data(dfdgp) * AOG.visual(; color=:black)
                 ) *
                 AOG.visual(Lines);
                 facet=(; linkxaxes=:none, linkyaxes=:none),
