@@ -67,9 +67,9 @@ function readarrowartifact(userhost, artifact_uri, fname)
     return df
 end
 
-# function readarrowartifact(artifact_uri, fname)
-#     fpath = "$artifact_uri/$fname"
-#     return DataFrame(Arrow.Table(fpath))
-# end
+function readarrowartifact(artifact_uri, fname)
+    fpath = "$artifact_uri/$fname"
+    return DataFrame(Arrow.Table(fpath))
+end
 
 end # module Utils

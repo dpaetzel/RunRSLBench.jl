@@ -306,11 +306,15 @@ function absolute_error_distributions(jobid, df)
             datas = loadtrainingdata(dgp, dgpmeta)
 
             @showprogress for row in eachrow(group)
-                df_train_pred = readarrowartifact(
-                    "hoffmada@oc-compute03.informatik.uni-augsburg.de",
-                    row.artifact_uri,
-                    "df_train_pred.arrow",
-                )
+                df_train_pred = if gethostname() != "oc-compute03"
+                    readarrowartifact(
+                        "hoffmada@oc-compute03.informatik.uni-augsburg.de",
+                        row.artifact_uri,
+                        "df_train_pred.arrow",
+                    )
+                else
+                    readarrowartifact(row.artifact_uri, "df_train_pred.arrow")
+                end
 
                 for col in names(df_train_pred)
                     seedval = parse(Int, Base.match(r"^seed_(.*)$", col)[1])
