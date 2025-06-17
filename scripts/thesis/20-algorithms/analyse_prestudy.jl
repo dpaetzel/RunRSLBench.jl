@@ -62,7 +62,10 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         df[!, "params.variant"] .= "unset"
     end
 
-    paretofronts(jobid, df)
+    foreach_gridpoint(df) do dfgroup, DX, rcm, K
+        paretofronts(jobid, dfgroup, DX, rcm, K)
+        return nothing
+    end
 
     printprogress(df)
 
@@ -635,7 +638,23 @@ function stepintegral(xs, ys; ref=(0, 0))
     return vol
 end
 
-function paretofronts(jobid, df)
+"""
+Applies `f` to each `DX, rcm, K` group in `df::DataFrame` after some
+preprocessing.
+
+Preprocessing includes:
+- Ensuring that the same number of runs per DGP is considered by
+  - Selecting only runs using the first training dataset (hardcoded rn)
+  - Selecting only runs of the first repetition (hardcoded rn)
+- Collapsing evaluation metrics (currently just median) on several evaluation
+  datasets to their mean (make sure that you check whether this is sensible by
+  running `absolute_error_distributions` which checks whether means are close
+  together).
+
+Other than `foreach_ae_ecdf`, does not load and concatenate all the AE data from
+disk but only works with what is directly in the MLflow logs.
+"""
+function foreach_gridpoint(f, df)
     _df = df
 
     # This loop goes over DX, rcm and K (and algorithms and variants but right
@@ -663,11 +682,13 @@ function paretofronts(jobid, df)
         group = groups[key]
         @info "Group size (number of runs in the group): $(nrow(group))"
 
-        @warn "Only using seedtrain=100 to have equally many evals per DGP"
         let group = @chain group begin
                 # Filter to have equally many evals per DGP.
                 @rsubset $"params.run.seedtrain" == 100
                 @rsubset $"params.run.idx_rep" == 1
+
+                @aside @assert !isempty(_) "Empty DataFrame after restricting " *
+                                           "to seedtrain=100 and idx_rep=1"
 
                 # Since we only kept `seedtrain==100` this columns is all `missing`
                 # (evaluation on training data is written to another column if at
@@ -713,30 +734,37 @@ function paretofronts(jobid, df)
                         mean($"metrics.absolute_error.perc.50")
                 end
             end
-            fig = draw(
-                AOG.data(group) *
-                AOG.mapping(;
-                    # Since :seedval does not introduce visual variance, we mean
-                    # over it (see above).
-                    # linestyle=:seedval => nonnumeric,
-                    layout="params.dgp.sha_condset" =>
-                        sha -> "DGP: $(first(sha, 6))",
-                ) *
-                # AOG.mapping(; color="params.idxconfig") *
-                AOG.mapping(
-                    "metrics.nrules_nondefault",
-                    "metrics.absolute_error.perc.50",
-                ) *
-                visual(ParetoFront; xjitterfactor=0.01);
-                axis=(;),
-            )
-            safesave(
-                plotsdir(
-                    "analyse_prestudy",
-                    savename("ParetoFronts", (; jobid, DX, rcm, K), "pdf"),
-                ),
-                fig,
-            )
+            f(group, DX, rcm, K)
         end
     end
+
+    return nothing
+end
+
+function paretofronts(jobid, dfgroup, DX, rcm, K)
+    fig = draw(
+        AOG.data(dfgroup) *
+        AOG.mapping(;
+            # Since :seedval does not introduce visual variance, we mean
+            # over it (see above).
+            # linestyle=:seedval => nonnumeric,
+            layout="params.dgp.sha_condset" =>
+                sha -> "DGP: $(first(sha, 6))",
+        ) *
+        # AOG.mapping(; color="params.idxconfig") *
+        AOG.mapping(
+            "metrics.nrules_nondefault",
+            "metrics.absolute_error.perc.50",
+        ) *
+        visual(ParetoFront; xjitterfactor=0.01);
+        axis=(;),
+    )
+    safesave(
+        plotsdir(
+            "analyse_prestudy",
+            savename("ParetoFronts", (; jobid, DX, rcm, K), "pdf"),
+        ),
+        fig,
+    )
+    return nothing
 end
