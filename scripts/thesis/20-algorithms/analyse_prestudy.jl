@@ -197,7 +197,10 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
 
     plotduration(jobid, df)
 
-    absolute_error_distributions(jobid, df)
+    foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
+        absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
+        return nothing
+    end
 
     return nothing
 end
@@ -252,9 +255,16 @@ function printprogress(df)
           "(≈$(round(Int, nrow(df)/nruns*100))%)."
 end
 
-function absolute_error_distributions(jobid, df)
-    set_mytheme!()
+"""
+Unified interface to load model and DGP AE ECDFs and apply a function to them,
+grouped by `DX, rcm, K`.
 
+Each row in the `df::DataFrame` corresponds to one run. For each run load all
+the Absolute Error ECDFs (each approximated by min, 99 quantiles and max) of the
+models created. Group these ECDFs by `DX, rcm, K`, load each DGP's and apply `f`
+to each group (a long `DataFrame`) and its DGP ECDFs (another long `DataFrame`).
+"""
+function foreach_ae_ecdf(f, df)
     _df = df
     # df = @chain df begin
     #     @rsubset $"params.dgp.rate_coverage_min" == 0.8
@@ -415,77 +425,83 @@ function absolute_error_distributions(jobid, df)
             append!(dfdgp, dfdgp_)
         end
 
-        # Check whether mean over :seedval is OK. For the purpose of plotting
-        # “being OK” is defined as deviation from the mean is less than 1000th
-        # of the data spread.
-        for df in [dfeval, dfdgp]
-            let df = @chain df begin
-                    @groupby Not(:seedval)
-                    @transform begin
-                        :difftomean = abs.(:qabserr .- mean(:qabserr))
-                    end
+        f(dfeval, dfdgp, DX, rcm, K)
+    end
+end
+
+function absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
+    set_mytheme!()
+
+    # Check whether mean over :seedval is OK. For the purpose of plotting
+    # “being OK” is defined as deviation from the mean is less than 1000th
+    # of the data spread.
+    for df in [dfeval, dfdgp]
+        let df = @chain df begin
+                @groupby Not(:seedval)
+                @transform begin
+                    :difftomean = abs.(:qabserr .- mean(:qabserr))
                 end
-                @assert all(
-                    df.difftomean .<=
-                    0.001 * (maximum(df.qabserr) - minimum(df.qabserr)),
-                )
             end
-        end
-
-        # Compute mean of :qabserr over :seedval.
-        let dfeval = (@chain dfeval begin
-                @groupby Not(:seedval, :qabserr)
-                @combine begin
-                    :qabserr = mean(:qabserr)
-                end
-            end),
-            dfdgp = (@chain dfdgp begin
-                @groupby Not(:seedval, :qabserr)
-                @combine begin
-                    :qabserr = mean(:qabserr)
-                end
-            end)
-
-            # title = "$(prettyval(:DX)(DX))"
-            fig = AOG.draw(
-                AOG.mapping(;
-                    # Since :seedval does not introduce visual variance, we mean
-                    # over it (see above).
-                    # linestyle=:seedval => nonnumeric,
-                    layout=(:sha_condset, :nrunsperconfig) => (
-                        (sha, nruns) ->
-                            "DGP: $(first(sha, 6)),\nTotal Runs: $nruns"
-                    ),
-                ) *
-                AOG.mapping(
-                    :qabserr => "Absolute Error",
-                    :quant => "Cumulative Probability",
-                ) *
-                (
-                    AOG.data(dfeval) *
-                    # Color should be based on the HP config but start a new
-                    # line per run.
-                    # AOG.mapping(; color=:config, group=:run_id)
-                    AOG.mapping(; color=:idxconfig, group=:run_id) +
-                    # Add ECDF of DGP's Absolute Error.
-                    AOG.data(dfdgp) * AOG.visual(; color=:black)
-                ) *
-                AOG.visual(Lines);
-                facet=(; linkxaxes=:none, linkyaxes=:none),
-                legend=(; show=false),
-                figure=(;),
+            @assert all(
+                df.difftomean .<=
+                0.001 * (maximum(df.qabserr) - minimum(df.qabserr)),
             )
-            display(fig)
-            println()
+        end
+    end
 
-            safesave(
-                plotsdir(
-                    "analyse_prestudy",
-                    savename("AEECDF", (; jobid, DX, rcm, K), "pdf"),
+    # Compute mean of :qabserr over :seedval.
+    let dfeval = (@chain dfeval begin
+            @groupby Not(:seedval, :qabserr)
+            @combine begin
+                :qabserr = mean(:qabserr)
+            end
+        end),
+        dfdgp = (@chain dfdgp begin
+            @groupby Not(:seedval, :qabserr)
+            @combine begin
+                :qabserr = mean(:qabserr)
+            end
+        end)
+
+        # title = "$(prettyval(:DX)(DX))"
+        fig = AOG.draw(
+            AOG.mapping(;
+                # Since :seedval does not introduce visual variance, we mean
+                # over it (see above).
+                # linestyle=:seedval => nonnumeric,
+                layout=(:sha_condset, :nrunsperconfig) => (
+                    (sha, nruns) ->
+                        "DGP: $(first(sha, 6)),\nTotal Runs: $nruns"
                 ),
-                fig,
-            )
-        end
+            ) *
+            AOG.mapping(
+                :qabserr => "Absolute Error",
+                :quant => "Cumulative Probability",
+            ) *
+            (
+                AOG.data(dfeval) *
+                # Color should be based on the HP config but start a new
+                # line per run.
+                # AOG.mapping(; color=:config, group=:run_id)
+                AOG.mapping(; color=:idxconfig, group=:run_id) +
+                # Add ECDF of DGP's Absolute Error.
+                AOG.data(dfdgp) * AOG.visual(; color=:black)
+            ) *
+            AOG.visual(Lines);
+            facet=(; linkxaxes=:none, linkyaxes=:none),
+            legend=(; show=false),
+            figure=(;),
+        )
+        display(fig)
+        println()
+
+        safesave(
+            plotsdir(
+                "analyse_prestudy",
+                savename("AEECDF", (; jobid, DX, rcm, K), "pdf"),
+            ),
+            fig,
+        )
     end
 
     return nothing
