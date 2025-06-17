@@ -1,5 +1,6 @@
 now := `date +%s`
 remote_data_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data"
+remote_plot_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/plots"
 # Required if I use GLMakie on NixOS.
 # julia := "LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/run/opengl-driver/lib/ julia"
 julia := "julia"
@@ -94,3 +95,12 @@ fetch:
     fi
     @# Make sure that we don't mess up existing files.
     find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
+
+# Fetch plots.
+fetchplots:
+    @# Abuse my own root access for faster transfers.
+    if [[ $(hostname) = sokrates ]]; then \
+        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.ocadmin" -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
+    else \
+        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
+    fi
