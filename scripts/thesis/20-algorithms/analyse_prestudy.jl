@@ -67,10 +67,31 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     plotduration(jobid, df)
 
     foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
+        # fixmetrics(mlf, dfeval)
         absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
         return nothing
     end
 
+    return nothing
+end
+
+"""
+Add missing metrics (only required for prototype runs, later runs log this).
+"""
+function fixmetrics(mlf, dfeval)
+    @chain dfeval begin
+        @groupby [:run_id, :seedval]
+        combine(_) do sdf
+            seedval = only(unique(sdf.seedval))
+            run_id = only(unique(sdf.run_id))
+            return logmetric(
+                mlf,
+                run_id,
+                "absolute_error.perc.50.$seedval",
+                median(sdf.qabserr),
+            )
+        end
+    end
     return nothing
 end
 

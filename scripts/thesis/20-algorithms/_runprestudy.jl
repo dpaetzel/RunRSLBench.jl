@@ -345,6 +345,9 @@ function runreps(
                 end
 
                 df_train_pred = DataFrame()
+                @warn "Should evaluate on the training data and mark that metric accordingly"
+                # Do not eval on the training data here to not accidentally
+                # poison metrics by forgetting that during eval.
                 for seed in filter(!=(seedtrain), keys(datas))
                     X, y, y_pred_dpg = datas[seed]
                     let (X, y) = datas[seed]
