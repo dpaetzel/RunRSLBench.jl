@@ -144,15 +144,22 @@ function dominated(vs; compare=(<))
 end
 
 @recipe(ParetoFront) do scene
-    return Attributes(;
-        bestx=nothing,
-        besty=nothing,
-        compare=(<),
-        marker=:dtriangle,
-        markerdom='x',
-        linestyle=:solid,
-        xjitterfactor=0.0,
-        yjitterfactor=0.0,
+    # Note that other than `merge(::NamedTuple, ::NamedTuple)`, merging of
+    # `Attributes` prioritizes earlier arguments (hence the specific settings
+    # come first). Also see https://github.com/MakieOrg/Makie.jl/issues/4419 .
+    return merge(
+        Attributes(;
+            compare=(<),
+            bestx=nothing,
+            besty=nothing,
+            marker=:dtriangle,
+            markerdom='x',
+            # linestyle=:solid,
+            # color=Makie.automatic,
+            xjitterfactor=0.0,
+            yjitterfactor=0.0,
+        ),
+        default_theme(scene, ScatterLines),
     )
 end
 
@@ -223,7 +230,7 @@ end
 struct AesParetoBest <: AOG.Aesthetic end
 
 function AOG.aesthetic_mapping(::Type{ParetoFront}, ::AOG.Normal, ::AOG.Normal)
-    return dictionary([
+    return AOG.dictionary([
         1 => AOG.AesX,
         2 => AOG.AesY,
         :bestx => AesParetoBest,

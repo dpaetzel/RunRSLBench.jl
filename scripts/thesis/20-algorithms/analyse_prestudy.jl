@@ -62,6 +62,8 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         df[!, "params.variant"] .= "unset"
     end
 
+    paretofronts(jobid, df)
+
     printprogress(df)
 
     plotduration(jobid, df)
@@ -631,4 +633,110 @@ function stepintegral(xs, ys; ref=(0, 0))
     # falloff to the reference X coordinate (see above stair plot).
 
     return vol
+end
+
+function paretofronts(jobid, df)
+    _df = df
+
+    # This loop goes over DX, rcm and K (and algorithms and variants but right
+    # now these are usually homogeneous) so that we can group plots by that.
+    groups = groupby(
+        df,
+        # Cols(Regex("params.dgp"), "params.algorithm", "params.variant"),
+        [
+            "params.dgp.DX",
+            "params.dgp.rate_coverage_min",
+            "params.dgp.K",
+            "params.algorithm",
+            "params.variant",
+        ],
+    )
+
+    # While I could run `combine` on this I fear that this makes code much less
+    # flexible because there is actually a lot of analysis happening per group.
+    for key in keys(groups)
+        @info "key=$key"
+        DX = key.var"params.dgp.DX"
+        rcm = key.var"params.dgp.rate_coverage_min"
+        K = key.var"params.dgp.K"
+
+        group = groups[key]
+        @info "Group size (number of runs in the group): $(nrow(group))"
+
+        @warn "Only using seedtrain=100 to have equally many evals per DGP"
+        let group = @chain group begin
+                # Filter to have equally many evals per DGP.
+                @rsubset $"params.run.seedtrain" == 100
+                @rsubset $"params.run.idx_rep" == 1
+
+                # Since we only kept `seedtrain==100` this columns is all `missing`
+                # (evaluation on training data is written to another column if at
+                # all).
+                @select Not("metrics.absolute_error.perc.50.100")
+
+                # Stack the (two) eval columns (one column per eval seed).
+                stack(
+                    _,
+                    r"metrics\.absolute_error\.perc\.50\..*";
+                    variable_name="seedval",
+                    value_name="metrics.absolute_error.perc.50",
+                )
+
+                # Parse eval seeds to `Int`s.
+                @rtransform :seedval = parse(
+                    Int,
+                    Base.match(
+                        r"metrics\.absolute_error\.perc\.50\.(.*)",
+                        :seedval,
+                    )[1],
+                )
+
+                @groupby Not(:seedval, "metrics.absolute_error.perc.50")
+
+                # Per one training dataset and repetition (training data seed and
+                # repetition index selected a few lines earlier), there are now two
+                # evals expected (i.e. two rows).
+                @aside combine(_) do sdf
+                    @assert nrow(sdf) == 2 "$(nrow(sdf))"
+                end
+                # Keep this around in case I need to debug what causes additional
+                # rows.
+                # combine(_) do sdf
+                #     return filter(
+                #         x -> length(x[2]) > 1,
+                #         names(sdf) .=> unique.(eachcol(sdf)),
+                #     )
+                # end
+
+                @combine begin
+                    $"metrics.absolute_error.perc.50" =
+                        mean($"metrics.absolute_error.perc.50")
+                end
+            end
+            fig = draw(
+                AOG.data(group) *
+                AOG.mapping(;
+                    # Since :seedval does not introduce visual variance, we mean
+                    # over it (see above).
+                    # linestyle=:seedval => nonnumeric,
+                    layout="params.dgp.sha_condset" =>
+                        sha -> "DGP: $(first(sha, 6))",
+                ) *
+                # AOG.mapping(; color="params.idxconfig") *
+                AOG.mapping(
+                    "metrics.nrules_nondefault",
+                    "metrics.absolute_error.perc.50",
+                ) *
+                visual(ParetoFront; xjitterfactor=0.01);
+                axis=(;),
+            )
+            safesave(
+                plotsdir(
+                    "analyse_prestudy",
+                    savename("ParetoFronts", (; jobid, DX, rcm, K), "pdf"),
+                ),
+                fig,
+            )
+        end
+    end
 end
