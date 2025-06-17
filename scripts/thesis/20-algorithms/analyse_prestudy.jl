@@ -34,6 +34,46 @@ macro showall(arg)
     end
 end
 
+# 701547 SupRB only
+# 701571 DT only
+# 729174 DT only
+function analyse(jobid; plots=true, reload=false, secondaryplots=false)
+    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+
+    (; mlfruns, df) =
+        loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
+
+    # Fix types. Unlikely to yield strange things but always check, e.g. by
+    # `show(stdout, "text/plain", describe(df))`!
+    mapcols!(MLFlowUtils.parseth, df)
+
+    # For more straightforward grids in AOG plots. Don't need it rn.
+    df = add_dgpidx(df)
+    _df = deepcopy(df)
+
+    # Add variant column if it's not there (earlier code didn't have it).
+    if "params.variant" ∉ names(df)
+        @warn "Adding empty variant column because it's missing."
+        df[!, "params.variant"] .= "unset"
+    end
+
+    printprogress(df)
+
+    plotduration(jobid, df)
+
+    foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
+        absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
+        return nothing
+    end
+
+    return nothing
+end
+
 """
 Add indices for the DGPs per `K` to be able to grid the plots properly (i.e. for
 each combination of `DX`, `K` and `rate_coverage_min`, add an index that counts
@@ -163,46 +203,6 @@ function plothistories(
         Label(fig[begin - 1, begin:end], "25% and 75% Quantiles of $metric")
     end
     return fig
-end
-
-# 701547 SupRB only
-# 701571 DT only
-# 729174 DT only
-function analyse(jobid; plots=true, reload=false, secondaryplots=false)
-    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
-        "http://localhost:5001/api"
-    else
-        "http://localhost:5000/api"
-    end
-    mlf = getmlf(; url=urlmlf)
-
-    (; mlfruns, df) =
-        loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
-
-    # Fix types. Unlikely to yield strange things but always check, e.g. by
-    # `show(stdout, "text/plain", describe(df))`!
-    mapcols!(MLFlowUtils.parseth, df)
-
-    # For more straightforward grids in AOG plots. Don't need it rn.
-    df = add_dgpidx(df)
-    _df = deepcopy(df)
-
-    # Add variant column if it's not there (earlier code didn't have it).
-    if "params.variant" ∉ names(df)
-        @warn "Adding empty variant column because it's missing."
-        df[!, "params.variant"] .= "unset"
-    end
-
-    printprogress(df)
-
-    plotduration(jobid, df)
-
-    foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
-        absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
-        return nothing
-    end
-
-    return nothing
 end
 
 function plotduration(jobid, df)
