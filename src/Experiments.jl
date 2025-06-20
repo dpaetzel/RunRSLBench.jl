@@ -542,6 +542,16 @@ function loadorfetchdata(mlf, jobid; expname, reload=false)
             mlfexp;
             filter="attributes.run_name LIKE \"$(jobid)_%\" AND attributes.status = \"FINISHED\"",
         )
+        # If the search did not yield anything, do not use Slurm notation with
+        # suffixed _<ARRAY_TASK_ID>.
+        if isempty(mlfruns)
+            @warn "JobID not found, trying it literal (now assuming not run via Slurm)"
+            mlfruns = searchruns(
+                mlf,
+                mlfexp;
+                filter="attributes.run_name LIKE \"$(jobid)\" AND attributes.status = \"FINISHED\"",
+            )
+        end
         @info "Loaded $(length(mlfruns)) runs from JobID=$jobid."
         df = runs2df(mlfruns)
         nt = (; mlfruns, df)
