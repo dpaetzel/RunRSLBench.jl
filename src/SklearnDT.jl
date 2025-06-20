@@ -7,6 +7,7 @@ using MLJModelInterface: MLJModelInterface
 const MMI = MLJModelInterface
 using PyCall
 using Random
+using StatsBase
 using Tables
 
 export DTRegressor, DTResult
@@ -45,6 +46,7 @@ MMI.@mlj_model mutable struct DTRegressor <: MMI.Deterministic
     ccp_alpha::AbstractFloat = 0.0::(_ >= 0.0)
     # I don't use that.
     # monotonic_cst=None
+    ext_postprocess_medianize::Bool = false
 end
 
 # https://github.com/JuliaAI/DecisionTree.jl/blob/8d565b562887f081c5076496b610dbea4c56dca9/src/DecisionTree.jl#L158
@@ -55,8 +57,11 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     Xmat = Tables.matrix(X)
     N, DX = size(Xmat)
 
+    # I prefix parameters of customizations that go beyond the sklearn
+    # implementation with `ext_`.
     params = NamedTuple([
-        pn => getproperty(model, pn) for pn in propertynames(model)
+        pn => getproperty(model, pn) for
+        pn in propertynames(model) if !(startswith(string(pn), "ext_"))
     ])
     # Random state gets special treatment.
     params = @delete params.rng
@@ -76,6 +81,48 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     if model.ccp_alpha != 0
         pymodel_pruned.ccp_alpha = model.ccp_alpha
         pymodel_pruned._prune_tree()
+    end
+
+    # Apply medianization after pruning, if at all.
+    if model.ext_postprocess_medianize
+        # Properly-scaled threshold used when deciding whether to swap means in
+        # leafs for medians. Note that `mad` implicitly has `normalize=true` and
+        # thus assumes a normal `y` but even if `y` is not normal this still
+        # yields a somewhat sensible scale to calibrate differences in MAE.
+        tau = 0.03 * mad(y)
+
+        count = 0
+
+        for pymodel in [pymodel_unpruned, pymodel_pruned]
+            # Where each training example landed. Note that this returns Python
+            # indices and in order to properly index within Julia indices need
+            # to be shifted by 1.
+            leaf_id = pymodel.apply(Xmat) .+ 1
+            # Go over all leafs.
+            for node in unique(leaf_id)
+                # Rows that fall in that leaf.
+                idx = leaf_id .== node
+                # Much faster than median computation would be during fitting;
+                # y[idx] is tiny.
+                med = median(view(y, idx))
+                # @show med
+                # @show mean(y[idx])
+                # @show pymodel.predict(Xmat[idx, :])
+                # @show pymodel.tree_.value[node]
+                μ = mean(view(y, idx))
+                gain =
+                    mean(abs.(view(y, idx) .- μ)) -
+                    mean(abs.(view(y, idx) .- med))
+                # @show tau gain
+                # e.g. tau = 0.02 * global σ
+                if gain > tau
+                    # Overwrite in-place.
+                    pymodel.tree_.value[node, 1, 1] = med
+                    count += 1
+                end
+                # @info "Replaced mean by median $count times"
+            end
+        end
     end
 
     fitresult = DTResult(pymodel_unpruned, pymodel_pruned)
