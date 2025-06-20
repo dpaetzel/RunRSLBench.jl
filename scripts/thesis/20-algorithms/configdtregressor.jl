@@ -1,15 +1,35 @@
 using RunRSLBench.SklearnDT
 
-hpsfixed(::Type{DTRegressor}, variant, N; testonly=false) = (;
-    # We use max_leaf_nodes instead of max_depth.
-    max_depth=nothing,
-    # Always consider all features.
-    max_features=nothing,
-    # Always use `"best"` splitter.
-    splitter="best",
-    # We don't use weights.
-    min_weight_fraction_leaf=0.0,
-)
+function hpsfixed(::Type{DTRegressor}, variant, N; testonly=false)
+    criterion = if occursin("ae", variant)
+        "absolute_error"
+    elseif occursin("se", variant)
+        "squared_error"
+    else
+        error("undefined DT variant $variant")
+    end
+
+    ext_postprocess_medianize = occursin("medianize", variant)
+
+    return (;
+        # Be fair and use absolute error.
+        # criterion="absolute_error",
+        # Absolute error would be much fairer but the sklearn implementation is very
+        # inefficient and would increase runtime to minutes or hours. Instead, we
+        # fit using the `squared_error` criterion and in the end overwrite leaf
+        # predictions (which are means after fitting) with medians.
+        criterion=criterion,
+        # We use max_leaf_nodes instead of max_depth.
+        max_depth=nothing,
+        # Always consider all features.
+        max_features=nothing,
+        # Always use `"best"` splitter.
+        splitter="best",
+        # We don't use weights.
+        min_weight_fraction_leaf=0.0,
+        ext_postprocess_medianize,
+    )
+end
 
 function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
     # Range of allowed number of rules. Since scikit-learn's DT requires
