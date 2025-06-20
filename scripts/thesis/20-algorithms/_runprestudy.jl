@@ -272,7 +272,8 @@ function runreps(
                 # Configure.
                 @info "Config:\n" * string(config)
                 @info "Info:\n" * string(info)
-                model = type_model(; rng=100 + idx_rep, config...)
+                model =
+                    type_model(; rng=100 + idx_rep, configfixed..., config...)
 
                 # Fit.
                 @info "Fitting model …"
