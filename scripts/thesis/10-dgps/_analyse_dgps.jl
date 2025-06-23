@@ -173,6 +173,8 @@ function errordistqq(rcm; dist=Normal())
                                 # standard normal as possible using MLE.
                                 Δ = (Δ .- mean(Δ)) ./ std(Δ)
                             elseif dist isa Laplace
+                                @warn "Not sure whether Laplace QQ plot as is " *
+                                      "really makes sense"
                                 # Transform the data to be as close to a
                                 # standard Laplace as possible using MLE.
                                 # https://www.wikiwand.com/en/articles/Laplace_distribution#Statistical_inference
