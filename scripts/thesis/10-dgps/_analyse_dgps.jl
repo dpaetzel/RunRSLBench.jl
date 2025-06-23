@@ -13,7 +13,7 @@ using RunRSLBench.Experiments
 using RunRSLBench.Plots
 using RSLModels.Models
 
-include("scripts/integrations/scipy_kde.jl")
+include("../../integrations/scipy_kde.jl")
 
 function DrWatson._wsave(filename, fig::Figure, args...; kwargs...)
     return CairoMakie.save(filename, fig)
