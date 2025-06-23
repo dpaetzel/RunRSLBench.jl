@@ -126,8 +126,19 @@ function nmatchingpatterns()
     return nothing
 end
 
-function errordistqq(rcm)
-    dfdgps, gitdgps = getdgps()
+function errordistqq(rcm; dist=Normal())
+    # TODO
+    @warn "Remove Git commit and JobID here as soon as runs have been run with new data"
+    dfdgps, gitdgps = getdgps(;
+        git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
+        jobid="704035",
+    )
+
+    # Extract the distribution type name without the eltype.
+    #
+    # Gotta apply `String` in the end because `Base.match` gives me a
+    # `SubString` and that is ignored by `savename`.
+    strdist = String(Base.match(r"^([^{]*).*", string(dist))[1])
 
     DXs = sort(unique(dfdgps.DX))
     Ks = sort(unique(dfdgps.K))
@@ -135,8 +146,6 @@ function errordistqq(rcm)
     fig = Figure()
     ncols = length(DXs)
     maxpoints = 1000
-
-    dist = Normal()
 
     let dfdgps = @subset dfdgps :rate_coverage_min .== rcm
         for (idxDX, DX) in enumerate(DXs)
@@ -159,7 +168,22 @@ function errordistqq(rcm)
                             Δ = data_test.y .- data_test.y_pred_dgp
 
                             # Standardize and sort.
-                            Δ = (Δ .- mean(Δ)) ./ std(Δ)
+                            if dist isa Normal
+                                # Transform the data to be as close to a
+                                # standard normal as possible using MLE.
+                                Δ = (Δ .- mean(Δ)) ./ std(Δ)
+                            elseif dist isa Laplace
+                                # Transform the data to be as close to a
+                                # standard Laplace as possible using MLE.
+                                # https://www.wikiwand.com/en/articles/Laplace_distribution#Statistical_inference
+                                Δ = (Δ .- median(Δ))
+                                # Median is now zero, therefore mean absolute
+                                # deviation is just the mean of the absolute
+                                # values.
+                                Δ = Δ ./ mean(abs.(Δ))
+                            else
+                                error("unsupported distribution $dist")
+                            end
                             sort!(Δ)
 
                             for _ in 1:3
@@ -229,7 +253,7 @@ function errordistqq(rcm)
 
     Label(
         fig[end + 1, :],
-        "Normal Quantile";
+        "$strdist Quantile";
         tellwidth=false,
         padding=(0, 0, 0, -15),
         font=:bold,
@@ -239,8 +263,10 @@ function errordistqq(rcm)
     display(fig)
     println()
 
-    fpath_save =
-        plotsdir("analyse_dgps", savename("QQPlotDGPError", (; rcm), "pdf"))
+    fpath_save = plotsdir(
+        "analyse_dgps",
+        savename("QQPlotDGPError", (; rcm, dist=strdist), "pdf"),
+    )
     safesave(fpath_save, fig)
 
     return nothing
