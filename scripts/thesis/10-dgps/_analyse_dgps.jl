@@ -154,9 +154,9 @@ function errordistqq(rcm)
                     colors = Makie.wong_colors()
                     for (idxrow, row) in enumerate(eachrow(dfdgps))
                         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-                        datas_test = loadtestdata(dgp, dgpmeta)
-                        for (key, data_test) in datas_test
-                            Δ = data_test.y_test .- data_test.y_test_pred_dgp
+                        datas = loadtrainingdata(dgp, dgpmeta)
+                        for (key, data_test) in datas
+                            Δ = data_test.y .- data_test.y_pred_dgp
 
                             # Standardize and sort.
                             Δ = (Δ .- mean(Δ)) ./ std(Δ)
@@ -305,9 +305,9 @@ function checkerrordistmanyaxes()
         ax = Axis(fig[figrow, figcol]; height=100, width=100)
 
         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        datas_test = loadtestdata(dgp, dgpmeta)
-        data_test = datas_test[1102]
-        Δ = data_test.y_test .- data_test.y_test_pred_dgp
+        datas = loadtrainingdata(dgp, dgpmeta)
+        data_test = datas[1102]
+        Δ = data_test.y .- data_test.y_pred_dgp
 
         # Standardize.
         Δ = (Δ .- mean(Δ)) ./ std(Δ)
