@@ -37,6 +37,7 @@ end
 # 701547 SupRB only
 # 701571 DT only
 # 729174 DT only
+# NoSlurm-2025-06-20-16-26-se DT se only
 function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
@@ -62,8 +63,8 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         df[!, "params.variant"] .= "unset"
     end
 
-    foreach_gridpoint(df) do dfgroup, DX, rcm, K
-        paretofronts(jobid, dfgroup, DX, rcm, K)
+    foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
+        paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
         return nothing
     end
 
@@ -567,7 +568,7 @@ Preprocessing includes:
 Other than `foreach_ae_ecdf`, does not load and concatenate all the AE data from
 disk but only works with what is directly in the MLflow logs.
 """
-function foreach_gridpoint(f, df)
+function foreach_gridpoint(f, df; seedtrain=100)
     _df = df
 
     # This loop goes over DX, rcm and K (and algorithms and variants but right
@@ -597,7 +598,7 @@ function foreach_gridpoint(f, df)
 
         let group = @chain group begin
                 # Filter to have equally many evals per DGP.
-                @rsubset $"params.run.seedtrain" == 100
+                @rsubset $"params.run.seedtrain" == seedtrain
                 @rsubset $"params.run.idx_rep" == 1
 
                 @aside @assert !isempty(_) "Empty DataFrame after restricting " *
@@ -647,14 +648,14 @@ function foreach_gridpoint(f, df)
                         mean($"metrics.absolute_error.perc.50")
                 end
             end
-            f(group, DX, rcm, K)
+            f(group, DX, rcm, K, seedtrain)
         end
     end
 
     return nothing
 end
 
-function paretofronts(jobid, dfgroup, DX, rcm, K)
+function paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
     fig = draw(
         AOG.data(dfgroup) *
         AOG.mapping(;
