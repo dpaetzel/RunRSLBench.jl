@@ -680,5 +680,218 @@ function paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
         ),
         fig,
     )
+
+    # Add hypervolume histories.
+    dfgroup = @chain dfgroup begin
+        @groupby r"^params\.dgp\..*"
+        combine(_) do sdf
+            return hvhistory(sdf; seedtrain)
+        end
+    end
+
+    @assert all(dfgroup.hv .>= 0)
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    # For every DGP, add configurations one by one to a set of configurations
+    # and in each step compute hv of the set.
+
     return nothing
+end
+
+function hvhistory(
+    df;
+    obj1="metrics.nrules_nondefault",
+    obj2="metrics.absolute_error.perc.50",
+    seedtrain,
+)
+    # For the nadir point, we need to compute the MedAE of a naive
+    # one-rule/constant model. The MedAE is minimized by predicting the data
+    # median.
+
+    # Load training data.
+    dgpmeta = @chain df begin
+        @select Cols(r"^params\.dgp\..*")
+        rename(_) do x
+            return x[12:end]
+        end
+        # Check whether the DataFrame really only contains data about a single
+        # DGP (and whether it's thus really OK to only take the first row).
+        @aside @assert all(length.(unique.(eachcol(_))) .== 1)
+        first
+    end
+    datas = loadtrainingdata(dgpmeta)
+
+    # Compute mean of MedAE of naive model on holdout datas.
+    y = datas[seedtrain].y
+    models = [f(y) for f in [minimum, maximum, mean, median]]
+    For each model, compute mean of metric over the otherseeds (see below)
+    Then maximize over models to get a worst case estimate of mean of metric over the otherseeds
+    Then apply a factor of 1.2 or so for good measure
+    This then defines ynad
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    #     Idea: simply use the minimum of min(y), max(y), …
+    # https://chatgpt.com/c/68558d82-2b60-8004-bebc-09baa52b04b0
+
+    otherseeds = filter(!=(seedtrain), keys(datas))
+    mean_median_absolute_error_naive =
+        mean([median(abs.(datas[seed].y .- model)) for seed in otherseeds])
+    ynad = mean_median_absolute_error_naive
+
+    # 8192 is the maximum number of rules we allow DTs to use. All other
+    # algorithms have lower maximum rule counts than this.
+    xnad = min(length(y), 8192)
+
+    hst = []
+    for idxrow in 1:nrow(df)
+        push!(
+            hst,
+            hv(df[begin:idxrow, obj1], df[begin:idxrow, obj2], xnad, ynad),
+        )
+    end
+
+    # return NamedTuple{(:iter, :hv)}.(collect(enumerate(hst)))
+    return (; iter=1:length(hst), hv=hst)
+end
+
+"""
+    hv(X, Y, x_nad, y_nad)
+
+Computes the hypervolume indicator of the minimzation 2D Pareto front part of
+the point set `zip(X, Y)`.
+
+Assumes `(x_nad, y_nad)` is dominated by all `(X, Y)`.
+
+# Arguments
+
+- `X`: X-coordinates of the points
+- `Y`: Y-coordinates of the points
+- `x_nad`: X-coordinate of the nadir (reference) point
+- `y_nad`: Y-coordinate of the nadir (reference) point
+
+# Returns
+
+- The hypervolume indicator value
+"""
+function hv(X, Y, x_nad, y_nad)
+    XY = collect(zip(X, Y))
+    domd = Plots.dominated(XY)
+
+    front = XY[.!domd]
+    return _hv(XY, x_nad, y_nad)
+end
+
+function _hv(XY, x_nad, y_nad)
+    X = [xy[1] for xy in XY]
+    Y = [xy[2] for xy in XY]
+    return _hv(X, Y, x_nad, y_nad)
+end
+
+"""
+    _hv(X, Y, x_nad, y_nad)
+
+Calculate the hypervolume indicator for a 2D Pareto front.
+
+Assumes
+- minimization.
+- `(x_nad, y_nad)` dominated by all `(X, Y)`.
+- `(X, Y)` is a front (i.e. `(X, Y)` does not contain dominated points).
+
+# Arguments
+
+- `X::Vector{Float64}`: X-coordinates of the Pareto front points
+- `Y::Vector{Float64}`: Y-coordinates of the Pareto front points
+- `x_nad::Float64`: X-coordinate of the nadir (reference) point
+- `y_nad::Float64`: Y-coordinate of the nadir (reference) point
+
+# Returns
+
+- The hypervolume indicator value
+"""
+function _hv(X, Y, x_nad, y_nad)
+    n = length(X)
+    @assert length(Y) == n "X and Y must have the same length"
+    @assert n > 0 "At least one point is required"
+
+    # Get indices that sort by x-coordinate (ascending, since minimization).
+    indices = sortperm(X)
+
+    # Use the sweep line algorithm.
+    hypervolume = 0.0
+    x_sorted = X[indices]
+    y_sorted = Y[indices]
+
+    # Calculate hypervolume using sweep line algorithm
+    hypervolume = 0.0
+
+    for (x_curr, x_next, y_curr) in zip(x_sorted, x_sorted[2:end], y_sorted)
+        # Add rectangle area
+        width = x_next - x_curr
+        height = y_nad - y_curr
+        hypervolume += width * height
+    end
+
+    # Handle the last point
+    width = x_nad - x_sorted[end]
+    height = y_nad - y_sorted[end]
+    hypervolume += width * height
+
+    return hypervolume
+end
+
+"""
+The area between (x_ref, y_ref) and (x_nad, y_nad) that is not part of the
+dominated hypervolume.
+
+Assumes minimization.
+
+Assumes (x_nad, y_nad) dominated by all (X, Y).
+
+Assumes (x_ref, y_ref) dominate all of (X, Y).
+
+Assumes this (X, Y) is a front (i.e. (X, Y) does not contain dominated points).
+"""
+function _hv_deficit(X, Y, x_ref, y_ref, x_nad, y_nad)
+    @assert length(X) == length(Y)
+    XY = sort(collect(zip(X, Y)))
+
+    area = 0.0
+    x_prev, y_prev = x_ref, y_nad
+    for (x, y) in XY
+        area += (x - x_prev) * (y_prev - y_ref)
+        x_prev, y_prev = x, y
+    end
+    area += (x_nad - x_prev) * (y_prev - y_ref)
+    return area
+end
+
+function test_hv_deficit()
+    X = [2, 3, 4, 6]
+    Y = [5, 4, 3, 2]
+    x_ref = 1
+    y_ref = 1
+    x_nad = 15
+    y_nad = 15
+    @assert hv_deficit(X, Y, x_ref, y_ref, x_nad, y_nad) == 34
+
+    # Screw up ordering.
+    X = [3, 4, 2, 6]
+    Y = [4, 3, 5, 2]
+    x_ref = 1
+    y_ref = 1
+    x_nad = 15
+    y_nad = 15
+    @assert hv_deficit(X, Y, x_ref, y_ref, x_nad, y_nad) == 34
+
+    println("✅ Passed!")
+
+    return nothing
+end
+
+
+function lookataedistributions()
 end
