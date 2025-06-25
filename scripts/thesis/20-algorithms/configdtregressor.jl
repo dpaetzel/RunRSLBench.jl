@@ -38,8 +38,7 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
     # rules.
     K_min = 5
     # Earlier, I had this comment and used K_max=128: DTs are typically grown
-    # and then pruned, thus give a little bit more
-    # leeway wrt to rule count.
+    # and then pruned, thus give a little bit more leeway wrt to rule count.
     #
     # However, I know that some of the learning tasks have many unique matching
     # patterns and thus I push this further up. I also increase the upper bound
@@ -47,7 +46,7 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
     #
     # Note that the scikit-learn docs say “the tree construction algorithm
     # attempts to generate balanced trees, they will not always be balanced.”
-    K_max = 8192
+    K_max = min(N, 8192)
 
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
