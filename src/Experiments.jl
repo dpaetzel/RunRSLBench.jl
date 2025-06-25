@@ -304,7 +304,7 @@ function fpath_mach_stdz(dgp, dgpmeta; git=nothing)
     )
 end
 
-function fpath_fpaths(dgp, dgpmeta; git=nothing)
+function fpath_fpaths(dgpmeta; git=nothing)
     return datadir(
         "10-dgps",
         "datasets",
@@ -470,17 +470,25 @@ end
 `name` should probably always be one of `"trainingdata"` or `"testdata"`.
 """
 function loaddatapaths(name, dgp, dgpmeta)
+    return loaddatapaths(name, dgpmeta)
+end
+
+function loaddatapaths(name, dgpmeta)
     # This was the commit at which the datasets where created (on 2025-06-04).
     # git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
     # This was the commit at which the datasets where created (on 2025-06-11).
     git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
 
-    (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgp, dgpmeta; git))
+    (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgpmeta; git))
     return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
 end
 
 function loadtrainingdata(dgp, dgpmeta)
-    fpaths = loaddatapaths("trainingdata", dgp, dgpmeta)
+    return loadtrainingdata(dgpmeta)
+end
+
+function loadtrainingdata(dgpmeta)
+    fpaths = loaddatapaths("trainingdata", dgpmeta)
     # parse_savename does not support more-than-one character connectors.
     # parse_savename(fpaths[1]; connector="__")
     datas = Dict()
@@ -498,8 +506,8 @@ function loadtrainingdata(dgp, dgpmeta)
     return datas
 end
 
-function loadtestdata(dgp, dgpmeta)
-    fpaths = loaddatapaths("testdata", dgp, dgpmeta)
+function loadtestdata(dgpmeta)
+    fpaths = loaddatapaths("testdata", dgpmeta)
     datas = Dict()
     for fpath in fpaths
         fname, ext = splitext(basename(fpath))
