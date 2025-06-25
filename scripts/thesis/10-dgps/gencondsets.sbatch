@@ -30,7 +30,7 @@ echo hostname=$(hostname)
 
 # Define the configurations. Recall that you have to adjust the Slurm array
 # definition above if you change this.
-DXs=(2 5 9 14)
+DXs=(2 5 8 11)
 rcms=(0.5 0.8)
 
 # Get the array task ID from the Slurm array.
