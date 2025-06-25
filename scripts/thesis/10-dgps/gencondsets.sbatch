@@ -27,6 +27,9 @@ echo "{SLURM_ARRAY_JOB_ID}_{SLURM_ARRAY_TASK_ID}=${SLURM_ARRAY_JOB_ID}_${SLURM_A
 echo "SLURM_JOB_ID=${SLURM_JOB_ID}"
 echo hostname=$(hostname)
 
+if [[ -z "$PILOT" ]]; then
+    echo "No pilot run JOBID given, proceeding without parameter boxes"
+fi
 
 # Define the configurations. Recall that you have to adjust the Slurm array
 # definition above if you change this.
@@ -50,5 +53,5 @@ echo DX=$DX rcm=$rcm
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just gencondsets $DX $rcm ${SLURM_ARRAY_JOB_ID}
+    just gencondsets $DX $rcm \"$PILOT\" ${SLURM_ARRAY_JOB_ID}
 "
