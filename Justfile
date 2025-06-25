@@ -39,16 +39,14 @@ setup:
     echo "Relinquished lock $fpath_lock."
 
 
-gencondsets DX rcm jobid="": setup
+gencondsets DX rcm boxfrom="" jobid="": setup
     #!/usr/bin/env bash
     # Set to default value of 3 if not set (need at least 2 processes for
     # sampling and writing files).
     : ${SLURM_CPUS_PER_TASK:=2}
     procs=$((SLURM_CPUS_PER_TASK - 1))
-    # {{julia}} --procs=$procs --project=. \
-    #     scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} {{DX}} {{rcm}}
     {{julia}} --procs=$procs --project=. \
-        scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} --boxfrom=729432 {{DX}} {{rcm}}
+        scripts/thesis/10-dgps/gencondsets.jl --jobid={{jobid}} --boxfrom={{boxfrom}} {{DX}} {{rcm}}
 
 
 gencondsets_fabs DX rcm jobid="": setup
