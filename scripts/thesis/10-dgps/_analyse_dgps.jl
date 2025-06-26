@@ -175,25 +175,21 @@ function errordistqq(rcm; dist=Normal())
                     # Since all have the same length, we can compute subsampling
                     # indices once.
                     (idx, probs) = subsample(n; maxpoints)
-                    nsim = 2000
-                    sims = Matrix(undef, min(n, maxpoints), nsim)
-                    # NOTE There is a shortcut to this based on drawing order
-                    # statistics of the uniform distribution and transforming
-                    # those to `dist`. This would avoid drawing those `nsim`
-                    # many large datasets but at the same time complicate the
-                    # code. Right now, I't rather wait a few more seconds for my
-                    # plot.
-                    for idx_sim in 1:nsim
-                        d = rand(dist, n)
-                        sort!(d)
-                        sims[:, idx_sim] .= d[idx]
-                    end
-                    quantslow = quantile.(eachrow(sims), 0.025)
-                    quantshigh = quantile.(eachrow(sims), 0.975)
                     qtheo = quantile.(Ref(dist), probs)
-                    lines!(ax, qtheo, quantslow; color=:black)
-                    lines!(ax, qtheo, quantshigh; color=:black)
-                    band!(ax, qtheo, quantslow, quantshigh; color=:grey)
+
+                    # Since `dist` is symmetric, don't need to also use
+                    # `quantile(dist, 0.025)`.
+                    z₉₅ = quantile(dist, 0.975)
+                    pdfq = pdf.(Ref(dist), qtheo)
+                    se = @. sqrt(probs * (1 - probs) / n) / pdfq
+                    # 95 % half-width.
+                    half = z₉₅ .* se
+                    # Since worm plot, centered on 0 (for QQ plot, center this
+                    # on the diagonal).
+                    lower, upper = -half, half
+                    lines!(ax, qtheo, lower; color=:black)
+                    lines!(ax, qtheo, upper; color=:black)
+                    band!(ax, qtheo, lower, upper; color=:grey)
 
                     colors = Makie.wong_colors()
                     for (idxrow, row) in enumerate(eachrow(dfdgps))
@@ -226,21 +222,11 @@ function errordistqq(rcm; dist=Normal())
                             end
                             sort!(Δ)
 
-                            # Replaced by 95% HDI band.
-                            # for _ in 1:3
-                            #     sampl = rand(dist, length(Δ))
-                            #     sort!(sampl)
-                            #     myqqplot!(
-                            #         ax,
-                            #         sampl;
-                            #         maxpoints,
-                            #         dist,
-                            #         color=:gray,
-                            #         alpha=0.3,
-                            #     )
-                            # end
-
-                            myqqplot!(
+                            # If you do use QQ plots you have to adjust the band
+                            # plotted above to be centered on the diagonal
+                            # instead of 0.
+                            # myqqplot!(
+                            mywormplot!(
                                 ax,
                                 Δ;
                                 maxpoints,
@@ -251,7 +237,11 @@ function errordistqq(rcm; dist=Normal())
                     end
 
                     # Add a reference line.
-                    ablines!(ax, [0], [1]; linestyle=:dash, color=:black)
+                    #
+                    # QQ plot reference line.
+                    # ablines!(ax, [0], [1]; linestyle=:dash, color=:black)
+                    # Worm plot reference line.
+                    ablines!(ax, [0], [0]; linestyle=:dash, color=:black)
 
                     # Sanity check.
                     @assert all(lengths .== lengths[1])
@@ -288,7 +278,7 @@ function errordistqq(rcm; dist=Normal())
     Label(
         fig[:, begin - 1],
         # L"\textbf{Deviation from %$(string(dist))} / $\sqrt{N}$";
-        "DGP Error Quantile";
+        "Deviation of DGP Error Quantiles from Normal";
         rotation=pi / 2,
         tellheight=false,
         padding=(0, -15, 0, 0),
@@ -380,6 +370,35 @@ function myqqplot!(ax, Δ; maxpoints=1000, dist, kwargs...)
     # lines!(ax, qtheo, y; kwargs...)
 
     lines!(ax, qtheo, Δ[idx]; kwargs...)
+
+    return ax
+end
+
+function mywormplot!(ax, Δ; maxpoints=1000, dist, kwargs...)
+    if !issorted(Δ)
+        error("data Δ has to be sorted")
+    end
+
+    (idx, probs) = subsample(length(Δ); maxpoints)
+
+    # Compute theoretical quantiles.
+    qtheo = quantile.(Ref(dist), probs)
+
+    # This estimate is off. Let's not overcomplicate things too much.
+    #
+    # Standard errors at each probability.
+    # se = sqrt.(probs .* (1 .- probs) ./ n) ./ pdf.(Ref(dist), qtheo)
+    #
+    # What to actually plot (“detrended residuals”).
+    # y = (Δ[idx] .- qtheo) ./ se
+
+    # While I would love to do worm plots, they are more difficult to explain
+    # and it probably doesn't matter much anyways.
+    # What to actually plot (“detrended residuals”).
+    # y = Δ[idx] .- qtheo
+    # lines!(ax, qtheo, y; kwargs...)
+
+    lines!(ax, qtheo, Δ[idx] - qtheo; kwargs...)
 
     return ax
 end
