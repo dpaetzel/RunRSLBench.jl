@@ -24,6 +24,12 @@ function DrWatson._wsave(filename, fig::Figure, args...; kwargs...)
     return CairoMakie.save(filename, fig)
 end
 
+function DrWatson._wsave(filename, str::String, args...; kwargs...)
+    open(filename, "w") do io
+        return println(io, str)
+    end
+end
+
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
@@ -280,7 +286,11 @@ function createplots(df=nothing)
     display(df_N_choice)
     println()
     println(latexify(string.(df_N_choice); env=:table))
+    fpath_table = datadir("10-dgps", "analyse_N", "NbigN.tex")
+    safesave(fpath_table, String(latexify(string.(df_N_choice); env=:table)))
+    @info "Wrote table to $fpath ."
     println()
+
     sha = bytes2hex(SHA.sha256(fpath))
     safesave(fpath_choice_N, (; df_N_choice, sha))
     @info "Wrote DataFrame to $fpath_choice_N ."
@@ -514,6 +524,9 @@ function analysehowmanypatternsihitwhensampling(;
         @subset :K .== 20 .|| :minpq .< 1.0
     end
     println(latexify(string.(table); env=:table))
+    fpath_table = datadir("10-dgps", "analyse_N", "PatternRate.tex")
+    safesave(fpath_table, String(latexify(string.(table); env=:table)))
+    @info "Wrote table to $fpath_table ."
 
     return nothing
 end
