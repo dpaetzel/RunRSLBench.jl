@@ -480,12 +480,17 @@ function loaddatapaths(name, dgpmeta)
     # This was the commit at which the datasets where created (on 2025-06-04).
     # git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
     # This was the commit at which the datasets where created (on 2025-06-11).
-    git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
+    # git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
+    # This was the commit at which the datasets where created (on 2025-06-26).
+    git = "d2708437332bfbe642e0b47447baa9aa56c2e715"
 
     (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgpmeta; git))
     return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
 end
 
+"""
+julia> loadtrainingdata(loaddgp(1).dgpmeta)
+"""
 function loadtrainingdata(dgp, dgpmeta)
     return loadtrainingdata(dgpmeta)
 end
