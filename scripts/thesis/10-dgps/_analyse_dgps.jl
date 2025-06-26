@@ -145,6 +145,7 @@ function errordistqq(rcm; dist=Normal())
     let dfdgps = @subset dfdgps :rate_coverage_min .== rcm
         for (idxDX, DX) in enumerate(DXs)
             for (idxK, K) in enumerate(Ks)
+                lengths = []
                 let dfdgps = @subset dfdgps :DX .== DX .&& :K .== K
                     ax = Axis(
                         fig[idxK, idxDX];
@@ -155,12 +156,54 @@ function errordistqq(rcm; dist=Normal())
                     )
                     hidedecorations!(ax; ticks=false)
 
+                    # Add 95% HDI band for reference. We want to draw the band
+                    # first so that it is drawn behind the lines added later.
+                    #
+                    # Get the length of the training dataset of the first DGP in
+                    # the current group (the dataset sizes of the DGPs in the
+                    # group are equal; this is sanity checked later to be sure).
+                    n = length(
+                        first(
+                            values(
+                                loadtrainingdata(
+                                    loaddgp(dfdgps[1, :], gitdgps).dgpmeta,
+                                ),
+                            ),
+                        ).y,
+                    )
+                    maxpoints = 1000
+                    # Since all have the same length, we can compute subsampling
+                    # indices once.
+                    (idx, probs) = subsample(n; maxpoints)
+                    nsim = 2000
+                    sims = Matrix(undef, min(n, maxpoints), nsim)
+                    # NOTE There is a shortcut to this based on drawing order
+                    # statistics of the uniform distribution and transforming
+                    # those to `dist`. This would avoid drawing those `nsim`
+                    # many large datasets but at the same time complicate the
+                    # code. Right now, I't rather wait a few more seconds for my
+                    # plot.
+                    for idx_sim in 1:nsim
+                        d = rand(dist, n)
+                        sort!(d)
+                        sims[:, idx_sim] .= d[idx]
+                    end
+                    quantslow = quantile.(eachrow(sims), 0.025)
+                    quantshigh = quantile.(eachrow(sims), 0.975)
+                    qtheo = quantile.(Ref(dist), probs)
+                    lines!(ax, qtheo, quantslow; color=:black)
+                    lines!(ax, qtheo, quantshigh; color=:black)
+                    band!(ax, qtheo, quantslow, quantshigh; color=:grey)
+
                     colors = Makie.wong_colors()
                     for (idxrow, row) in enumerate(eachrow(dfdgps))
                         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
                         datas = loadtrainingdata(dgp, dgpmeta)
                         for (key, data_test) in datas
                             Δ = data_test.y .- data_test.y_pred_dgp
+
+                            # Note length for later.
+                            push!(lengths, length(Δ))
 
                             # Standardize and sort.
                             if dist isa Normal
@@ -183,18 +226,19 @@ function errordistqq(rcm; dist=Normal())
                             end
                             sort!(Δ)
 
-                            for _ in 1:3
-                                sampl = rand(dist, length(Δ))
-                                sort!(sampl)
-                                myqqplot!(
-                                    ax,
-                                    sampl;
-                                    maxpoints,
-                                    dist,
-                                    color=:gray,
-                                    alpha=0.3,
-                                )
-                            end
+                            # Replaced by 95% HDI band.
+                            # for _ in 1:3
+                            #     sampl = rand(dist, length(Δ))
+                            #     sort!(sampl)
+                            #     myqqplot!(
+                            #         ax,
+                            #         sampl;
+                            #         maxpoints,
+                            #         dist,
+                            #         color=:gray,
+                            #         alpha=0.3,
+                            #     )
+                            # end
 
                             myqqplot!(
                                 ax,
@@ -208,6 +252,9 @@ function errordistqq(rcm; dist=Normal())
 
                     # Add a reference line.
                     ablines!(ax, [0], [1]; linestyle=:dash, color=:black)
+
+                    # Sanity check.
+                    @assert all(lengths .== lengths[1])
                 end
             end
             Label(fig[0, idxDX], prettyval(:DX)(DX); tellwidth=false)
@@ -269,18 +316,51 @@ function errordistqq(rcm; dist=Normal())
     return nothing
 end
 
-function myqqplot!(ax, Δ; maxpoints=1000, dist, kwargs...)
-    # Number of data points.
-    n = length(Δ)
-
-    # Since only `maxpoints` points will be plotted, decide which indices to keep.
-    idx =
-        n ≤ maxpoints ? eachindex(Δ) :
-        round.(Int, range(1, n; length=maxpoints))
-
+"""
+Generate an index to subsample a vector of length `n` using equidistant
+quantiles.
+"""
+function subsample(n; maxpoints=1000)
+    # Instead of choosing indices equally spaced in data space and then
+    # probabilities based on those, let's choose probabilities first to not have
+    # a much higher density of probability values in the center.
+    #
+    # Old (equidistant in data space):
+    #
+    # Since only `maxpoints` points will be plotted, decide which indices to
+    # keep.
+    # idx =
+    #     n ≤ maxpoints ? eachindex(Δ) :
+    #     round.(Int, range(1, n; length=maxpoints))
+    #
     # Standard way to compute probabilities for the kept order statistics (-0.5
     # to center each bin and avoid 0 and 1).
-    probs = (@. (idx - 0.5) / n)
+    # probs = (@. (idx - 0.5) / n)
+    #
+    # New (equidistant probabilities):
+
+    if n ≤ maxpoints
+        idx = 1:n
+        probs = (@. (idx - 0.5) / n)
+    else
+        # `maxpoints` many equidistant target probabilities (excluding 0 and 1,
+        # centred like `(idx - 0.5)/n`).
+        probs = LinRange(0.5 / maxpoints, 1 - 0.5 / maxpoints, maxpoints)
+
+        # Convert probabilities to ranks, use `floor` to ensure within [1, n],
+        # remove duplicates (note that this may result in slightly less than
+        # `maxpoints` points in the end).
+        idx = unique(floor.(Int, probs .* n))
+    end
+    return (idx, probs)
+end
+
+function myqqplot!(ax, Δ; maxpoints=1000, dist, kwargs...)
+    if !issorted(Δ)
+        error("data Δ has to be sorted")
+    end
+
+    (idx, probs) = subsample(length(Δ); maxpoints)
 
     # Compute theoretical quantiles.
     qtheo = quantile.(Ref(dist), probs)
