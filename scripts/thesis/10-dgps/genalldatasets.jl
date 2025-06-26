@@ -60,7 +60,7 @@ end
         # Not nice that this is a singleton vector but whatever.
         push!(fpaths["mach_stdz"], fpath_mach_stdz(dgp, dgpmeta))
         safesave(only(fpaths["mach_stdz"]), mach_stdz)
-        safesave(fpath_fpaths(dgp, dgpmeta), (; dgpmeta, fpaths))
+        safesave(fpath_fpaths(dgpmeta), (; dgpmeta, fpaths))
         @info "✅ Wrote dataset to disk"
     end
 
