@@ -2571,7 +2571,7 @@ uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
 deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "BenchmarkTools", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "KittyTerminalImages", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
-git-tree-sha1 = "03ed7e77e8375451067674cc6a23821f44f1be66"
+git-tree-sha1 = "19954b420070d0660000e7be120a351ab9e20d2d"
 repo-rev = "add-gendgps"
 repo-url = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"
