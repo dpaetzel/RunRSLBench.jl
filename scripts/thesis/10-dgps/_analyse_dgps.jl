@@ -75,7 +75,7 @@ function doit()
     # This may take a few minutes.
     nmatchingpatterns()
 
-    for rcm in [0.5f0, 0.8f0]
+    for rcm in [0.5, 0.8]
         errordistqq(rcm)
     end
 
