@@ -77,6 +77,7 @@ function doit()
 
     for rcm in [0.5, 0.8]
         errordistqq(rcm)
+        check_excess_kurtosis(rcm)
     end
 
     return nothing
@@ -550,4 +551,78 @@ function fit_mle_t(data::AbstractVector{<:Real})
     ν̂ = exp(p[3])
 
     return LocationScale(μ̂, σ̂, TDist(ν̂))
+end
+
+function check_excess_kurtosis(rcm)
+    dfdgps, gitdgps = getdgps(;)
+
+    kurts = []
+    for (idxrow, row) in enumerate(eachrow(dfdgps))
+        (; dgp, dgpmeta) = loaddgp(row, gitdgps)
+        datas = loadtrainingdata(dgp, dgpmeta)
+
+        # Note that `kurtosis` by default returns excess kurtosis.
+        push!(
+            kurts,
+            median(
+                kurtosis(
+                    reduce(
+                        vcat,
+                        [data.y .- data.y_pred_dgp for data in values(datas)],
+                    ),
+                ),
+            ),
+            # kurtosis(datas[100].y .- datas[100].y_pred_dgp),
+        )
+    end
+    dfdgps[!, :kurtosis] = kurts
+    fig = Figure()
+    # xticks =
+    #     round(Int, minimum(dfdgps.kurtosis)):round(
+    #         Int,
+    #         maximum(dfdgps.kurtosis),
+    #     )
+    # ax = Axis(fig[1, 1]; xticks)
+    ax = Axis(fig[1, 1])
+    hist!(ax, dfdgps.kurtosis; bins=20)
+    display(fig)
+    println()
+
+    let dfdgps = @chain dfdgps begin
+            @rsubset :rate_coverage_min == rcm
+            @orderby :kurtosis
+            # Add indices per group for plotting.
+            @groupby [:DX, :K]
+            @transform :idx = 1:5
+        end
+        fig = AOG.draw(
+            AOG.data(dfdgps) *
+            AOG.mapping(; col=:DX => prettyval(:DX), row=:K => prettyval(:K)) *
+            # AOG.mapping(:sha => AOG.nonnumeric, :kurtosis) *
+            AOG.mapping(
+                :idx => AOG.nonnumeric => "DGP",
+                :kurtosis => "Median Kurtosis of DGP Error on 3 Datasets";
+                color=:kurtosis => <(0) => "Kurtosis is positive?",
+            ) *
+            AOG.visual(BarPlot);
+            facet=(; linkxaxes=:none, linkyaxes=:minimal),
+            legend=(; show=false),
+            axis=(;
+                xticklabelsvisible=false,
+                xticksvisible=false,
+                ygridvisible=true,
+            ),
+        )
+        display(fig)
+        println()
+
+        fpath_save =
+            plotsdir("analyse_dgps", savename("Kurtosis", (; rcm), "pdf"))
+        safesave(fpath_save, fig)
+    end
+
+    @show count(>(1), dfdgps.kurtosis)
+    @show count(<(0), dfdgps.kurtosis)
+
+    return nothing
 end
