@@ -22,8 +22,8 @@ end
 thegrid = AOG.mapping(;
     col=:DX => prettyval(:DX),
     row=:rate_coverage_min => prettyval(:rate_coverage_min),
-    color=:K => prettyval(:K),
-    marker=:K => prettyval(:K),
+    color=:K => prettyval(:K) => "",
+    marker=:K => prettyval(:K) => "",
 )
 # This could be made nicer/less hardcoded/less repetitive but no time rn.
 categoriesK = prettyval(:K).([1, 2, 4, 9, 20])
@@ -69,8 +69,6 @@ function doit()
                 yticks=WilkinsonTicks(2; k_max=3),
             ),
         )
-        display(fig)
-        println()
 
         # Hack away the K=1. It's included as a category to “reserve” a color
         # for it (so that colors are synced with other plots that do include
@@ -79,6 +77,9 @@ function doit()
         leg.entrygroups[][1] =
             (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
         notify(leg.entrygroups)
+
+        display(fig)
+        println()
 
         fpath_save = plotsdir(
             "analyse_dgps",
@@ -140,6 +141,9 @@ function nmatchingpatterns()
         leg.entrygroups[][1] =
             (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
         notify(leg.entrygroups)
+
+        display(fig)
+        println()
 
         fpath_save = plotsdir(
             "analyse_dgps",
