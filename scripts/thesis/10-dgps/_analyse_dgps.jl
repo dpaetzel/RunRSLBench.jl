@@ -25,6 +25,12 @@ thegrid = AOG.mapping(;
     color=:K => prettyval(:K),
     marker=:K => prettyval(:K),
 )
+# This could be made nicer/less hardcoded/less repetitive but no time rn.
+categoriesK = prettyval(:K).([1, 2, 4, 9, 20])
+thescales = AOG.scales(;
+    Marker=(; categories=categoriesK),
+    Color=(; categories=categoriesK, palette=AOG.from_continuous(:viridis)),
+)
 
 """
 SE at each quantile.
@@ -53,7 +59,8 @@ function doit()
                 :rate_overlap => pretty(:rate_overlap),
                 :rate_coverage => pretty(:rate_coverage),
             ) *
-            AOG.visual(Scatter);
+            AOG.visual(Scatter),
+            thescales;
             facet=(; linkyaxes=:minimal),
             axis=(;
                 width=100,
@@ -64,6 +71,14 @@ function doit()
         )
         display(fig)
         println()
+
+        # Hack away the K=1. It's included as a category to “reserve” a color
+        # for it (so that colors are synced with other plots that do include
+        # K=1).
+        leg = content(fig.figure[:, end])
+        leg.entrygroups[][1] =
+            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
+        notify(leg.entrygroups)
 
         fpath_save = plotsdir(
             "analyse_dgps",
@@ -107,7 +122,8 @@ function nmatchingpatterns()
                 :rate_overlap => pretty(:rate_overlap),
                 :npatterns => "Number of Unique Matching Patterns",
             ) *
-            AOG.visual(Scatter);
+            AOG.visual(Scatter),
+            thescales;
             axis=(;
                 yscale=log10,
                 width=100,
@@ -116,6 +132,14 @@ function nmatchingpatterns()
                 # yticks=WilkinsonTicks(2; k_max=3),
             ),
         )
+
+        # Hack away the K=1. It's included as a category to “reserve” a color
+        # for it (so that colors are synced with other plots that do include
+        # K=1).
+        leg = content(fig.figure[:, end])
+        leg.entrygroups[][1] =
+            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
+        notify(leg.entrygroups)
 
         fpath_save = plotsdir(
             "analyse_dgps",
