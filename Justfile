@@ -68,6 +68,9 @@ genalldatasets jobid: setup
     {{julia}} --project=. \
         scripts/thesis/10-dgps/genalldatasets.jl
 
+computemaebounds idxdgp: setup
+    {{julia}} --project=. \
+        scripts/thesis/10-dgps/computemaebounds.jl {{idxdgp}}
 
 runprestudy alg variant idx name_run: setup
     {{julia}} --project=. scripts/thesis/20-algorithms/runprestudy.jl --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
