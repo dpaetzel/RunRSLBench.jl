@@ -1,4 +1,6 @@
 using Combinatorics
+using CompoundPeriods
+using Dates
 using MLJ
 using ProgressMeter
 using RSLModels.Models
@@ -61,7 +63,10 @@ function mae_lbound(
     maes = []
 
     # Number of iterations to run until convergence is checked next.
-    nbatch = niter0
+    nbatch = ceil(Int, niter0 / 2)
+
+    # Log starting time of while loop.
+    tstart = now()
 
     out = NaN
 
@@ -77,6 +82,13 @@ function mae_lbound(
         push!(maes, mae(y_pred_dgp, MLJ.transform(mach_stdz, ynew)))
 
         iter = length(maes)
+
+        # Display progress of current batch. Note that this assumes that niter0
+        # is divisible by 5.
+        if mod(iter / nbatch * 100, 20) == 0
+            @info "$iter/$nbatch = $(round(Int, iter/nbatch * 100)) % " *
+                  "of current batch completed."
+        end
 
         # If another batch was completed.
         if iter >= nbatch
@@ -102,8 +114,16 @@ function mae_lbound(
                 break
             else
                 nbatch *= 2
+
+                # Compute duration estimates.
+                tdelta = now() - tstart
+                tdeltatotal = Dates.Time(Dates.canonicalize(tdelta * 2))
+                tdelta = Dates.Time(Dates.canonicalize(tdelta))
                 @info "Still changes by Δ≈$(round(Δ; sigdigits=2)) ≥ $ε=ε, " *
-                      "increasing sample size by $nbatch"
+                      "increasing sample size by $nbatch.\n" *
+                      "So far, took $tdelta and we're at most at halftime.\n" *
+                      "Will probably take as much at least once more for " *
+                      "a total of $tdeltatotal."
 
                 # Store current batch, start a new batch.
                 append!(maesprev, maes)
@@ -120,6 +140,11 @@ function mae_lbound(
             error("did not converge within $nitermax iterations")
         end
     end
+
+    tdelta = now() - tstart
+    tdelta = Dates.Time(Dates.canonicalize(tdelta))
+    @info "Completed after $tdelta."
+
     return out
 end
 
@@ -127,8 +152,6 @@ function _computemaebounds(
     idxdgp;
     α=0.001,
     ε=1e-4,
-    # Note that niter0 is actually half of the minimum number of iterations
-    # performed.
     niter0=8_000,
     nitermax=1_024_001,
 )
