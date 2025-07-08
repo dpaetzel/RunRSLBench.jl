@@ -35,6 +35,7 @@ export AOG,
     getdgps,
     loadtrainingdata,
     loadtestdata,
+    loadstdz,
     loaddgp,
     loadrundgp,
     loadorfetchdata,
@@ -529,6 +530,12 @@ function loadtestdata(dgpmeta)
         datas[seed] = (; X_test, y_test, y_test_pred_dgp)
     end
     return datas
+end
+
+function loadstdz(dgpmeta)
+    fpath = only(loaddatapaths("mach_stdz", dgpmeta))
+    mach_stdz = deserialize(fpath)
+    return restore!(serializable(mach_stdz))
 end
 
 """
