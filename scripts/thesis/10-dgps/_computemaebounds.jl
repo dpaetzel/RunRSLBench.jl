@@ -1,13 +1,40 @@
-using ProgressMeter
-using Random
-using RSLModels.Models
-using StatsBase
+using Combinatorics
 using MLJ
+using ProgressMeter
+using RSLModels.Models
+using Random
+using StatsBase
+using TOML
 
 using RunRSLBench.Experiments
 
 function mae(ypred, y)
     return mean(abs.(ypred .- y))
+end
+
+function orderstat(v; α)
+    # Compute order statistic of current batch (don't use `quantile`
+    # for finer control).
+    k = ceil(Int, α * length(v))
+    # Go down one step to make MAE strictly smaller just to be on
+    # the safe side.
+    k_safe = max(1, k - 1)
+    return v[k_safe]
+end
+
+# Past David used different names in the data files. ;_;
+function get_X_y_pred_dgp(data, datacategory)
+    X = getproperty(data, if datacategory == "testdata"
+        :X_test
+    else
+        :X
+    end)
+    y_pred_dgp = getproperty(data, if datacategory == "testdata"
+        :y_test_pred_dgp
+    else
+        :y_pred_dgp
+    end)
+    return (; X, y_pred_dgp)
 end
 
 function mae_lbound(
@@ -27,16 +54,16 @@ function mae_lbound(
     # Preallocate.
     ynew = Vector{eltype(X)}(undef, size(X, 2))
 
-    # Collect data here. `maesall` is the concatenation of all batches
-    # whereas `maes` is the current batch (batches are used to monitor
-    # convergence).
-    maesall = []
+    # Collect data here. `maesprev` is the previous batch (i.e. the
+    # concatenation of all batches) whereas `maes` is the current batch (batches
+    # are used to monitor convergence).
+    maesprev = []
     maes = []
 
     # Number of iterations to run until convergence is checked next.
     nbatch = niter0
 
-    lbound_old = NaN
+    out = NaN
 
     while true
         # Sample a new `y` vector.
@@ -56,37 +83,44 @@ function mae_lbound(
             # In-place sort.
             sort!(maes)
 
-            # Compute order statistic of current batch (don't use `quantile`
-            # for finer control).
-            k = ceil(Int, α * iter)
-            # Go down one step to make MAE strictly smaller just to be on
-            # the safe side.
-            k_safe = max(1, k - 1)
-            lbound = maes[k_safe]
-
-            if isnan(lbound_old)
-                lbound_old = lbound
-            elseif abs(lbound - lbound_old) < ε ||
-                   length(maesall) + iter >= nitermax
-                # Set this to the current value and use that outside the
-                # loop.
-                lbound_old = lbound
-                break
+            # If there is no previous batch yet, the current batch is the first
+            # batch. Start a new batch of the same size.
+            if isempty(maesprev)
+                maesprev = maes
+                maes = []
+                continue
             end
 
-            lbound_old = lbound
-            nbatch *= 2
+            # Sanity check.
+            @assert length(maes) == length(maesprev)
 
-            # Store current batch, start a new batch.
-            append!(maesall, maes)
-            maes = []
+            lboundprev = orderstat(maesprev; α)
+            lbound = orderstat(maes; α)
+            Δ = abs(lbound - lboundprev)
+            if Δ < ε || length(maesprev) + iter >= nitermax
+                out = lbound
+                break
+            else
+                nbatch *= 2
+                @info "Still changes by Δ≈$(round(Δ; sigdigits=2)) ≥ $ε=ε, " *
+                      "increasing sample size by $nbatch"
+
+                # Store current batch, start a new batch.
+                append!(maesprev, maes)
+                # Sorting is very important b/c `orderstat` doesn't sort!
+                sort!(maesprev)
+                maes = []
+
+                # Sanity check.
+                @assert length(maesprev) == nbatch
+            end
         end
 
         if iter > nitermax
             error("did not converge within $nitermax iterations")
         end
     end
-    return lbound_old
+    return out
 end
 
 function doit(; α=0.001, ε=1e-4, niter0=8_000, nitermax=1_000_000, seed=14)
@@ -96,31 +130,74 @@ function doit(; α=0.001, ε=1e-4, niter0=8_000, nitermax=1_000_000, seed=14)
 
     @showprogress for row in eachrow(dfdgps)
         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        # TODO Do this for test data as well
-        datas = loadtrainingdata(dgp, dgpmeta)
-
-        # TODO Do this for all datasets
-        # TODO Do this for all combinations of datasets
-        data = datas[100]
-
         mach_stdz = loadstdz(dgpmeta)
-        out = mae_lbound(
-            rng,
-            dgp,
-            mach_stdz,
-            Matrix(data.X)',
-            data.y_pred_dgp;
-            α,
-            ε,
-            niter0,
-            nitermax,
-        )
 
-        # TODO now store `out`, then do this for datas[101], datas[102], and test
-        # data sets and combinations
+        # Collect results here.
+        lbounds = Dict{String,Dict}()
 
-        Main.@infiltrate
-        error("Infiltrated")
+        for (datacategory, datas) in [
+            ("trainingdata", loadtrainingdata(dgpmeta)),
+            ("testdata", loadtestdata(dgpmeta)),
+        ]
+            lbounds[datacategory] = Dict{String,Float64}()
+
+            # Each individual dataset.
+            @showprogress for key in keys(datas)
+                data = datas[key]
+
+                # Absurd ugliness but what can you do (see comment above
+                # `get_X_y_pred_dgp`).
+                (; X, y_pred_dgp) = get_X_y_pred_dgp(data, datacategory)
+
+                out = mae_lbound(
+                    rng,
+                    dgp,
+                    mach_stdz,
+                    Matrix(X)',
+                    y_pred_dgp;
+                    α,
+                    ε,
+                    niter0,
+                    nitermax,
+                )
+                lbounds[datacategory][string(key)] = out
+            end
+
+            # Combinations of leave-one-dataset-out pooled datasets (this is the
+            # scenario where one is used for training and the others are pooled for
+            # validation).
+            @showprogress for ks in collect(
+                combinations(collect(keys(datas)), length(datas) - 1),
+            )
+                ks = sort(ks)
+
+                # Absurd ugliness but what can you do (see comment above
+                # `get_X_y_pred_dgp`).
+                X_y_pred_dgp =
+                    [get_X_y_pred_dgp(datas[k], datacategory) for k in ks]
+                X = reduce(vcat, [xy.X for xy in X_y_pred_dgp])
+                y_pred_dgp =
+                    reduce(vcat, [xy.y_pred_dgp for xy in X_y_pred_dgp])
+
+                out = mae_lbound(
+                    rng,
+                    dgp,
+                    mach_stdz,
+                    Matrix(X)',
+                    y_pred_dgp;
+                    α,
+                    ε,
+                    niter0,
+                    nitermax,
+                )
+                lbounds[datacategory][join(ks, "∪")] = out
+            end
+        end
+
+        fpath = fpath_maelbounds(dgp, dgpmeta)
+        open(fpath, "w") do io
+            return TOML.print(io, lbounds)
+        end
     end
 
     return nothing

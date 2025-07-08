@@ -31,6 +31,7 @@ export AOG,
     fpath_fpaths,
     fpath_mach_stdz,
     fpath_selection,
+    fpath_maelbounds,
     gendatasets,
     getdgps,
     loadtrainingdata,
@@ -322,6 +323,28 @@ function fpath_fpaths(dgpmeta; git=nothing)
                 git,
             ),
             "jls";
+            connector="__",
+        ),
+    )
+end
+
+function fpath_maelbounds(dgp, dgpmeta; git=nothing)
+    return datadir(
+        "10-dgps",
+        "datasets",
+        savename(
+            "maelbounds",
+            addgit(
+                Dict(
+                    pairs((;
+                        dgpmeta.seeddgp,
+                        gitdgp=dgpmeta.git,
+                        dgpmeta.sha_condset,
+                    )),
+                ),
+                git,
+            ),
+            "toml";
             connector="__",
         ),
     )
