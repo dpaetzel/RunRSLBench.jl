@@ -350,7 +350,7 @@ function runreps(
                 # Do not eval on the training data here to not accidentally
                 # poison metrics by forgetting that during eval.
                 for seed in filter(!=(seedtrain), keys(datas))
-                    X, y, y_pred_dpg = datas[seed]
+                    X, y, y_pred_dgp = datas[seed]
                     let (X, y) = datas[seed]
                         y_pred = MLJ.predict(mach, X)
 
