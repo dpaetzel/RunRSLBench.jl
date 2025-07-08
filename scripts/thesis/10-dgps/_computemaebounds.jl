@@ -110,7 +110,9 @@ function mae_lbound(
             lbound = orderstat(maes; α)
             Δ = abs(lbound - lboundprev)
             if Δ < ε || length(maesprev) + iter >= nitermax
-                out = lbound
+                append!(maesprev, maes)
+                sort!(maesprev)
+                out = orderstat(maesprev; α)
                 break
             else
                 nbatch *= 2
