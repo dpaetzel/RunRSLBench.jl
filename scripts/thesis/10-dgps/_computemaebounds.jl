@@ -123,82 +123,93 @@ function mae_lbound(
     return out
 end
 
-function doit(; α=0.001, ε=1e-4, niter0=8_000, nitermax=1_000_000, seed=14)
-    rng = Random.Xoshiro(seed)
+function _computemaebounds(
+    idxdgp;
+    α=0.001,
+    ε=1e-4,
+    # Note that niter0 is actually half of the minimum number of iterations
+    # performed.
+    niter0=8_000,
+    nitermax=1_024_001,
+)
+    # For reproducibility, compute a seed by multiplying the DGP index by an
+    # arbitrary but then fixed number.
+    rng = Random.Xoshiro(idxdgp * 3813)
 
-    dfdgps, gitdgps = getdgps()
+    (; dgp, dgpmeta) = loaddgp(idxdgp)
+    @info "This is a DX=$(dgpmeta.DX) DGP."
+    mach_stdz = loadstdz(dgpmeta)
 
-    @showprogress for row in eachrow(dfdgps)
-        (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        mach_stdz = loadstdz(dgpmeta)
+    # Collect results here.
+    lbounds = Dict{String,Dict}()
 
-        # Collect results here.
-        lbounds = Dict{String,Dict}()
+    for (datacategory, datas) in [
+        ("trainingdata", loadtrainingdata(dgpmeta)),
+        ("testdata", loadtestdata(dgpmeta)),
+    ]
+        @info "Computing MAE bounds for $datacategory …"
+        lbounds[datacategory] = Dict{String,Float64}()
 
-        for (datacategory, datas) in [
-            ("trainingdata", loadtrainingdata(dgpmeta)),
-            ("testdata", loadtestdata(dgpmeta)),
-        ]
-            lbounds[datacategory] = Dict{String,Float64}()
+        # Each individual dataset.
+        for key in keys(datas)
+            @info "Computing MAE bounds for $datacategory.$key …"
+            data = datas[key]
 
-            # Each individual dataset.
-            @showprogress for key in keys(datas)
-                data = datas[key]
+            # Absurd ugliness but what can you do (see comment above
+            # `get_X_y_pred_dgp`).
+            (; X, y_pred_dgp) = get_X_y_pred_dgp(data, datacategory)
 
-                # Absurd ugliness but what can you do (see comment above
-                # `get_X_y_pred_dgp`).
-                (; X, y_pred_dgp) = get_X_y_pred_dgp(data, datacategory)
-
-                out = mae_lbound(
-                    rng,
-                    dgp,
-                    mach_stdz,
-                    Matrix(X)',
-                    y_pred_dgp;
-                    α,
-                    ε,
-                    niter0,
-                    nitermax,
-                )
-                lbounds[datacategory][string(key)] = out
-            end
-
-            # Combinations of leave-one-dataset-out pooled datasets (this is the
-            # scenario where one is used for training and the others are pooled for
-            # validation).
-            @showprogress for ks in collect(
-                combinations(collect(keys(datas)), length(datas) - 1),
+            out = mae_lbound(
+                rng,
+                dgp,
+                mach_stdz,
+                Matrix(X)',
+                y_pred_dgp;
+                α,
+                ε,
+                niter0,
+                nitermax,
             )
-                ks = sort(ks)
-
-                # Absurd ugliness but what can you do (see comment above
-                # `get_X_y_pred_dgp`).
-                X_y_pred_dgp =
-                    [get_X_y_pred_dgp(datas[k], datacategory) for k in ks]
-                X = reduce(vcat, [xy.X for xy in X_y_pred_dgp])
-                y_pred_dgp =
-                    reduce(vcat, [xy.y_pred_dgp for xy in X_y_pred_dgp])
-
-                out = mae_lbound(
-                    rng,
-                    dgp,
-                    mach_stdz,
-                    Matrix(X)',
-                    y_pred_dgp;
-                    α,
-                    ε,
-                    niter0,
-                    nitermax,
-                )
-                lbounds[datacategory][join(ks, "∪")] = out
-            end
+            lbounds[datacategory][string(key)] = out
         end
 
-        fpath = fpath_maelbounds(dgp, dgpmeta)
-        open(fpath, "w") do io
-            return TOML.print(io, lbounds)
+        # Combinations of leave-one-dataset-out pooled datasets (this is the
+        # scenario where one is used for training and the others are pooled for
+        # validation).
+        for ks in
+            collect(combinations(collect(keys(datas)), length(datas) - 1))
+            ks = sort(ks)
+            label = join(ks, "∪")
+            @info "Computing MAE bounds for $datacategory.$label …"
+
+            # Absurd ugliness but what can you do (see comment above
+            # `get_X_y_pred_dgp`).
+            X_y_pred_dgp =
+                [get_X_y_pred_dgp(datas[k], datacategory) for k in ks]
+            X = reduce(vcat, [xy.X for xy in X_y_pred_dgp])
+            y_pred_dgp = reduce(vcat, [xy.y_pred_dgp for xy in X_y_pred_dgp])
+
+            out = mae_lbound(
+                rng,
+                dgp,
+                mach_stdz,
+                Matrix(X)',
+                y_pred_dgp;
+                α,
+                ε,
+                niter0,
+                nitermax,
+            )
+            lbounds[datacategory][label] = out
         end
+        @info "… done computing MAE bounds for $datacategory."
     end
+
+    fpath = fpath_maelbounds(dgp, dgpmeta)
+    open(fpath, "w") do io
+        return TOML.print(io, lbounds)
+    end
+    @info "Stored MAE bounds to $fpath ."
 
     return nothing
 end
