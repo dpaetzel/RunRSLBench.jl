@@ -154,7 +154,8 @@ function MMI.fit(model::SupRBRegressor, verbosity, X, y)
             # - model=Ridge(alpha=0.01)
             # - matching_type: MatchingFunction =None
             init=PYMeanInit(;
-                model=PYDummyRegressor(; strategy="mean"),
+                # Since MAE is the predictive performance objective, use median.
+                model=PYDummyRegressor(; strategy="median"),
                 fitness=PYVolumeWu(;
                     alpha=model.rule_generation__init__fitness__alpha,
                 ),
