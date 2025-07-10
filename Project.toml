@@ -1,4 +1,5 @@
 name = "RunRSLBench"
+uuid = "daf28ad2-b9fc-4986-bda6-21a1e5e5e3cd"
 authors = ["David Pätzel"]
 version = "1.0.0-DEV"
 
