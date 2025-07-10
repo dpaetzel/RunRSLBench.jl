@@ -87,20 +87,3 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
         ),
     )
 end
-
-"""
-The rate of overall progress that has been made during the last `rate_iters *
-n_iter` measurements.
-
-Note that XCSF does not make a measurement in every iteration since each
-iteration only considers a single datapoint.
-"""
-function convergencescore(
-    ::XCSF,
-    fitresult::XCSFResult,
-    report;
-    rate::Real=0.2,
-)
-    scores = fitresult.pymodel.get_metrics()["train"]
-    return convergencescore(scores; rate=rate)
-end

@@ -18,7 +18,71 @@ using Tables
 
 DT = @load DecisionTreeRegressor pkg = DecisionTree verbosity = 0
 
-export rules, inverse_transform_interval, rsmodel, history
+export convergencescore, rules, inverse_transform_interval, rsmodel, history
+
+"""
+The rate of overall progress that has been made within the last `rate *
+length(scores)` measurements given by `scores`: The absolute difference between
+the final and the `rate * length(scores)`th from last score divided by the
+difference between the largest and smallest scores ever recorded (i.e. the total
+progress).
+
+# Arguments
+
+- `scores::AbstractVector`: The measurements to use to compute the convergence
+  score.
+- `rate::Real=0.2`: Rate in [0, 1] of total measurements to consider (rounded up
+  and at least 1). `0.2` means that the 20% last scores are used.
+"""
+function convergencescore(scores::AbstractVector; rate=0.2)
+    # How many scores to consider, at least 1.
+    niter = max(ceil(Int, rate * length(scores)), 1)
+
+    totalprogress = maximum(scores) - minimum(scores)
+
+    # If no progress was made at all, the score is maximal.
+    if totalprogress == 0
+        return typemax(eltype(scores))
+    else
+        # `abs` is used here in case the `scores` is not monotonous (e.g. the
+        # case for XCSF).
+        return abs(scores[end] - scores[end - niter]) / totalprogress
+    end
+end
+
+convergencescore(::DT, fitresult, report; rate=nothing) = 1.0
+
+convergencescore(::DTRegressor, model, report; rate=nothing) = 1.0
+
+convergencescore(::MGARegressor, fitresult, report; rate::Real=0.2) =
+    convergencescore(report.log_fitness_best; rate=rate)
+
+"""
+The rate of overall progress that has been made during the last `rate_iters *
+n_iter` measurements.
+
+Note that XCSF does not make a measurement in every iteration since each
+iteration only considers a single datapoint.
+"""
+function convergencescore(
+    ::XCSF,
+    fitresult::XCSFResult,
+    report;
+    rate::Real=0.2,
+)
+    scores = fitresult.pymodel.get_metrics()["train"]
+    return convergencescore(scores; rate=rate)
+end
+
+function convergencescore(::SupRB, model::SupRBResult, report; rate::Real=0.2)
+    scores = model.pymodel.logger_.metrics_["elitist_fitness"]
+
+    # The Dict uses Python indexing which starts at 0. Transform to a vector
+    # sorted by keys.
+    scores = get.(Ref(scores), 0:(length(scores) - 1), missing)
+
+    return convergencescore(scores; rate=rate)
+end
 
 function inverse_transform_interval(interval::Intervals.Interval, xmin, xmax)
     # We'd have to convert stuff to the MLJ table format if we wanted to use

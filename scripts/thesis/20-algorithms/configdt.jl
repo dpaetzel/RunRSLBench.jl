@@ -53,5 +53,3 @@ function hpsvary(::Type{DT}, variant, hps_fixed, DX, N)
         ),
     )
 end
-
-convergencescore(::DT, fitresult, report; rate=nothing) = 1.0

@@ -80,5 +80,3 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
         ),
     )
 end
-
-convergencescore(::DTRegressor, model, report; rate=nothing) = 1.0

@@ -43,36 +43,6 @@ function startseed(dict)
     return seeddata_start
 end
 
-"""
-The rate of overall progress that has been made within the last `rate *
-length(scores)` measurements given by `scores`: The absolute difference between
-the final and the `rate * length(scores)`th from last score divided by the
-difference between the largest and smallest scores ever recorded (i.e. the total
-progress).
-
-# Arguments
-
-- `scores::AbstractVector`: The measurements to use to compute the convergence
-  score.
-- `rate::Real=0.2`: Rate in [0, 1] of total measurements to consider (rounded up
-  and at least 1). `0.2` means that the 20% last scores are used.
-"""
-function convergencescore(scores::AbstractVector; rate=0.2)
-    # How many scores to consider, at least 1.
-    niter = max(ceil(Int, rate * length(scores)), 1)
-
-    totalprogress = maximum(scores) - minimum(scores)
-
-    # If no progress was made at all, the score is maximal.
-    if totalprogress == 0
-        return typemax(eltype(scores))
-    else
-        # `abs` is used here in case the `scores` is not monotonous (e.g. the
-        # case for XCSF).
-        return abs(scores[end] - scores[end - niter]) / totalprogress
-    end
-end
-
 function modeltype(alg)
     return if alg == "XCSF"
         XCSF

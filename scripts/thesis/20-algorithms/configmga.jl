@@ -114,6 +114,3 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
         ),
     )
 end
-
-convergencescore(::MGARegressor, fitresult, report; rate::Real=0.2) =
-    convergencescore(report.log_fitness_best; rate=rate)

@@ -46,16 +46,6 @@ function hpsvary(::Type{SupRB}, variant, hps_fixed, DX, N)
     )
 end
 
-function convergencescore(::SupRB, model::SupRBResult, report; rate::Real=0.2)
-    scores = model.pymodel.logger_.metrics_["elitist_fitness"]
-
-    # The Dict uses Python indexing which starts at 0. Transform to a vector
-    # sorted by keys.
-    scores = get.(Ref(scores), 0:(length(scores) - 1), missing)
-
-    return convergencescore(scores; rate=rate)
-end
-
 function getmetrics(::SupRB, model::SupRBResult)
     metrics = model.pymodel.logger_.metrics_
 
