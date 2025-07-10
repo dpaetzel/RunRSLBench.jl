@@ -99,7 +99,6 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
         hps_vary=merge(
             (;
                 init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
-                # TODO Deduplicate branches using `merge(…)`
                 # 32 is popsize. `rate_mut=1` means on average mutate one bound
                 # per rule (per rule set in the population). 1/32 means one
                 # bound within the entire population of rule sets.

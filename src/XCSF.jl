@@ -178,7 +178,6 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         # Trials to wait before starting to monitor improvement.
         start_from=0,
         # Whether to display when an action is taken.
-        # TODO Disable this, for debugging only
         verbose=verbosity >= 10,
     )
 
