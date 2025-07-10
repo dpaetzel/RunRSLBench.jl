@@ -156,6 +156,10 @@ function _computemaebounds(
     ε=1e-4,
     niter0=8_000,
     nitermax=1_024_001,
+    # Git commit to copy results from if they exist instead of recomputing from
+    # scratch.
+    # "3971bbdebbd396bc46d8bfb7083367bbb372d0fe-dirty"
+    reusegit=nothing,
 )
     # For reproducibility, compute a seed by multiplying the DGP index by an
     # arbitrary but then fixed number.
@@ -164,6 +168,19 @@ function _computemaebounds(
     (; dgp, dgpmeta) = loaddgp(idxdgp)
     @info "This is a DX=$(dgpmeta.DX) DGP."
     mach_stdz = loadstdz(dgpmeta)
+
+    # Final results will be stored in this file.
+    fpath = fpath_maelbounds(dgp, dgpmeta)
+
+    if !isnothing(reusegit)
+        fpath_reuse = fpath_maelbounds(dgp, dgpmeta; git=reusegit)
+        if isfile(fpath_reuse)
+            @info "Skipping $idxdgp, copying existing $fpath_reuse to $fpath …"
+            cp(fpath_reuse, fpath)
+            @info "Copied."
+            return nothing
+        end
+    end
 
     # Collect results here.
     lbounds = Dict{String,Dict}()
@@ -230,7 +247,6 @@ function _computemaebounds(
         @info "… done computing MAE bounds for $datacategory."
     end
 
-    fpath = fpath_maelbounds(dgp, dgpmeta)
     open(fpath, "w") do io
         return TOML.print(io, lbounds)
     end
