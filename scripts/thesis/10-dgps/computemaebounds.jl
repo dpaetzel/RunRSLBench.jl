@@ -10,7 +10,7 @@ include("_computemaebounds.jl")
   computing from scratch.
 """
 @main function computemaebounds(idxdgp::Int, reusegit::String)
-    _computemaebounds(idxdgp)
+    _computemaebounds(idxdgp; reusegit=reusegit == "" ? nothing : reusegit)
 
     return 0
 end
