@@ -289,7 +289,7 @@ function runreps(
                 @info "Logged nrules_nondefault=$nrules_nondefault."
 
                 rprt = report(mach)
-                convscore = convergencescore(model, fitresult, rprt)
+                convscore = convergencescore(fitresult, rprt)
                 logmetric(mlf, mlfrun, "convscore", convscore)
                 @info "Logged convscore=$convscore."
 

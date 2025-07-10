@@ -50,11 +50,9 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     end
 end
 
-convergencescore(::DT, fitresult, report; rate=nothing) = 1.0
+convergencescore(fitresult, report; rate=nothing) = 1.0
 
-convergencescore(::DTRegressor, model, report; rate=nothing) = 1.0
-
-convergencescore(::MGARegressor, fitresult, report; rate::Real=0.2) =
+convergencescore(fitresult::GAResult, report; rate::Real=0.2) =
     convergencescore(report.log_fitness_best; rate=rate)
 
 """
@@ -64,17 +62,12 @@ n_iter` measurements.
 Note that XCSF does not make a measurement in every iteration since each
 iteration only considers a single datapoint.
 """
-function convergencescore(
-    ::XCSF,
-    fitresult::XCSFResult,
-    report;
-    rate::Real=0.2,
-)
+function convergencescore(fitresult::XCSFResult, report; rate::Real=0.2)
     scores = fitresult.pymodel.get_metrics()["train"]
     return convergencescore(scores; rate=rate)
 end
 
-function convergencescore(::SupRB, model::SupRBResult, report; rate::Real=0.2)
+function convergencescore(model::SupRBResult, report; rate::Real=0.2)
     scores = model.pymodel.logger_.metrics_["elitist_fitness"]
 
     # The Dict uses Python indexing which starts at 0. Transform to a vector
