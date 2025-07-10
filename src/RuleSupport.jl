@@ -631,7 +631,7 @@ function rsmodel(
     )
 end
 
-rsmodel(fitresult; kwargs...) = rsmodel(Float32, fitresult; kwargs...)
+rsmodel(fitresult; kwargs...) = rsmodel(Float64, fitresult; kwargs...)
 
 function history(fitresult::DTResult, report, X, y, dgp)
     nnodesmaxmax = fitresult.pymodel_unpruned.tree_.node_count
@@ -737,7 +737,7 @@ function history(fitresult::SupRBResult, report, X, y, dgp)
 
     models = Dict([
         k => rsmodel(
-            Float32,
+            Float64,
             fitresult.pymodel.pool_,
             v;
             xmin=dgp.x_min,
