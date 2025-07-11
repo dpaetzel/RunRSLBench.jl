@@ -49,11 +49,18 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         n_iter_earlystop=50,
         # init=:rejection means we only have to configure:
         # `size_pop, rate_max_per_k, length_min, length_max, rate_coverage_min,
-        # x_min, x_max`.
+        # x_min, x_max, mean_beta_min, mean_beta_max, rate_var_beta_min,
+        # rate_var_beta_max`.
         init=:rejection,
         init_rate_max_per_k=0.1,
         init_length_min=1,
         init_length_max=32,
+        # These seem to me to be sensible defaults but they should probably
+        # count as informed (albeit that informedness may not help much).
+        init_mean_beta_min=0.01,
+        init_mean_beta_max=0.99,
+        init_rate_var_beta_min=0.0,
+        init_rate_var_beta_max=1.0,
         # Mutation.
         mutate_p_add=mutate_p_addrm,
         mutate_p_rm=mutate_p_addrm,

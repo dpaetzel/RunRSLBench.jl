@@ -1861,7 +1861,7 @@ version = "0.3.14"
 
 [[deps.MGARegressors]]
 deps = ["AutoHashEquals", "Combinatorics", "DataFrames", "DataStructures", "Distributions", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
-git-tree-sha1 = "941abb8f3d839d2d43cf2bba24bcb96902386a92"
+git-tree-sha1 = "171e5a6a1899711788b0bf78292258a872beff92"
 repo-rev = "main"
 repo-url = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
