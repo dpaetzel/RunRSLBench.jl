@@ -248,7 +248,7 @@ function runreps(
 
                 # Transform final model for analysis.
                 rsm =
-                    rsmodel(Float32, fitresult; xmin=dgp.x_min, xmax=dgp.x_max)
+                    rsmodel(Float64, fitresult; xmin=dgp.x_min, xmax=dgp.x_max)
                 # idx_nondefault =
                 #     findall(lomo -> !lomo.isdefault, rsm.local_models)
                 nrules_default = count(getfield.(rsm.local_models, :isdefault))
