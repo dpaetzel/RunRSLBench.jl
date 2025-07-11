@@ -311,10 +311,7 @@ function runreps(
                 end
 
                 df_train_pred = DataFrame()
-                @warn "Should evaluate on the training data and mark that metric accordingly"
-                # Do not eval on the training data here to not accidentally
-                # poison metrics by forgetting that during eval.
-                for seed in filter(!=(seedtrain), keys(datas))
+                for seed in keys(datas)
                     X, y, y_pred_dgp = datas[seed]
                     let (X, y) = datas[seed]
                         y_pred = MLJ.predict(mach, X)
@@ -331,24 +328,28 @@ function runreps(
                         colname = Symbol("seed_$seed")
                         df_train_pred[!, colname] = y_pred
 
+                        # Clearly mark eval on training data to not accidentally
+                        # poison metrics by forgetting that during eval.
+                        prefix = seed == seedtrain ? "train." : ""
+
                         # Log absolute error statistics.
                         absolute_error = abs.(y - y_pred)
                         statistics = Dict(
-                            "absolute_error.mean.$seed" =>
+                            (prefix * "absolute_error.mean.$seed") =>
                                 mean(absolute_error),
-                            "absolute_error.perc.1.$seed" =>
+                            (prefix * "absolute_error.perc.1.$seed") =>
                                 percentile(absolute_error, 1),
-                            "absolute_error.perc.10.$seed" =>
+                            (prefix * "absolute_error.perc.10.$seed") =>
                                 percentile(absolute_error, 10),
-                            "absolute_error.perc.25.$seed" =>
+                            (prefix * "absolute_error.perc.25.$seed") =>
                                 percentile(absolute_error, 25),
-                            "absolute_error.perc.50.$seed" =>
+                            (prefix * "absolute_error.perc.50.$seed") =>
                                 percentile(absolute_error, 50),
-                            "absolute_error.perc.75.$seed" =>
+                            (prefix * "absolute_error.perc.75.$seed") =>
                                 percentile(absolute_error, 75),
-                            "absolute_error.perc.90.$seed" =>
+                            (prefix * "absolute_error.perc.90.$seed") =>
                                 percentile(absolute_error, 90),
-                            "absolute_error.perc.99.$seed" =>
+                            (prefix * "absolute_error.perc.99.$seed") =>
                                 percentile(absolute_error, 99),
                         )
                         for (key, val) in pairs(statistics)
