@@ -49,3 +49,27 @@ end
 #         # @infiltrate
 #     end
 # end
+
+using Test
+using Random
+using StatsBase
+using RSLModels.Models: output_mean, draw_model
+using RunRSLBench.Compaction
+
+@testset "Compaction running means of AEs are correct" begin
+    rng = Random.Xoshiro(35843248)
+    dim = 5
+    N = 2^dim * 128
+    X = rand(rng, dim, N)
+    y = rand(rng, N)
+
+    for transform in [identity, y -> 2 .* y]
+        model_orig = draw_model(dim; remove_final_fully_overlapped=false)
+
+        (; model, mae_orig, mae_new) = compact(model_orig, X, y; transform)
+
+        ypred_check = transform(output_mean(model, X))
+        mae_new_check = mean(abs.(y .- ypred_check))
+        @test mae_new ≈ mae_new_check
+    end
+end
