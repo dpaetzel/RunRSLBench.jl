@@ -168,6 +168,11 @@ function compact(
         idx_notk_best = []
         idx_match_best = []
 
+        # Never try to remove the last remaining rule.
+        if length(model.conditions) <= 1
+            break
+        end
+
         # Scan all remaining, non-default rules.
         for k in eachindex(model.conditions)
             # Skip if rule was already pruned or is default.
