@@ -26,36 +26,30 @@ const PYDefaultLogger = PyNULL()
 
 function __init__()
     # TODO Consider to use SupRBWrapper so I don't have to do all this?
-    copy!(PYSupRB, pyimport("suprb")["SupRB"])
-    copy!(PYES1xLambda, pyimport("suprb.optimizer.rule.es")["ES1xLambda"])
+    copy!(PYSupRB, pyimport("suprb")."SupRB")
+    copy!(PYES1xLambda, pyimport("suprb.optimizer.rule.es")."ES1xLambda")
     copy!(
         PYGeneticAlgorithm,
-        pyimport("suprb.optimizer.solution.ga")["GeneticAlgorithm"],
+        pyimport("suprb.optimizer.solution.ga")."GeneticAlgorithm",
     )
     copy!(
         PYHalfNormIncrease,
-        pyimport("suprb.optimizer.rule.mutation")["HalfnormIncrease"],
+        pyimport("suprb.optimizer.rule.mutation")."HalfnormIncrease",
     )
-    copy!(PYMeanInit, pyimport("suprb.rule.initialization")["MeanInit"])
-    copy!(PYVolumeWu, pyimport("suprb.rule.fitness")["VolumeWu"])
+    copy!(PYMeanInit, pyimport("suprb.rule.initialization")."MeanInit")
+    copy!(PYVolumeWu, pyimport("suprb.rule.fitness")."VolumeWu")
     copy!(
         PYBitFlips,
-        pyimport("suprb.optimizer.solution.ga.mutation")["BitFlips"],
+        pyimport("suprb.optimizer.solution.ga.mutation")."BitFlips",
     )
-    copy!(
-        PYNPoint,
-        pyimport("suprb.optimizer.solution.ga.crossover")["NPoint"],
-    )
+    copy!(PYNPoint, pyimport("suprb.optimizer.solution.ga.crossover")."NPoint")
     copy!(
         PYUniform,
-        pyimport("suprb.optimizer.solution.ga.crossover")["Uniform"],
+        pyimport("suprb.optimizer.solution.ga.crossover")."Uniform",
     )
-    copy!(
-        PYRandomInit,
-        pyimport("suprb.solution.initialization")["RandomInit"],
-    )
-    copy!(PYDummyRegressor, pyimport("sklearn.dummy")["DummyRegressor"])
-    copy!(PYDefaultLogger, pyimport("suprb.logging.default")["DefaultLogger"])
+    copy!(PYRandomInit, pyimport("suprb.solution.initialization")."RandomInit")
+    copy!(PYDummyRegressor, pyimport("sklearn.dummy")."DummyRegressor")
+    copy!(PYDefaultLogger, pyimport("suprb.logging.default")."DefaultLogger")
     return nothing
 end
 

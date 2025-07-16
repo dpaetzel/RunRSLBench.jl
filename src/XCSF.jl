@@ -13,9 +13,9 @@ const PYEarlyStoppingCallback = PyNULL()
 const PYSnapshotCallback = PyNULL()
 
 function __init__()
-    copy!(PYXCSF, pyimport("xcsf")["XCS"])
-    copy!(PYEarlyStoppingCallback, pyimport("xcsf")["EarlyStoppingCallback"])
-    copy!(PYSnapshotCallback, pyimport("xcsf")["SnapshotCallback"])
+    copy!(PYXCSF, pyimport("xcsf")."XCS")
+    copy!(PYEarlyStoppingCallback, pyimport("xcsf")."EarlyStoppingCallback")
+    copy!(PYSnapshotCallback, pyimport("xcsf")."SnapshotCallback")
     return nothing
 end
 

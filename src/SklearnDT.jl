@@ -15,7 +15,7 @@ export DTRegressor, DTResult
 const PYDT = PyNULL()
 
 function __init__()
-    copy!(PYDT, pyimport("sklearn.tree")["DecisionTreeRegressor"])
+    copy!(PYDT, pyimport("sklearn.tree")."DecisionTreeRegressor")
     return nothing
 end
 
