@@ -80,6 +80,11 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     x_max::Float64 = 1.1
     # RNG.
     rng::Union{AbstractRNG,Integer} = Random.GLOBAL_RNG
+    # Population file to seed the population with.
+    population_file::Union{String,Nothing} = nothing
+    # If population file is given, whether to fit on the given data after
+    # copying the population from the file.
+    forcefit::Bool = false
     # Number of snapshots to take of XCSF's population and return in the report.
     # Whenever a snapshot is taken, early stopping is considered as well.
     n_snapshots::Int = 100::(_ >= 0)
@@ -155,6 +160,12 @@ function topymodel(model, DX)
         ),
         # TODO Support more than just constant models
         prediction=Dict("type" => "constant"),
+        # `population_file=nothing` seems to throw an error so we rather just
+        # not provide the param at all if it is `nothing`.
+        (
+            !isnothing(model.population_file) ?
+            (; population_file=model.population_file) : (;)
+        )...,
     )
 
     return pymodel
@@ -164,6 +175,17 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     X = Tables.matrix(X)
     N, DX = size(X)
 
+    pymodel = topymodel(model, DX)
+
+    if !isnothing(model.population_file) && !model.forcefit
+        @warn "population_file was supplied and forcefit==false, " *
+              "skipping data processing"
+        fitresult = XCSFResult(pymodel)
+        cache = nothing
+        report = (;)
+        return (; fitresult, cache, report)
+    end
+
     # Note that we have to copy the data here once because the XCSF C library
     # requires arrays to be C contiguous but Julia provides Python with F
     # contiguous arrays (they are marked as such and NumPy alone would be fine
@@ -172,8 +194,6 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     X = PyReverseDims(copy(X'))
     # Note that y does not have to transformed because we always assume it to be
     # a vector and not a matrix.
-
-    pymodel = topymodel(model, DX)
 
     n_trials_per_epoch = pymodel.get_params()["perf_trials"]
 
