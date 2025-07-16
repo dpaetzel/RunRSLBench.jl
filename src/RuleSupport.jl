@@ -436,7 +436,8 @@ end
 
 """
 From the given condition set and predictions, build a `RSLModels.Models.Model`
-with number type `T`. Local models will have variance 0.
+with number type `T`. Assume a point-estimation model, i.e. *local models will
+have variance 0.*
 """
 function rsmodel(
     ::Type{T},
@@ -468,6 +469,9 @@ function rsmodel(
         push!(condset, allmatch)
         # Assume that data is standardized and the default rule predicts the
         # data mean (which is 0 for standardized data).
+        #
+        # Note that the variance is set to 0 here; this corresponds to assuming
+        # a point-estimation model.
         #
         # TODO Consider to improve this by taking mean of only the data that
         # the default rule makes predictions for (i.e. mean({y | (x, y), x
@@ -587,7 +591,9 @@ function rsmodel(
             lower = center - spread
             upper = center + spread
         else
-            error("bounds_ only exists for hyperrectangular CSR conditions")
+            error(
+                "rsmodel only implemented for hyperrectangular CSR conditions",
+            )
         end
 
         pred = only(rule["prediction"]["prediction"])
@@ -760,8 +766,11 @@ function _intdicttovec(dict)
 end
 
 """
+    rsmodel(::Type{T}, fitresult::GAResult{T}; xmin=nothing, xmax=nothing)
+
 For now, this does not convert number types but assumes that the `fitresult`
-already uses `T` as its underlying type.
+already uses `T` as its underlying type. Also, `xmin` and `xmax` are ignored and
+the ones of the `fitresult`s used.
 """
 rsmodel(
     ::Type{T},
