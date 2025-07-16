@@ -92,6 +92,16 @@ mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     Xmat = Tables.matrix(X)
     N, DX = size(Xmat)
+
+    # Note that we have to copy the data here once because the XCSF C library
+    # requires arrays to be C contiguous but Julia provides Python with F
+    # contiguous arrays (they are marked as such and NumPy alone would be fine
+    # with it but not so the XCSF C library as of 2025-07-16, see
+    # https://github.com/xcsf-dev/xcsf/issues/198).
+    Xmat = PyReverseDims(copy(Xmat'))
+    # Note that y does not have to transformed because we always assume it to be
+    # a vector and not a matrix.
+
     # We assess performance and take model snapshots `model.n_snapshots` times
     # during training (relevant for Early Stopping). If more assessments than
     # trials are requested, we simply make one assessment per trial.
@@ -237,9 +247,16 @@ end
 
 function MMI.predict(model::XCSFRegressor, fitresult, Xnew)
     Xnewmat = Tables.matrix(Xnew)
-    # Note that similar to score(), if the match set is empty for a given
-    # sample, the prediction will be set to zeros.
-    yhat = fitresult.pymodel.predict(Xnewmat)
+    # Note that we have to copy the data here once because the XCSF C library
+    # requires arrays to be C contiguous but Julia provides Python with F
+    # contiguous arrays (they are marked as such and NumPy alone would be fine
+    # with it but not so the XCSF C library as of 2025-07-16, see
+    # https://github.com/xcsf-dev/xcsf/issues/198).
+    #
+    # Note further that similar to score(), if the match set is empty for a
+    # given sample, the prediction will be set to zeros.
+    yhat =
+        fitresult.pymodel.predict(PyReverseDims(copy(Xnewmat')); cover=[0.0])
     return vec(yhat)
 end
 

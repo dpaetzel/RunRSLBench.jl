@@ -480,7 +480,7 @@ function rsmodel(
         push!(lomos, lomo_defrule)
     end
 
-    return Models.Model{T}(condset, lomos)
+    return Models.Model{T}(condset, lomos; x_min=xmin, x_max=xmax)
 end
 
 function rsmodel(

@@ -73,3 +73,30 @@ using RunRSLBench.Compaction
         @test mae_new ≈ mae_new_check
     end
 end
+
+@testset "RuleSupport for XCSF works" begin
+    # Note that this also tests whether array contiguity is handled correctly
+    # when giving data to XCSF, see note in XCSF's MLJ.predict definition.
+    let N = 1000,
+        DX = 2,
+        X = rand(N, DX),
+        X = DataFrame(X, :auto),
+        y = randn(N)
+
+        model = XCSFRegressor(;
+            max_trials=10,
+            rng=Random.Xoshiro(12341248787),
+            pop_size=10,
+        )
+        mach = MLJ.machine(model, X, y)
+        MLJ.fit!(mach; verbosity=0)
+        fitresult = MLJ.fitted_params(mach)
+
+        rsm = rsmodel(Float64, fitresult; xmin=model.x_min, xmax=model.x_max)
+
+        y_rsm = output_mean(rsm, Tables.matrix(X)')
+        y_mach = MLJ.predict(mach, X)
+
+        @test all(y_rsm .≈ y_mach)
+    end
+end
