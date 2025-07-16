@@ -17,8 +17,8 @@ using RunRSLBench.XCSF
     for model in [
         DTRegressor(; ccp_alpha=0.5, max_depth=4),
         SupRBRegressor(; n_iter=1),
-        XCSFRegressor(; max_trials=1),
-        # MGARegressor(; n_iter=1, init=:rejection),
+        XCSFRegressor(; max_trials=2),
+        MGARegressor(; n_iter=3, init=:rejection),
     ]
         mach = MLJ.machine(model, X, y)
         MLJ.fit!(mach)
