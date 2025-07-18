@@ -89,19 +89,7 @@ end
 mkrng(rng::Random.AbstractRNG) = rng
 mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 
-function MMI.fit(model::XCSFRegressor, verbosity, X, y)
-    Xmat = Tables.matrix(X)
-    N, DX = size(Xmat)
-
-    # Note that we have to copy the data here once because the XCSF C library
-    # requires arrays to be C contiguous but Julia provides Python with F
-    # contiguous arrays (they are marked as such and NumPy alone would be fine
-    # with it but not so the XCSF C library as of 2025-07-16, see
-    # https://github.com/xcsf-dev/xcsf/issues/198).
-    Xmat = PyReverseDims(copy(Xmat'))
-    # Note that y does not have to transformed because we always assume it to be
-    # a vector and not a matrix.
-
+function topymodel(model, DX)
     # We assess performance and take model snapshots `model.n_snapshots` times
     # during training (relevant for Early Stopping). If more assessments than
     # trials are requested, we simply make one assessment per trial.
@@ -169,6 +157,26 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
         prediction=Dict("type" => "constant"),
     )
 
+    return pymodel
+end
+
+function MMI.fit(model::XCSFRegressor, verbosity, X, y)
+    X = Tables.matrix(X)
+    N, DX = size(X)
+
+    # Note that we have to copy the data here once because the XCSF C library
+    # requires arrays to be C contiguous but Julia provides Python with F
+    # contiguous arrays (they are marked as such and NumPy alone would be fine
+    # with it but not so the XCSF C library as of 2025-07-16, see
+    # https://github.com/xcsf-dev/xcsf/issues/198).
+    X = PyReverseDims(copy(X'))
+    # Note that y does not have to transformed because we always assume it to be
+    # a vector and not a matrix.
+
+    pymodel = topymodel(model, DX)
+
+    n_trials_per_epoch = pymodel.get_params()["perf_trials"]
+
     earlystoppingcallback = PYEarlyStoppingCallback(;
         # Which metric to monitor: {"train", "val"}. We simply monitor
         # train because we do not train-val split for now.
@@ -199,7 +207,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
                 verbose=false,
             )
             pymodel.fit(
-                Xmat,
+                X,
                 y;
                 verbose=true,
                 # earlystoppingcallback,
