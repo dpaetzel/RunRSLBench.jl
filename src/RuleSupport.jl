@@ -460,12 +460,8 @@ function rsmodel(
 
     if add_defrule
         dx = dimensions(first(condset))
-        allmatch = Intervals.Interval(
-            fill(xmin, dx),
-            fill(xmax, dx);
-            lopen=falses(dx),
-            uopen=falses(dx),
-        )
+        allmatch =
+            Intervals.maxgeneral(dx, T; isdefault=true, x_min=xmin, x_max=xmax)
         push!(condset, allmatch)
         # Assume that data is standardized and the default rule predicts the
         # data mean (which is 0 for standardized data).
