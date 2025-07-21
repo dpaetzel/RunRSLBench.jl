@@ -63,7 +63,14 @@ Note that XCSF does not make a measurement in every iteration since each
 iteration only considers a single datapoint.
 """
 function convergencescore(fitresult::XCSFResult, report; rate::Real=0.2)
-    scores = fitresult.pymodel.get_metrics()["train"]
+    # Note that the pruning step is not included here—and as of now *can not* be
+    # by just changing this to pymodel_pruned because the internal metrics are
+    # not recomputed. Would somehow have to run for the right amount of batches
+    # (1 epoch?) with a frozen pop to include the pruning step as the final data
+    # point.
+    pymodel = fitresult.pymodel_unpruned
+
+    scores = pymodel.get_metrics()["train"]
     return convergencescore(scores; rate=rate)
 end
 
@@ -561,24 +568,35 @@ function rsmodel(
     fitresult::XCSFResult;
     xmin::T,
     xmax::T,
+    unpruned=false,
 ) where {T<:Real}
-    return_condition = true
-    return_action = true
-    return_prediction = true
-    json_pop = fitresult.pymodel.json(
-        return_condition,
-        return_action,
-        return_prediction,
-    )
-    rules_ = JSON.parse(json_pop)["classifiers"]
+    pymodel = if unpruned
+        fitresult.pymodel_unpruned
+    elseif ismissing(fitresult.pymodel_pruned)
+        @warn "Despite pruned model transformation requested transforming " *
+              "unpruned model since pruned model is missing"
+        fitresult.pymodel_unpruned
+    else
+        fitresult.pymodel_pruned
+    end
 
-    lowers = Vector{Vector{Float64}}(undef, length(rules_))
-    uppers = Vector{Vector{Float64}}(undef, length(rules_))
-    preds = Vector{Float64}(undef, length(rules_))
-    coefsmix = Vector{Float64}(undef, length(rules_))
+    rules_ = XCSF.parsepop(pymodel)
+    return rsmodel(T, rules_; xmin, xmax)
+end
 
-    for idx in eachindex(rules_)
-        rule = rules_[idx]
+function rsmodel(
+    ::Type{T},
+    rules::AbstractVector;
+    xmin::T,
+    xmax::T,
+) where {T<:Real}
+    lowers = Vector{Vector{Float64}}(undef, length(rules))
+    uppers = Vector{Vector{Float64}}(undef, length(rules))
+    preds = Vector{Float64}(undef, length(rules))
+    coefsmix = Vector{Float64}(undef, length(rules))
+
+    for idx in eachindex(rules)
+        rule = rules[idx]
         cond = rule["condition"]
 
         if cond["type"] == "hyperrectangle_csr"
@@ -696,7 +714,15 @@ function history(models::AbstractDict, X, y, dgp)
     return (; diss=disss, mae=maes, rmse=rmses, nrules)
 end
 
+"""
+    history(fitresult::XCSFResult, report, X, y, dgp)
+
+Note that the pruning/compaction step is not included in the history, because
+pruning does neither recompute internal metrics nor add snapshots.
+"""
 function history(fitresult::XCSFResult, report, X, y, dgp)
+    pymodel = fitresult.pymodel_unpruned
+
     models = Dict([
         k => rsmodel(v; xmin=dgp.x_min, xmax=dgp.x_max) for
         (k, v) in pairs(report.snapshots)
@@ -706,13 +732,13 @@ function history(fitresult::XCSFResult, report, X, y, dgp)
         hstry,
         [
             Symbol("internal.$key") =>
-                Dict(fitresult.pymodel.get_metrics()["trials"] .=> value)
-            for (key, value) in pairs(
+                Dict(pymodel.get_metrics()["trials"] .=> value) for
+            (key, value) in pairs(
                 filter(
                     # No need to log the `trials` field as its own metric, it
                     # just describes when the other measurements where made.
                     kv -> (kv.first != "trials"),
-                    fitresult.pymodel.get_metrics(),
+                    pymodel.get_metrics(),
                 ),
             )
         ],

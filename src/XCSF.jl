@@ -1,9 +1,11 @@
 module XCSF
 
+using JSON
 using MLJModelInterface: MLJModelInterface
 const MMI = MLJModelInterface
 using PyCall
 using Random
+using StatsBase
 using Tables
 
 export XCSFRegressor, XCSFResult
@@ -20,7 +22,8 @@ function __init__()
 end
 
 struct XCSFResult
-    pymodel
+    pymodel_unpruned::PyObject
+    pymodel_pruned::PyObject
 end
 
 # Defines the XCSF struct, a clean! method and a keyword constructor.
@@ -88,99 +91,116 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     # Number of snapshots to take of XCSF's population and return in the report.
     # Whenever a snapshot is taken, early stopping is considered as well.
     n_snapshots::Int = 100::(_ >= 0)
+    # Parameters for the fast pruning filter.
+    # Fast pruning threshold will be this times 1/beta.
+    fastprune_threshold_factor::Int = 1.0
+    # Hardcoded for now to not overcomplicate HPO.
+    # fastprune_field::String = "experience"
+    # How many models to evaluate at the very most during fast pruning.
+    fastprune_max_evals::Int = 4
 end
 
 # https://github.com/JuliaAI/DecisionTree.jl/blob/8d565b562887f081c5076496b610dbea4c56dca9/src/DecisionTree.jl#L158
 mkrng(rng::Random.AbstractRNG) = rng
 mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 
-function topymodel(model, DX)
-    # We assess performance and take model snapshots `model.n_snapshots` times
+"""
+`kwargs` can be used to overwrite parameters of `model`.
+"""
+function topymodel(config, DX; kwargs...)
+    # We assess performance and take model snapshots `config.n_snapshots` times
     # during training (relevant for Early Stopping). If more assessments than
     # trials are requested, we simply make one assessment per trial.
-    n_trials_per_epoch =
-        Int(ceil(model.max_trials / min(model.n_snapshots, model.max_trials)))
-
-    # TODO Add remaining relevant parameters here
-    pymodel = PYXCSF(;
-        x_dim=DX,
-        y_dim=1,
-        # 1 for supervised learning.
-        n_actions=1,
-        # We parallelize on another level.
-        omp_num_threads=1,
-        # Since I'm not sure right now how RNGs interact from Julia to Python/C,
-        # we'll simply use a seed here. This is the range of allowed NumPy
-        # legacy RNG seeds.
-        random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
-        pop_init=model.pop_init,
-        max_trials=model.max_trials,
-        perf_trials=n_trials_per_epoch,
-        pop_size=model.pop_size,
-        set_subsumption=model.set_subsumption,
-        theta_sub=model.theta_sub,
-        loss_func=model.loss_func,
-        e0=model.e0,
-        alpha=model.alpha,
-        nu=model.nu,
-        beta=model.beta,
-        delta=model.delta,
-        theta_del=model.theta_del,
-        init_fitness=model.init_fitness,
-        init_error=model.init_error,
-        # Number of trials since its creation that a rule must match at least 1
-        # input or be deleted. We disable this feature.
-        m_probation=model.max_trials + 1000,
-        # Rules should retain state across trials.
-        stateful=true,
-        # If enabled and overall system error is below e0, the largest of 2
-        # roulette spins is deleted.
-        compaction=false,
-        ea=Dict(
-            "select_type" => model.ea_select_type,
-            "select_size" => model.ea_select_size,
-            "theta_ea" => model.ea_theta_ea,
-            "lambda" => model.ea_lambda,
-            "p_crossover" => model.ea_p_crossover,
-            "err_reduc" => model.ea_err_reduc,
-            "fit_reduc" => model.ea_fit_reduc,
-            "subsumption" => model.ea_subsumption,
-            "pred_reset" => model.ea_pred_reset,
-        ),
-        # Supervised learning requires `"integer"` here.
-        action=Dict("type" => "integer"),
-        condition=Dict(
-            "type" => "hyperrectangle_csr",
-            "args" => Dict(
-                "eta" => 0.0,
-                "min" => model.x_min,
-                "max" => model.x_max,
-                "spread_min" => model.condition_spread_min,
-            ),
-        ),
-        # TODO Support more than just constant models
-        prediction=Dict("type" => "constant"),
-        # `population_file=nothing` seems to throw an error so we rather just
-        # not provide the param at all if it is `nothing`.
-        (
-            !isnothing(model.population_file) ?
-            (; population_file=model.population_file) : (;)
-        )...,
+    n_trials_per_epoch = Int(
+        ceil(config.max_trials / min(config.n_snapshots, config.max_trials)),
     )
+
+    kwargs = merge(
+        (;
+            x_dim=DX,
+            y_dim=1,
+            # 1 for supervised learning.
+            n_actions=1,
+            # We parallelize on another level.
+            omp_num_threads=1,
+            # Since I'm not sure right now how RNGs interact from Julia to Python/C,
+            # we'll simply use a seed here. This is the range of allowed NumPy
+            # legacy RNG seeds.
+            random_state=rand(mkrng(config.rng), 0:(2^32 - 1)),
+            pop_init=config.pop_init,
+            # max_trials=config.max_trials,
+            max_trials=100000,
+            perf_trials=n_trials_per_epoch,
+            pop_size=config.pop_size,
+            set_subsumption=config.set_subsumption,
+            theta_sub=config.theta_sub,
+            loss_func=config.loss_func,
+            e0=config.e0,
+            alpha=config.alpha,
+            nu=config.nu,
+            beta=config.beta,
+            delta=config.delta,
+            theta_del=config.theta_del,
+            init_fitness=config.init_fitness,
+            init_error=config.init_error,
+            # Number of trials since its creation that a rule must match at least 1
+            # input or be deleted. We disable this feature.
+            m_probation=config.max_trials + 1000,
+            # Rules should retain state across trials.
+            stateful=true,
+            # If enabled and overall system error is below e0, the largest of 2
+            # roulette spins is deleted.
+            compaction=false,
+            ea=Dict(
+                "select_type" => config.ea_select_type,
+                "select_size" => config.ea_select_size,
+                "theta_ea" => config.ea_theta_ea,
+                "lambda" => config.ea_lambda,
+                "p_crossover" => config.ea_p_crossover,
+                "err_reduc" => config.ea_err_reduc,
+                "fit_reduc" => config.ea_fit_reduc,
+                "subsumption" => config.ea_subsumption,
+                "pred_reset" => config.ea_pred_reset,
+            ),
+            # Supervised learning requires `"integer"` here.
+            action=Dict("type" => "integer"),
+            condition=Dict(
+                "type" => "hyperrectangle_csr",
+                "args" => Dict(
+                    "eta" => 0.0,
+                    "min" => config.x_min,
+                    "max" => config.x_max,
+                    "spread_min" => config.condition_spread_min,
+                ),
+            ),
+            # TODO Support more than just constant models
+            prediction=Dict("type" => "constant"),
+            # `population_file=nothing` seems to throw an error so we rather just
+            # not provide the param at all if it is `nothing`.
+            (
+                !isnothing(config.population_file) ?
+                (; population_file=config.population_file) : (;)
+            )...,
+        ),
+        # Make kwargs have precedence.
+        NamedTuple(kwargs),
+    )
+
+    pymodel = PYXCSF(; kwargs...)
 
     return pymodel
 end
 
-function MMI.fit(model::XCSFRegressor, verbosity, X, y)
+function MMI.fit(config::XCSFRegressor, verbosity, X, y)
     X = Tables.matrix(X)
     N, DX = size(X)
 
-    pymodel = topymodel(model, DX)
+    pymodel_unpruned = topymodel(config, DX)
 
-    if !isnothing(model.population_file) && !model.forcefit
+    if !isnothing(config.population_file) && !config.forcefit
         @warn "population_file was supplied and forcefit==false, " *
-              "skipping data processing"
-        fitresult = XCSFResult(pymodel)
+              "skipping data processing and pruning"
+        fitresult = XCSFResult(pymodel_unpruned, nothing)
         cache = nothing
         report = (;)
         return (; fitresult, cache, report)
@@ -195,7 +215,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     # Note that y does not have to transformed because we always assume it to be
     # a vector and not a matrix.
 
-    n_trials_per_epoch = pymodel.get_params()["perf_trials"]
+    n_trials_per_epoch = pymodel_unpruned.get_params()["perf_trials"]
 
     earlystoppingcallback = PYEarlyStoppingCallback(;
         # Which metric to monitor: {"train", "val"}. We simply monitor
@@ -226,7 +246,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
                 save_freq=n_trials_per_epoch,
                 verbose=false,
             )
-            pymodel.fit(
+            pymodel_unpruned.fit(
                 X,
                 y;
                 verbose=true,
@@ -239,23 +259,35 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
                 fpath = path * "/" * fname
                 snapshot = PYXCSF()
                 snapshot.load(fpath)
-                push!(snapshots, XCSFResult(snapshot))
+                push!(snapshots, XCSFResult(snapshot, nothing))
             end
 
-            # TODO Add compaction
-            fitresult = XCSFResult(pymodel)
+            pymodel_pruned, rate_prune = binsearchprune(
+                pymodel_unpruned,
+                X,
+                y;
+                # Hardcoded for now to not overcomplicate HPO.
+                field="experience",
+                threshold=config.fastprune_threshold_factor * 1 / config.beta,
+                max_evals=config.fastprune_max_evals,
+            )
+            verbosity >= 5 && @info "Fast pruning reduced model size from " *
+                  "$length(parsepop(pymodel_unpruned)) to " *
+                  "$length(parsepop(pymodel_pruned))"
+
+            fitresult = XCSFResult(pymodel_unpruned, pymodel_pruned)
             cache = nothing
             report = NamedTuple([
-                Symbol(k) => v for (k, v) in pymodel.get_metrics()
+                Symbol(k) => v for (k, v) in pymodel_unpruned.get_metrics()
             ])
 
             # Directory listing may not have the correct ordering, sort
             # snapshots in the same order as the other metrics.
-            times = [s.pymodel.time() for s in snapshots]
+            times = [s.pymodel_unpruned.time() for s in snapshots]
             perm = [findfirst(==(x), times) for x in report.trials]
             snapshots = snapshots[perm]
             @assert all(
-                [s.pymodel.time() for s in snapshots] .== report.trials,
+                [s.pymodel_unpruned.time() for s in snapshots] .== report.trials,
             )
 
             report = merge(
@@ -263,7 +295,7 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
                 (;
                     n_iter=report.trials[end],
                     snapshots=Dict(
-                        [s.pymodel.time() for s in snapshots] .=> snapshots,
+                        [s.pymodel_unpruned.time() for s in snapshots] .=> snapshots,
                     ),
                 ),
             )
@@ -273,25 +305,30 @@ function MMI.fit(model::XCSFRegressor, verbosity, X, y)
     return (; fitresult, cache, report)
 end
 
-function MMI.predict(model::XCSFRegressor, fitresult, Xnew)
-    Xnewmat = Tables.matrix(Xnew)
+function MMI.predict(config::XCSFRegressor, fitresult, Xnew; unpruned=false)
+    Xnew = Tables.matrix(Xnew)
     # Note that we have to copy the data here once because the XCSF C library
     # requires arrays to be C contiguous but Julia provides Python with F
     # contiguous arrays (they are marked as such and NumPy alone would be fine
     # with it but not so the XCSF C library as of 2025-07-16, see
     # https://github.com/xcsf-dev/xcsf/issues/198).
-    #
+    Xnew = PyReverseDims(copy(Xnew'))
+
     # Note further that similar to score(), if the match set is empty for a
     # given sample, the prediction will be set to zeros.
-    yhat =
-        fitresult.pymodel.predict(PyReverseDims(copy(Xnewmat')); cover=[0.0])
+    yhat = if unpruned || isnothing(fitresult.pymodel_pruned)
+        fitresult.pymodel_unpruned.predict((Xnew); cover=[0.0])
+    else
+        fitresult.pymodel_pruned.predict(Xnew)
+    end
+    @assert size(yhat, 2) == 1
     return vec(yhat)
 end
 
 MMI.input_scitype(::Type{<:XCSFRegressor}) = MMI.Table(MMI.Continuous)
 MMI.target_scitype(::Type{<:XCSFRegressor}) = AbstractVector{MMI.Continuous}
 
-MMI.fitted_params(model::XCSFRegressor, fitresult) = fitresult
+MMI.fitted_params(config::XCSFRegressor, fitresult) = fitresult
 
 # TODO If fully package, fill out remaining fields
 # MMI.load_path(::Type{<:XCSFRegressor}) = ""
@@ -315,4 +352,163 @@ MMI.fitted_params(model::XCSFRegressor, fitresult) = fitresult
 # MMI.save(filename, model::SomeModel, fitresult; kwargs...) = fitresult
 # MMI.restore(filename, model::SomeModel, serializable_fitresult) -> serializable_fitresult
 
+function parsepop(pymodel)
+    return_condition = true
+    return_action = true
+    return_prediction = true
+    json_pop = pymodel.json(return_condition, return_action, return_prediction)
+    return JSON.parse(json_pop)["classifiers"]
 end
+
+function _withpop_deprecated(config, jsonpop, DX)
+    pymodel = mktemp() do fpath, io
+        JSON.print(io, jsonpop)
+        close(io)
+        pymodel =
+            topymodel(config, DX; pop_init=false, population_file=fpath)
+        return pymodel
+    end
+    @assert parsepop(pymodel) == jsonpop["classifiers"]
+    return pymodel
+end
+
+"""
+Replace the population in the pymodel with the population given by `jsonpop`
+(which must be in the XCSF JSON population format, see the XCSF wiki).
+"""
+function withpop!(pymodel::PyObject, jsonpop::Dict)
+    pymodel = mktemp() do fpath, io
+        JSON.print(io, jsonpop)
+        close(io)
+        # `clean=true` is required to fully remove the original population (e.g.
+        # important if the new population is smaller than `pop_size` because
+        # without `clean=true` a few rules from the old population are kept to
+        # fill up the population).
+        pymodel.json_read(fpath; clean=true)
+        return pymodel
+    end
+    # This is tested in the pytests of the xcsf Python library. There is some
+    # nuance (floating point accuracy stuff) to it so we don't make that check
+    # here.
+    # @assert parsepop(pymodel) == jsonpop["classifiers"]
+    return pymodel
+end
+
+"""
+Prune the given population by `factor`.
+
+Look at each rule's `field`. If it is below `threshold`, consider it for
+pruning. Of those candidates, remove the `factor` (a rate of candidates) ones
+with the lowest values of `field`.
+"""
+function pruned(pop_orig, factor; threshold, field)
+    # Sorting helps a lot here.
+    sort!(pop_orig; by=r -> r[field])
+
+    # Count rules with experience below threshold.
+    idxok = findfirst(r -> r[field] >= threshold, pop_orig)
+    # If there is no rule with a field value above the threshold, consider all
+    # rules for pruning.
+    nworse = if isnothing(idxok)
+        @warn "No rule's $field is above the threshold of $threshold"
+        length(pop_orig)
+    else
+        idxok - 1
+    end
+
+    # Compute how many to delete.
+    ndel = floor(Int, factor * nworse)
+
+    # Return worst case MAE if all rules would be deleted.
+    if ndel == length(pop_orig)
+        return Inf
+    end
+
+    # Delete the first (lowest experience) rules.
+    pop = pop_orig[(ndel + 1):end]
+
+    return pop
+end
+
+"""
+Hypothetical MAE of the model resulting from `field` pruning the given
+population with the given pruning `factor`.
+
+Only rules with `field` below `threshold` will be considered for pruning (the
+factor specifies the rate of such low-`field` rules that are pruned).
+"""
+function mae_pruned(
+    pymodel::PyObject,
+    X::PyObject,
+    y,
+    factor;
+    threshold,
+    field,
+    pop_orig=parsepop(pymodel),
+)
+    N, DX = X.shape
+
+    pop = pruned(pop_orig, factor; threshold, field)
+
+    # Create a new pymodel that is an exact copy of the original one and then
+    # load those rules as the new population.
+    jsonpop = Dict("classifiers" => pop)
+    pymodel_pruned = deepcopy(pymodel)
+    withpop!(pymodel_pruned, jsonpop)
+
+    ypred = pymodel.predict(X; cover=[0])
+    # Reshape by explicit indexing to catch errors.
+    @assert size(ypred, 2) == 1
+    ypred = ypred[:, 1]
+    return mean(abs.(y - ypred)), pymodel_pruned
+end
+
+function binsearchprune(pymodel, X::PyObject, y; threshold, max_evals, field)
+    ypred = pymodel.predict(X; cover=[0])
+    # Reshape by explicit indexing to catch errors.
+    @assert size(ypred, 2) == 1
+    ypred = ypred[:, 1]
+
+    # Precompute this.
+    pop_orig = parsepop(pymodel)
+
+    mae_orig = mean(abs.(y - ypred))
+
+    # Do binary search between these bounds.
+    #
+    # Initially set `hi` to 2.0 because we also want to consider the
+    # case that all prunable rules are pruned and 2.0 results in
+    # `mid=1.0`.
+    pymodel_pruned, factor = let lo = 0.0, hi = 2.0, nevals = 0
+        out = pymodel
+        while nevals < max_evals
+            mid = (lo + hi) / 2
+            mae, pymodel_cand =
+                mae_pruned(pymodel, X, y, mid; threshold, field, pop_orig)
+            nevals += 1
+            # If removing all the candidates is OK, abort the loop and
+            # return 1.0 == 100%.
+            if mid == 1.0 && mae <= mae_orig
+                lo = 1.0
+                out = pymodel_cand
+                break
+                # If pruning did not worsen MAE, try to prune more and store the
+                # pruned model (because it's an OK result).
+            elseif mae <= mae_orig
+                lo = mid
+                out = pymodel_cand
+                # If pruning did worsen MAE, prune less (and do not store the
+                # pruned model, because it's not an OK result).
+            else
+                hi = mid
+            end
+        end
+        # `lo` is always a pruning factor that does not worsen MAE so we
+        # return it (we want to be conservative here).
+        out, lo
+    end
+
+    return pymodel_pruned, factor
+end
+
+end # module XCSF

@@ -8,7 +8,7 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
         :pop_init => true,
         # Number of trials to execute for each xcs.fit(). We just take a large
         # number and hope that XCSF converges.
-        :max_trials => ifelse(testonly, 10, 200000),
+        :max_trials => ifelse(testonly, 10000, 1000000),
         # Maximum population size.
         # Note that we do not hyperparameter optimize `pop_size` because that
         # would be unfair. We will instead choose 4 fixed values.
@@ -66,6 +66,10 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
         # Maximum value of each input space dimension (use min-max
         # normalization!) including some wiggle room for the GA.
         :x_max => 1.1,
+        # Conservative parameters (as in “rather fast prune only a little bit
+        # than too much”) for the fast pruning filter.
+        :fastprune_threshold_factor => 1.0,
+        :fastprune_max_evals => 4,
     ),
 )
 
@@ -78,7 +82,7 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
         hps_vary=(;
             e0=mkscale_geo(0.001f0, 0.1f0),
             # TODO Consider even higher beta values as well?
-            beta=mkscale_geo(0.01f0, 0.3f0),
+            beta=mkscale_geo(1e-4, 0.2),
             nu=mkscale_discrete(collect(1:10)), # urbanowicz2017
             # Note that the actual maximum spread possible is 0.6 since XCSF's
             # conditions are allowed to be in [-0.1, 1.1] to allow some wiggle

@@ -175,7 +175,7 @@ function compact(
 
         # Scan all remaining, non-default rules.
         for k in eachindex(model.conditions)
-            # Skip if rule was already pruned or is default.
+            # Skip if rule is default.
             if model.conditions[k].isdefault
                 continue
             end
