@@ -63,8 +63,6 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
             # min_samples_leaf::Int = 1::(_ ≥ 0)
             min_samples_leaf=Int ∘ round ∘
                              mkscale_geo(1, min(round(Int, 0.05 * N), 50)),
-            # Would love to do mkscale_minmax but then it uses Floats and not
-            # Ints.
             max_leaf_nodes=Int ∘ round ∘ mkscale_geo(K_min, K_max),
             # The minimum amount of impurity a node has to have to possibly split
             # it?
