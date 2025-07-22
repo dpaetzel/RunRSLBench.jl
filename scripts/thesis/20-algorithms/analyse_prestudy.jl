@@ -46,6 +46,8 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     end
     mlf = getmlf(; url=urlmlf)
 
+    error("TODO Not only look at mean(MAE) but also at var(MAE) for MAEs from different holdouts (maybe only in the final study though)")
+
     (; mlfruns, df) =
         loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
 
@@ -667,7 +669,7 @@ function paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
         ) *
         # AOG.mapping(; color="params.idxconfig") *
         AOG.mapping(
-            "metrics.nrules_nondefault",
+            "metrics.nrules_incldefault",
             "metrics.absolute_error.perc.50",
         ) *
         visual(ParetoFront; xjitterfactor=0.01);
@@ -702,7 +704,7 @@ end
 
 function hvhistory(
     df;
-    obj1="metrics.nrules_nondefault",
+    obj1="metrics.nrules_incldefault",
     obj2="metrics.absolute_error.perc.50",
     seedtrain,
 )
@@ -730,6 +732,8 @@ function hvhistory(
     Then maximize over models to get a worst case estimate of mean of metric over the otherseeds
     Then apply a factor of 1.2 or so for good measure
     This then defines ynad
+    Add log or sqrt to xnad or
+
 
     Main.@infiltrate
     error("Infiltrated")
