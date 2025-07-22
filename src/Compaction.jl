@@ -5,7 +5,7 @@ using RSLModels.Models
 using Random
 using StatsBase
 
-export compact
+export compact, compact_ga
 
 function _testdata(rng=Random.default_rng(), dim=3)
     N = 2^dim * 128
@@ -152,6 +152,7 @@ function compact(
     ae = abs.(y .- ypred)
 
     mae_orig = mean(ae)
+    mae_limit = factor_max_mae_growth * mae_orig
     mae_curr = mae_orig
 
     # Greedy loop.
@@ -239,8 +240,7 @@ function compact(
                 break
             end
 
-            if Δmae < Δmae_best &&
-               (mae_curr + Δmae) ≤ factor_max_mae_growth * mae_orig
+            if Δmae < Δmae_best && (mae_curr + Δmae) ≤ mae_limit
                 k_best, Δmae_best = k, Δmae
                 ae_match_other_best = ae_match_other
                 model_best = model_other
@@ -255,6 +255,7 @@ function compact(
         # Remove the winning rule.
         model = model_best
         mae_curr += Δmae_best
+        @show mae_curr
         ae[idx_match_best] .= ae_match_other_best
         M = @view M[:, idx_notk_best]
     end
@@ -264,5 +265,7 @@ function compact(
 
     return (; model, mae_orig, mae_new=mae_curr)
 end
+
+include("CompactionGA.jl")
 
 end
