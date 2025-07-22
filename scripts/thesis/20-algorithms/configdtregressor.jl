@@ -10,6 +10,9 @@ function hpsfixed(::Type{DTRegressor}, variant, N; testonly=false)
     end
 
     ext_postprocess_medianize = occursin("medianize", variant)
+    if ext_postprocess_medianize
+        @warn "medianization was used but probably shouldn't"
+    end
 
     return (;
         # Be fair and use absolute error.
