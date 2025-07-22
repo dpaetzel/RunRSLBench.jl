@@ -247,10 +247,16 @@ function runreps(
                 fitresult = fitted_params(mach)
 
                 # Transform final model for analysis.
+                #
+                # Note that `x_min` and `x_max` may be extracted from the
+                # fitresult for some but not all of the algorithms as of now
+                # July 2025.
+                #
+                # Using the values from the DGP means that if `model` uses has
+                # wiggle room (e.g. XCSF does) then the `rsmodel` ignores that.
+                # This does not influence predictions, though.
                 rsm =
                     rsmodel(Float64, fitresult; xmin=dgp.x_min, xmax=dgp.x_max)
-                # idx_nondefault =
-                #     findall(lomo -> !lomo.isdefault, rsm.local_models)
                 nrules_default = count(getfield.(rsm.local_models, :isdefault))
                 condset = rsm.conditions
 
@@ -265,8 +271,12 @@ function runreps(
                 if eltype(y_mach) <: Distribution
                     y_mach = mean.(y_mach)
                 end
+                # Sanity checks improve my sanity!
                 if !(y_rsm ≈ y_mach)
                     @error "!(y_rsm ≈ y_mach)"
+                    logmetric(mlf, mlfrun, "yrsm_equal_ymach", 0.0)
+                else
+                    logmetric(mlf, mlfrun, "yrsm_equal_ymach", 1.0)
                 end
 
                 # Number of rules including default rule(s).
