@@ -82,8 +82,10 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
         # The actual hyperparameters.
         hps_vary=(;
             e0=mkscale_geo(0.001f0, 0.1f0),
-            # TODO Consider even higher beta values as well?
-            beta=mkscale_geo(1e-4, 0.2),
+            # Smaller beta values mean more updates are necessary until lomos
+            # are sensible (i.e. until bias has decayed). Higher beta values
+            # means lomos jump around more (i.e. higher variance).
+            beta=mkscale_geo(1e-3, 0.2),
             # Typical is something like theta_sub≈100. For beta=0.1 this means
             # that factor_theta_sub=10. The number of updates required for
             # the bias of the estimates to be low depends on the learning rate β
@@ -92,7 +94,7 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
             #
             # You can test that this is a roughly sensible range by:
             #
-            # julia> hps = (;beta=mkscale_geo(1e-4, 0.2), factor_theta_sub=mkscale_discrete(collect(3.0:13.0)));
+            # julia> hps = (;beta=mkscale_geo(1e-3, 0.2), factor_theta_sub=mkscale_minmax(3.0, 13.0));
             # julia> df = DataFrame(configurations(hps));
             # julia> df[!, :theta_sub] .= df.factor_theta_sub ./ df.beta;
             # julia> df
@@ -100,15 +102,16 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
             #
             # Some of the values may be quite high but that essentially
             # translates to “do seldomly use subsumption”.
-            factor_theta_sub=mkscale_discrete(collect(3.0:13.0)),
+            factor_theta_sub=mkscale_minmax(3.0, 13.0),
             # This is chosen much more conservative than factor_theta_sub (both
             # of them are factors of 1/β).
-            fastprune_threshold_factor=mkscale_discrete(collect(1.0:5.0)),
-            nu=mkscale_discrete(collect(1:10)), # urbanowicz2017
+            fastprune_threshold_factor=mkscale_minmax(1.0, 5.0),
+            # urbanowicz2017
+            nu=mkscale_minmax(1.0, 10.0),
             # Note that the actual maximum spread possible is 0.6 since XCSF's
             # conditions are allowed to be in [-0.1, 1.1] to allow some wiggle
             # room for the GA (data is in [0.0, 1.0] only).
-            condition_spread_min=mkscale_minmax(0.01f0, 0.5f0),
+            condition_spread_min=mkscale_minmax(0.01, 0.5),
         ),
     )
 end
