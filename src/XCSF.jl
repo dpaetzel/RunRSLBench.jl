@@ -45,7 +45,7 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     # Accuracy offset for rules with error above e0 (1=disabled).
     alpha::Float64 = 0.1::(1 >= _ >= 0)
     # Accuracy slope for rules with error above e0.
-    nu::Int32 = 5::(_ > 0)
+    nu::Float64 = 5.0::(_ > 0)
     # Learning rate for updating error, fitness, and set size.
     beta::Float64 = 0.1::(1 >= _ > 0)
     # Rate of fitness-worst rules with an increased deletion probability.
@@ -94,7 +94,7 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     n_snapshots::Int = 100::(_ >= 0)
     # Parameters for the fast pruning filter.
     # Fast pruning threshold will be this times 1/beta.
-    fastprune_threshold_factor::Int = 1.0
+    fastprune_threshold_factor::Float64 = 1.0::(_ >= 0)
     # Hardcoded for now to not overcomplicate HPO.
     # fastprune_field::String = "experience"
     # How many models to evaluate at the very most during fast pruning.
@@ -134,7 +134,7 @@ function topymodel(config, DX; kwargs...)
             perf_trials=n_trials_per_epoch,
             pop_size=config.pop_size,
             set_subsumption=config.set_subsumption,
-            theta_sub=config.factor_theta_sub / config.beta,
+            theta_sub=ceil(Int, config.factor_theta_sub / config.beta),
             loss_func=config.loss_func,
             e0=config.e0,
             alpha=config.alpha,
