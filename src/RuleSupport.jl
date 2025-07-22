@@ -456,6 +456,7 @@ function rsmodel(
     xmax::T=one(T),
 ) where {T<:Real}
     condset = convert.(Intervals.Interval{T}, condset)
+    condset = clamp.(condset, xmin, xmax)
     coefsmix = convert.(T, coefsmix)
     means_lomo = convert.(T, preds)
     K = length(means_lomo)
