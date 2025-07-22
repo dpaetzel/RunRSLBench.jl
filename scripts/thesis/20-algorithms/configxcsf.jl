@@ -17,8 +17,9 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
             parse(Int, Base.match(r"N(.*)", variant)[1]),
         # Whether to perform action set subsumption.
         :set_subsumption => true,
-        # Minimum experience of a rule to become a subsumer.
-        :theta_sub => 100,
+        # `theta_sub = factor_theta_sub / beta` is the minimum experience
+        # required for a rule to be allowed to become a subsumer.
+        # :factor_theta_sub => 10,
         :loss_func => "mae",
         # Rule error below which accuracy is set to 1.
         # e0=0.01,
@@ -69,7 +70,7 @@ hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
         # Conservative parameters (as in “rather fast prune only a little bit
         # than too much”) for the fast pruning filter.
         :fastprune_threshold_factor => 1.0,
-        :fastprune_max_evals => 4,
+        :fastprune_max_evals => 10,
     ),
 )
 
@@ -83,6 +84,26 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
             e0=mkscale_geo(0.001f0, 0.1f0),
             # TODO Consider even higher beta values as well?
             beta=mkscale_geo(1e-4, 0.2),
+            # Typical is something like theta_sub≈100. For beta=0.1 this means
+            # that factor_theta_sub=10. The number of updates required for
+            # the bias of the estimates to be low depends on the learning rate β
+            # (as does the final estimate variance, which may be considerable
+            # for higher β).
+            #
+            # You can test that this is a roughly sensible range by:
+            #
+            # julia> hps = (;beta=mkscale_geo(1e-4, 0.2), factor_theta_sub=mkscale_discrete(collect(3.0:13.0)));
+            # julia> df = DataFrame(configurations(hps));
+            # julia> df[!, :theta_sub] .= df.factor_theta_sub ./ df.beta;
+            # julia> df
+            # julia> hist(df.theta_sub)
+            #
+            # Some of the values may be quite high but that essentially
+            # translates to “do seldomly use subsumption”.
+            factor_theta_sub=mkscale_discrete(collect(3.0:13.0)),
+            # This is chosen much more conservative than factor_theta_sub (both
+            # of them are factors of 1/β).
+            fastprune_threshold_factor=mkscale_discrete(collect(1.0:5.0)),
             nu=mkscale_discrete(collect(1:10)), # urbanowicz2017
             # Note that the actual maximum spread possible is 0.6 since XCSF's
             # conditions are allowed to be in [-0.1, 1.1] to allow some wiggle

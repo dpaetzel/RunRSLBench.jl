@@ -36,8 +36,9 @@ MMI.@mlj_model mutable struct XCSFRegressor <: MMI.Deterministic
     pop_size::Int32 = 500::(_ > 0)
     # Whether to perform action set subsumption.
     set_subsumption::Bool = true
-    # Minimum experience of a rule to become a subsumer.
-    theta_sub::Int32 = 100::(_ >= 0)
+    # `theta_sub = factor_theta_sub / beta` is the minimum experience required
+    # for a rule to be allowed to become a subsumer.
+    factor_theta_sub::Float64 = 10.0::(_ >= 0)
     loss_func::String = "mae"::(_ ∈ ["mae", "mse", "rmse"])
     # Rule error below which accuracy is set to 1.
     e0::Float64 = 0.01::(_ >= 0)
@@ -133,7 +134,7 @@ function topymodel(config, DX; kwargs...)
             perf_trials=n_trials_per_epoch,
             pop_size=config.pop_size,
             set_subsumption=config.set_subsumption,
-            theta_sub=config.theta_sub,
+            theta_sub=config.factor_theta_sub / config.beta,
             loss_func=config.loss_func,
             e0=config.e0,
             alpha=config.alpha,
