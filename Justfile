@@ -118,21 +118,3 @@ statesum fname:
                 print "TOTAL:", total
             }
         ';
-
-state fname:
-    #!/usr/bin/env fish
-    for jobid in (cat "{{fname}}" | cut -d , -f 3)
-        sacct --array --format=JobID,State,ExitCode,Reason --noheader -j $jobid \
-        | grep -v '\.' \
-        | awk -v jobid=$jobid '
-            /PENDING/   {pending++};
-            /RUNNING/   {running++};
-            /CANCELLED/ {cancelled++};
-            /COMPLETED/ {completed++};
-            /FAILED/    {failed++; print "FAILED:", $2, "JobID:", $1};
-            END {
-                total = pending + running + cancelled + completed + failed;
-                print jobid ":", "  ⏰", pending+0, "  ⌛️", running+0, "  ❎", cancelled+0, "  ✅", completed+0, "  ❌", failed+0, "  Σ", total+0
-            }
-        ';
-    end

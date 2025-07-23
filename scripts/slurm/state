@@ -1,0 +1,26 @@
+#!/usr/bin/env fish
+echo "This doesn't work well, rather use the MLflow-based checks"
+exit 1
+
+for fname in $argv
+    echo
+    echo "$fname"
+
+    cat "$fname" | while read line
+        echo $line
+        string split , $line | read algorithm variant jobid
+        sacct --array --format=JobID,State,ExitCode,Reason --noheader -j $jobid \
+            | grep -v '\.' \
+            | awk -v algorithm=$algorithm -v variant=$variant -v jobid=$jobid '
+                /PENDING/   {pending++};
+                /RUNNING/   {running++};
+                /CANCELLED/ {cancelled++};
+                /COMPLETED/ {completed++};
+                /FAILED/    {failed++; print "FAILED:", $2, "JobID:", $1};
+                END {
+                total = pending + running + cancelled + completed + failed;
+                print algorithm, variant, jobid ":", "  ⏰", pending+0, "  ⌛", running+0, "  ❎", cancelled+0, "  ✅", completed+0, "  ❌", failed+0, "  Σ", total+0
+                }
+            ';
+    end
+end
