@@ -116,6 +116,10 @@ end
 
 const m_prestudy = convert(Int, log2(16))
 
+# Seed for the scrambled Sobol' sequence–based config set. Got this from
+# rand(Int).
+const seedconfigs = 4309683285142664733
+
 function _runprestudy(
     idx_dgp::Int,
     alg::String,
@@ -140,7 +144,6 @@ function _runprestudy(
 
     # Generate `2^m` configurations deterministically.
     m = m_prestudy
-    seedconfigs = 4
     configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
 
     name_exp = "prestudy"
