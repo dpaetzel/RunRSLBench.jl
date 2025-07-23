@@ -95,3 +95,44 @@ fetchplots:
     else \
         rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
     fi
+
+statesum fname:
+    #!/usr/bin/env bash
+    cat "{{fname}}" \
+        | cut -d , -f 3 \
+        | xargs -n1 sacct --format=JobID,State,ExitCode,Reason --noheader -j \
+        | grep -v '\.' \
+        | awk '
+            /PENDING/   {pending++};
+            /RUNNING/   {running++};
+            /CANCELLED/ {cancelled++};
+            /COMPLETED/ {completed++};
+            /FAILED/    {failed++; print "FAILED:", $2, "JobID:", $1};
+            END {
+                total = pending + running + cancelled + completed + failed;
+                print "PENDING:", pending+0;
+                print "RUNNING:", running+0;
+                print "CANCELLED:", cancelled+0;
+                print "COMPLETED:", completed+0;
+                print "FAILED:", failed+0
+                print "TOTAL:", total
+            }
+        ';
+
+state fname:
+    #!/usr/bin/env fish
+    for jobid in (cat "{{fname}}" | cut -d , -f 3)
+        sacct --array --format=JobID,State,ExitCode,Reason --noheader -j $jobid \
+        | grep -v '\.' \
+        | awk -v jobid=$jobid '
+            /PENDING/   {pending++};
+            /RUNNING/   {running++};
+            /CANCELLED/ {cancelled++};
+            /COMPLETED/ {completed++};
+            /FAILED/    {failed++; print "FAILED:", $2, "JobID:", $1};
+            END {
+                total = pending + running + cancelled + completed + failed;
+                print jobid ":", "  ⏰", pending+0, "  ⌛️", running+0, "  ❎", cancelled+0, "  ✅", completed+0, "  ❌", failed+0, "  Σ", total+0
+            }
+        ';
+    end
