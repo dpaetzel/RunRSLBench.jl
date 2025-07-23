@@ -20,23 +20,13 @@ repl:
 
 # Make sure this project's Julia environment is all set up.
 setup:
-    #!/usr/bin/env fish
-    # Threadsafe(r than the default). This may be run more than once in parallel
-    # by Slurm.
-    if not set -q SLURM_ARRAY_JOB_ID
-        set SLURM_ARRAY_JOB_ID noslurm
-    end
-    set fpath_lock ~/JULIALOCK-$SLURM_ARRAY_JOB_ID
-    echo "Waiting for lock $fpath_lock …"
-    while not mkdir $fpath_lock 2>/dev/null
-        sleep 1
-    end
-    echo "Acquired lock $fpath_lock."
-    and {{julia}} --project=. --eval "using Pkg; Pkg.instantiate()"
-    and {{julia}} --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"
-    echo "Relinquishing lock $fpath_lock …"
-    rmdir $fpath_lock
-    echo "Relinquished lock $fpath_lock."
+    flock /tmp/RunRSLBench-just-setup.lock sh -c '\
+        set -e; \
+        echo "Acquired lock."; \
+        {{julia}} --project=. --eval "using Pkg; Pkg.instantiate()"; \
+        {{julia}} --project=. --eval "using Pkg; Pkg.build(\"PyCall\")"; \
+        echo "Setup complete."; \
+    '
 
 
 gencondsets DX rcm boxfrom="" jobid="": setup
