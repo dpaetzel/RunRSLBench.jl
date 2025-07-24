@@ -62,6 +62,10 @@ const AOG = AlgebraOfGraphics
 #     return serialize(filename, model)
 # end
 
+function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
+    return serialize(filename, nt)
+end
+
 # Where the output of `gencondsets.jl` for the given job ID is stored.
 function path_gencondsets(jobid)
     return datadir(
@@ -562,19 +566,24 @@ function loadstdz(dgpmeta)
 end
 
 """
-Load all completed runs of that experiment having that Slurm JobID.
+    loadorfetchdata(mlf, jobid; expname, reload=false)
+    loadorfetchdata(mlf, jobids; expname, reload=false)
+
+Load all completed runs of that experiment having those Slurm JobIDs (a single
+one or a vector).
 
 Cache the result of querying MLflow, return that cached result next time, unless
 `reload=true`.
 """
 function loadorfetchdata(mlf, jobid; expname, reload=false)
+    @info "Loading data for JobID=$jobid …"
     fpath = datadir(
         "20-algorithms",
         "loadorfetchdata",
-        savename("mlfrunsdf", (; jobid), "jls"),
+        savename("mlfrunsdf", (; jobid=String(jobid)), "jls"),
     )
     (; mlfruns, df) = if !reload && isfile(fpath)
-        @info "Deserializing existing DataFrame …"
+        @info "Deserializing existing DataFrame from $fpath …"
         deserialize(fpath)
     else
         if reload
