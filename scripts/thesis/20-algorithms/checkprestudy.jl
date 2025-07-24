@@ -1,5 +1,8 @@
 include("_runprestudy.jl")
 
+using Dates
+using Latexify
+
 function doit(fnames::Vector{String}; reload=false)
     jobids = []
     for fname in fnames
@@ -20,7 +23,11 @@ function doit_jobids(jobids; reload=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    check_run_count(mlf, jobids)
+    reloaded = false
+    check_run_count(mlf, jobids; reload=reload ? !reloaded : false)
+    reloaded = true
+
+    estimate_eta(mlf, jobids; reload=reload ? !reloaded : false)
 
     return nothing
 end
@@ -41,6 +48,7 @@ function check_run_count(mlf, jobids; reload=false)
     for (; jobid, algorithm, variant) in jobids
         (; mlfruns, df) =
             loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
+        @warn "Filter for usable here or in loadorfetchdata"
 
         # NOTE The `@error … continue` is probably an antipattern but this is
         # just a quick (but thourough) test, so idc rn.
@@ -113,5 +121,114 @@ function check_run_count(mlf, jobids; reload=false)
             continue
         end
     end
+    return nothing
+end
+
+"""
+Check whether all algorithms in `jobids` were run as often as intended.
+
+`jobids` is a vector of named tuples with fields `jobid`, `algorithm`,
+`variant`.
+"""
+function estimate_eta(mlf, jobids; reload=false)
+    dfdgps, git_dgps = prestudy_dgps()
+    @select! dfdgps Cols(["sha", "seeddgp", "ndatasets", "nreps"])
+
+    # Number of configs per alg in prestudy.
+    nconfigs = 2^m_prestudy
+
+    # Compute number of total runs per algorithm.
+    nruns_total = sum(dfdgps.ndatasets .* dfdgps.nreps) * nconfigs
+
+    durations = []
+    unstarted = []
+    for nt in jobids
+        (; jobid, algorithm, variant) = nt
+
+        (; mlfruns, df) =
+            loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
+        @warn "Filter for usable here or in loadorfetchdata"
+
+        if isempty(df)
+            push!(unstarted, nt)
+        else
+
+            # Sanity check whether all runs are really "FINISHED".
+            @assert all(getproperty.(df.status, :status) .== "FINISHED")
+
+            # Makes all the computations much simpler. Everything is in
+            # milliseconds.
+            @info "Everything is in milliseconds now."
+            @rtransform! df :duration = Dates.toms(:duration)
+
+            # Check how many finished runs there are.
+            nruns = nrow(df)
+
+            # Check how long those reps took.
+            duration = sum(df.duration)
+
+            # Compute estimate of total duration. Note that if `nruns == 0` then
+            # this results in `Inf`.
+            #
+            # nruns / nruns_total = duration / duration_total_est
+            # duration_total_est * nruns / nruns_total = duration
+            duration_total_est = duration * nruns_total / nruns
+
+            # Compute estimate of remaining duration.
+            duration_rem_est = duration_total_est - duration
+
+            # Assumes independence and approximate normality of per-run
+            # durations. If those fail (e.g. heavy tails or time trends), the SE
+            # is misleading and a bootstrap or percentile interval would be more
+            # appropriate.
+            se = std(df.duration) / sqrt(nruns) * (nruns_total - nruns)
+
+            # Computed bootstrapped CIs. Sample 1000 instance of “remaining run
+            # times” from the run times that I have.
+            B = 1000
+            samples = [
+                sum(sample(df.duration, nruns_total - nruns; replace=true)) for _ in 1:B
+            ]
+            duration_rem_lo, duration_rem_hi =
+                quantile(samples, [0.025, 0.975])
+
+            push!(
+                durations,
+                merge(
+                    nt,
+                    (;
+                        nruns_total,
+                        nruns,
+                        duration_total_est,
+                        duration_rem_est,
+                        se,
+                        duration_rem_lo,
+                        duration_rem_hi,
+                    ),
+                ),
+            )
+        end
+    end
+
+    df = DataFrame(durations)
+    dfunstarted = DataFrame(unstarted)
+
+    cm = (canonicalize ∘ Millisecond ∘ round)
+    @rtransform! df begin
+        :duration_total_est = cm(:duration_total_est)
+        :duration_rem_est = cm(:duration_rem_est)
+        :se = cm(:se)
+        :duration_rem_lo = cm(:duration_rem_lo)
+        :duration_rem_hi = cm(:duration_rem_hi)
+    end
+
+    @info "May copy this"
+    latexify(LaTeXString.(string.(df)); env=:mdtable) |> print
+
+    @info "Duration estimates:"
+    display(df)
+    @info "Unstarted runs:"
+    display(dfunstarted)
+
     return nothing
 end
