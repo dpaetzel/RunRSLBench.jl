@@ -616,6 +616,22 @@ function loadorfetchdata(mlf, jobid; expname, reload=false)
     return (; mlfruns, df)
 end
 
+function Experiments.loadorfetchdata(
+    mlf,
+    jobids::Vector;
+    expname,
+    reload=false,
+)
+    dfall = DataFrame()
+    mlfrunsall = []
+    for jobid in jobids
+        (; mlfruns, df) = loadorfetchdata(mlf, jobid; expname, reload)
+        append!(dfall, df; cols=:union)
+        append!(mlfrunsall, mlfruns)
+    end
+    return (; mlfruns=mlfrunsall, df=dfall)
+end
+
 """
 This is expensive, consider running it in isolation/in the background by doing:
 
