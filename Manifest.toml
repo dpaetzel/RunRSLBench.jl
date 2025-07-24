@@ -1887,7 +1887,7 @@ version = "0.5.1"
 
 [[deps.MLFlowUtils]]
 deps = ["Base64", "CSV", "DataFrames", "Dates", "LibGit2", "MLFlowClient", "NPZ", "Reexport", "SHA", "Serialization", "TOML"]
-git-tree-sha1 = "65a99c465cdd46153d952d990f823b231931e40d"
+git-tree-sha1 = "a5074daf3580c217be6bf7b155a7d95be6533dcb"
 repo-rev = "main"
 repo-url = "https://github.com/dpaetzel/MLFlowUtils.jl"
 uuid = "89d7afda-f67c-49e5-a43c-f0b43a589cfe"
