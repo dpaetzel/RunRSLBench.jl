@@ -3,7 +3,13 @@ module Utils
 using Arrow
 using DataFrames
 
-export prefixnt, prefixdict, readarrowartifact
+export prefixnt, prefixdict, readarrowartifact, @showall
+
+macro showall(arg)
+    return quote
+        show(stdout, "text/plain", $(esc(arg)))
+    end
+end
 
 function nonprimitivetostring(value)
     # todo symbols are dropped this way
