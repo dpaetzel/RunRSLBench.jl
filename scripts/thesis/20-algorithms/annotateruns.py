@@ -1,13 +1,13 @@
 import argparse
 import IPython
-import mlflow
+from mlflow.client import MlflowClient
 import re
 import subprocess
 from collections import defaultdict, Counter
 from datetime import datetime
 
 
-mlflow.set_tracking_uri("http://localhost:5000")
+mlf = MlflowClient("http://localhost:5000")
 
 
 def get_runs(experiment_name, jobid, task=None):
@@ -15,23 +15,26 @@ def get_runs(experiment_name, jobid, task=None):
         searchstring = f"{jobid}_{task}"
     else:
         searchstring = f"{jobid}_%"
-    return mlflow.search_runs(
-        experiment_names=[experiment_name],
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+    return mlf.search_runs(
+        experiment_ids=[exp.experiment_id],
         filter_string=f'run_name LIKE "{searchstring}"',
     )
 
 
 def check_conflicts(runs, status):
     conflicts = []
-    for _, run in runs.iterrows():
-        existing_status = run.get("tags.status")
+    for run in runs:
+        existing_status = run.data.tags.get("status")
         if existing_status and existing_status != status:
             conflicts.append(
                 (
-                    run["run_id"],
-                    run["tags.mlflow.runName"],
+                    run.info.run_id,
+                    run.data.tags.get("mlflow.runName"),
                     existing_status,
-                    run.get("tags.reason"),
+                    run.data.tags.get("reason"),
                 )
             )
 
@@ -62,28 +65,32 @@ def annotate_runs(experiment_name, status, jobid, task=None, reason=None):
     if not check_conflicts(runs, status):
         return
 
-    for _, run in runs.iterrows():
-        run_id = run["run_id"]
-        with mlflow.start_run(run_id=run_id):
-            mlflow.set_tag("status", status)
-            mlflow.set_tag("annotated_at", datetime.now().isoformat(timespec="seconds"))
-            if reason:
-                mlflow.set_tag("reason", reason)
+    for run in runs:
+        run_id = run.info.run_id
+        mlf.set_tag(run_id, "status", status)
+        mlf.set_tag(
+            run_id, "annotated_at", datetime.now().isoformat(timespec="seconds")
+        )
+        if reason:
+            mlf.set_tag(run_id, "reason", reason)
 
         print(
-            f"Annotated run {run_id} ({run['tags.mlflow.runName']}) with status={status}, reason={reason}"
+            f"Annotated run {run_id} ({run.data.tags.get('mlflow.runName')}) "
+            f"with status={status}, reason={reason}"
         )
 
 
-def collect_usable_git_commits():
-    runs = mlflow.search_runs(
-        experiment_names=[experiment_name], filter_string="tags.status = 'usable'"
-    )
+def collect_usable_git_commits(experiment_name):
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+
+    runs = mlf.search_runs([exp.experiment_id], filter_string="tags.status = 'usable'")
     commit_to_runs = defaultdict(list)
-    for _, run in runs.iterrows():
-        commit = run.get("tags.git_commit")
+    for run in runs:
+        commit = run.data.tags.get("git_commit")
         if commit:
-            commit_to_runs[commit].append(run["run_id"])
+            commit_to_runs[commit].append(run.info.run_id)
 
     for commit, run_ids in commit_to_runs.items():
         print(f"\n=== Runs from commit {commit[:7]} ===")
@@ -110,19 +117,6 @@ IPython.embed(banner1="")
 # annotate_runs("prestudy", "usable", "732045")
 # annotate_runs("prestudy", "test", "732217", task="17", reason="uiae")
 # annotate_runs("prestudy", "test", "732217", reason="uiae")
-# mark these as aborted
-# MGA,sl-xs-ml,732057
-# MGA,sl-xs-mh,732058
-# MGA,sl-xc-ml,732059
-# MGA,sl-xc-mh,732060
-# MGA,sl-x0-ml,732061
-# MGA,sl-x0-mh,732062
-# MGA,st-xs-ml,732063
-# MGA,st-xs-mh,732064
-# MGA,st-xc-ml,732065
-# MGA,st-xc-mh,732066
-# MGA,st-x0-ml,732067
-# MGA,st-x0-mh,732068
 
 """
 The "status" tag may take on these values:
