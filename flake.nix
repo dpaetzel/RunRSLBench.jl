@@ -133,6 +133,9 @@
                     # setuptools is required by mlflow, it seems.
                     setuptools
                     xcsf
+
+                    # Dev stuff.
+                    ipython
                   ]);
 
                 scripts.setup= {
