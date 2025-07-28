@@ -234,7 +234,8 @@ function estimate_eta(mlf, jobids; reload=false)
     df = DataFrame(durations)
     dfunstarted = DataFrame(unstarted)
 
-    cm = (canonicalize ∘ Millisecond ∘ round)
+    # cm = (canonicalize ∘ Millisecond ∘ round)
+    cm = ((x -> round(x, Dates.Day)) ∘ Millisecond ∘ round)
     @chain df begin
         @select! Not(:se)
         @rtransform! begin
