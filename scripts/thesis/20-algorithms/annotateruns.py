@@ -12,9 +12,9 @@ mlf = MlflowClient("http://localhost:5000")
 
 def get_runs(experiment_name, jobid, task=None):
     if task is not None:
-        searchstring = f"{jobid}_{task}"
+        searchstring = f"{jobid}\\_{task}"
     else:
-        searchstring = f"{jobid}_%"
+        searchstring = f"{jobid}\\_%"
     exp = mlf.get_experiment_by_name(experiment_name)
     if exp is None:
         raise ValueError(f"Experiment '{experiment_name}' not found")
