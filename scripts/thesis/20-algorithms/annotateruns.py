@@ -10,6 +10,21 @@ from datetime import datetime
 mlf = MlflowClient("http://localhost:5000")
 
 
+# Store this in `runs_all` and afterwards do
+# ```
+# [mlf.delete_run(r.info.run_id) for r in runs_all]
+# ```
+def get_nonslurm_runs(experiment_name):
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+    runs_all = mlf.search_runs(
+        experiment_ids=[exp.experiment_id],
+    )
+    regex = re.compile(r"\d+\_\d+")
+    return list(filter(lambda r: not re.fullmatch(regex, r.info.run_name), runs_all))
+
+
 def get_runs(experiment_name, jobid, task=None):
     if task is not None:
         searchstring = f"{jobid}\\_{task}"
