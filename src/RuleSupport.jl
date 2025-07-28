@@ -428,6 +428,11 @@ function rsmodel(
     local rs =
         _rules(DTRegressor, pymodel; nnodesmax=nnodesmax, xmin=xmin, xmax=xmax)
 
+    # New API requires DX to be given to `rsmodel` in case the rule set is empty
+    # and thus does not contain any info on input space dimensionality (which is
+    # required for adding a default rule).
+    DX = fitresult.pymodel_unpruned.n_features_in_
+
     # Since non-default rules do not overlap in DT models, mixing coefficients
     # are only relevant if a default rule is added and even in that case they
     # only need to be magnitudes larger than the mixing coefficient of the
@@ -437,7 +442,10 @@ function rsmodel(
         rs.intervals,
         rs.preds,
         fill(one(T), length(rs.intervals));
-        (; add_defrule, xmin, xmax)...,
+        DX,
+        add_defrule,
+        xmin,
+        xmax,
     )
 end
 
@@ -445,16 +453,26 @@ end
 From the given condition set and predictions, build a `RSLModels.Models.Model`
 with number type `T`. Assume a point-estimation model, i.e. *local models will
 have variance 0.*
+
+New API requires DX to be given to `rsmodel` in case the rule set is empty and
+thus does not contain any info on input space dimensionality (which is
+required for adding a default rule).
 """
 function rsmodel(
     ::Type{T},
     condset::AbstractVector,
     preds::AbstractVector,
     coefsmix::AbstractVector;
+    DX::Int,
     add_defrule::Bool,
     xmin::T=zero(T),
     xmax::T=one(T),
 ) where {T<:Real}
+    # If `condset` is empty, it's difficult to get type information.
+    if isempty(condset)
+        condset = Vector{Intervals.Interval{T}}()
+    end
+
     condset = convert.(Intervals.Interval{T}, condset)
     condset = clamp.(condset, xmin, xmax)
     coefsmix = convert.(T, coefsmix)
@@ -467,9 +485,8 @@ function rsmodel(
     lomos = ConstantModel{T}.(dists_lomo, coefsmix)
 
     if add_defrule
-        dx = dimensions(first(condset))
         allmatch =
-            Intervals.maxgeneral(dx, T; isdefault=true, x_min=xmin, x_max=xmax)
+            Intervals.maxgeneral(DX, T; isdefault=true, x_min=xmin, x_max=xmax)
         push!(condset, allmatch)
         # Assume that data is standardized and the default rule predicts the
         # data mean (which is 0 for standardized data).
@@ -522,6 +539,7 @@ function rsmodel(
             ),
         )
     end
+    # TODO This fails if the first individual is actually empty
     DX = length(rules_suprb[1].match.bounds[:, 1])
 
     # DummyRegressor stores its constant output in the `constant_` field.
@@ -549,14 +567,8 @@ function rsmodel(
 
     # Note that SupRB has an implicit default rule (i.e. 0 is predicted whenever
     # no other rule matches).
-    model = rsmodel(
-        T,
-        condset,
-        preds,
-        coefsmix;
-        add_defrule=true,
-        (; xmin, xmax)...,
-    )
+    model =
+        rsmodel(T, condset, preds, coefsmix; DX, add_defrule=true, xmin, xmax)
 
     @assert length(model.conditions) == length(rules_suprb) + 1
     @assert count(x -> x.isdefault, model.local_models) == 1
@@ -581,16 +593,26 @@ function rsmodel(
         fitresult.pymodel_pruned
     end
 
+    # New API requires DX to be given to `rsmodel` in case the rule set is empty
+    # and thus does not contain any info on input space dimensionality (which is
+    # required for adding a default rule).
+    DX = fitresult.pymodel_unpruned.get_params()["x_dim"]
     rules_ = XCSF.parsepop(pymodel)
-    return rsmodel(T, rules_; xmin, xmax)
+    return rsmodel(T, rules_; DX, xmin, xmax)
 end
 
 function rsmodel(
     ::Type{T},
     rules::AbstractVector;
+    # Required in case `rules==[]`.
+    DX,
     xmin::T,
     xmax::T,
 ) where {T<:Real}
+    if isempty(rules)
+        return rsmodel(T, [], [], []; DX, add_defrule=true, xmin, xmax)
+    end
+
     lowers = Vector{Vector{Float64}}(undef, length(rules))
     uppers = Vector{Vector{Float64}}(undef, length(rules))
     preds = Vector{Float64}(undef, length(rules))
@@ -640,6 +662,7 @@ function rsmodel(
         condset,
         preds,
         coefsmix;
+        DX,
         add_defrule=true,
         (; xmin, xmax)...,
     )

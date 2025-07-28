@@ -272,9 +272,6 @@ function MMI.fit(config::XCSFRegressor, verbosity, X, y)
                 threshold=config.fastprune_threshold_factor * 1 / config.beta,
                 max_evals=config.fastprune_max_evals,
             )
-            verbosity >= 5 && @info "Fast pruning reduced model size from " *
-                  "$length(parsepop(pymodel_unpruned)) to " *
-                  "$length(parsepop(pymodel_pruned))"
 
             fitresult = XCSFResult(pymodel_unpruned, pymodel_pruned)
             cache = nothing
@@ -353,24 +350,17 @@ MMI.fitted_params(config::XCSFRegressor, fitresult) = fitresult
 # MMI.save(filename, model::SomeModel, fitresult; kwargs...) = fitresult
 # MMI.restore(filename, model::SomeModel, serializable_fitresult) -> serializable_fitresult
 
-function parsepop(pymodel)
-    return_condition = true
-    return_action = true
-    return_prediction = true
-    json_pop = pymodel.json(return_condition, return_action, return_prediction)
-    return JSON.parse(json_pop)["classifiers"]
-end
-
-function _withpop_deprecated(config, jsonpop, DX)
-    pymodel = mktemp() do fpath, io
-        JSON.print(io, jsonpop)
-        close(io)
-        pymodel =
-            topymodel(config, DX; pop_init=false, population_file=fpath)
-        return pymodel
+function parsepop(pymodel::PyObject)
+    if pymodel.pset_size() == 0
+        return []
+    else
+        return_condition = true
+        return_action = true
+        return_prediction = true
+        json_pop =
+            pymodel.json(return_condition, return_action, return_prediction)
+        return JSON.parse(json_pop)["classifiers"]
     end
-    @assert parsepop(pymodel) == jsonpop["classifiers"]
-    return pymodel
 end
 
 """
@@ -420,15 +410,12 @@ function pruned(pop_orig, factor; threshold, field)
     # Compute how many to delete.
     ndel = floor(Int, factor * nworse)
 
-    # Return worst case MAE if all rules would be deleted.
-    if ndel == length(pop_orig)
-        return Inf
+    return if ndel >= length(pop_orig)
+        []
+    else
+        # Delete the first (lowest experience) rules.
+        pop_orig[(ndel + 1):end]
     end
-
-    # Delete the first (lowest experience) rules.
-    pop = pop_orig[(ndel + 1):end]
-
-    return pop
 end
 
 """
