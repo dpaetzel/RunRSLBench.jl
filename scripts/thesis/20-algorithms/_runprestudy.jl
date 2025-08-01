@@ -535,10 +535,10 @@ end
 function profileif(f, pred)
     if pred
         Profile.clear()
-        @profile f(pred)
         timestamp = Dates.format(Dates.now(), dateformat"yyyy-mm-dd HH-MM-SS")
         @warn "Doing a profile now ($timestamp), as requested! " *
               "Disable this for production!"
+        @profile f(pred)
         fname = "$timestamp profile.pb.gz"
         pprof(; web=false, out=fname)
         @info "Done writing profile."
