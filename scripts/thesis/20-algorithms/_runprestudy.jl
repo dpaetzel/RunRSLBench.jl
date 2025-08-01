@@ -22,6 +22,7 @@ using CairoMakie
 using KittyTerminalImages
 using LaTeXStrings
 
+using RSLModels.AbstractModels
 using RSLModels.Intervals
 using RSLModels.Models
 using RSLModels.ScoresLiterate

@@ -6,6 +6,7 @@ using JSON
 using MGARegressors
 using MLJ
 using PyCall
+using RSLModels.AbstractModels
 using RSLModels.Intervals
 using RSLModels.LocalModels
 using RSLModels.Models

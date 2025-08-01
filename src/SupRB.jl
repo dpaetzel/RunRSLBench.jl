@@ -4,6 +4,7 @@ using MLJModelInterface: MLJModelInterface
 const MMI = MLJModelInterface
 using PyCall
 using Random
+using RSLModels.AbstractModels
 using RSLModels.Models
 using Tables
 

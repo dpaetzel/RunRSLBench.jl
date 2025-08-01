@@ -22,6 +22,7 @@ using Random
 using Serialization
 using StatsBase
 
+using RSLModels.AbstractModels
 using RSLModels.Models
 import RSLModels.Models.Serialization: deserializemodel
 

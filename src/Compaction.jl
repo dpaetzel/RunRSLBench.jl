@@ -1,5 +1,6 @@
 module Compaction
 
+using RSLModels.AbstractModels
 using RSLModels.Intervals
 using RSLModels.Models
 using Random
