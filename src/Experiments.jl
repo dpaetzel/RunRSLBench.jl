@@ -23,6 +23,7 @@ using Serialization
 using StatsBase
 
 using RSLModels.Models
+import RSLModels.Models.Serialization: deserializemodel
 
 export AOG,
     csv_header_types_gencondsets,
@@ -225,17 +226,27 @@ function dgp(jobid, seedcs, seed, git, shacondset)
     # necessary because we store the `dgpseed` alongside the `shacondset` in the
     # file name and can thus not simply select the file to load by `shacondset`
     # without explicitly ignoring `dgpseed`.
-    entries = parse_savename.(filter(readdir(dpath)) do fname
-        # `parse_savename` cannot deal with the backup files created by
-        # `safesave`.
-        return !occursin(r"_#[0-9]+.jls", fname)
-    end)
+    entries =
+        parse_savename.(
+            filter(readdir(dpath)) do fname
+                # Have to filter for json files because earlier jls files were
+                # created and they may lie besides the json files.
+                #
+                # `parse_savename` cannot deal with the backup files created by
+                # `safesave`, they are removed by the 2nd predicate.
+                return endswith(fname, r"\.json") &&
+                       !occursin(r"_#[0-9]+\.json$", fname)
+            end
+        )
     entry = filter(entries) do entry
         return entry[2]["shacondset"] == shacondset
     end
     # There should only ever be a single entry by now.
-    entry = entry[1]
-    return entry[2]["seeddgp"], deserialize(dpath * "/" * savename(entry...))
+    entry = only(entry)
+    return (
+        entry[2]["seeddgp"],
+        deserializemodel(dpath * "/" * savename(entry...)),
+    )
 end
 
 # TODO Sync with gencondsets/_gencondsets

@@ -449,18 +449,13 @@ deps = ["DataAPI", "Future", "Missings", "Printf", "Requires", "Statistics", "Un
 git-tree-sha1 = "1568b28f91293458345dabba6a5ea3f183250a61"
 uuid = "324d7699-5711-5eae-9e2f-1d82baa6b597"
 version = "0.10.8"
+weakdeps = ["JSON", "RecipesBase", "SentinelArrays", "StructTypes"]
 
     [deps.CategoricalArrays.extensions]
     CategoricalArraysJSONExt = "JSON"
     CategoricalArraysRecipesBaseExt = "RecipesBase"
     CategoricalArraysSentinelArraysExt = "SentinelArrays"
     CategoricalArraysStructTypesExt = "StructTypes"
-
-    [deps.CategoricalArrays.weakdeps]
-    JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
-    RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
-    SentinelArrays = "91c51154-3ec4-41a3-a24f-3f23e20d615c"
-    StructTypes = "856f2bd8-1eba-4b0a-8007-ebc267875bd4"
 
 [[deps.CategoricalDistributions]]
 deps = ["CategoricalArrays", "Distributions", "Missings", "OrderedCollections", "Random", "ScientificTypes"]
@@ -1519,6 +1514,16 @@ git-tree-sha1 = "31e996f0a15c7b280ba9f76636b3ff9e2ae58c9a"
 uuid = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 version = "0.21.4"
 
+[[deps.JSON3]]
+deps = ["Dates", "Mmap", "Parsers", "PrecompileTools", "StructTypes", "UUIDs"]
+git-tree-sha1 = "411eccfe8aba0814ffa0fdf4860913ed09c34975"
+uuid = "0f8b85d8-7281-11e9-16c2-39a750bddbf1"
+version = "1.14.3"
+weakdeps = ["ArrowTypes"]
+
+    [deps.JSON3.extensions]
+    JSON3ArrowExt = ["ArrowTypes"]
+
 [[deps.Jieko]]
 deps = ["ExproniconLite"]
 git-tree-sha1 = "2f05ed29618da60c06a87e9c033982d4f71d0b6c"
@@ -2576,9 +2581,9 @@ deps = ["InteractiveUtils", "Markdown", "Sockets", "Unicode"]
 uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
-deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "BenchmarkTools", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "KittyTerminalImages", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "Tables"]
-git-tree-sha1 = "1c1d5be034b8597c92a06e2eb1b0ccecb0945f5f"
-repo-rev = "add-gendgps"
+deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "BenchmarkTools", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "JSON3", "KittyTerminalImages", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "StructTypes", "Tables"]
+git-tree-sha1 = "4d14847e3e383f2a4ed84f9043a5ddc0fe617d13"
+repo-rev = "main"
 repo-url = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"
 version = "1.0.0-DEV"
@@ -3112,6 +3117,12 @@ weakdeps = ["Adapt", "GPUArraysCore", "KernelAbstractions", "LinearAlgebra", "Sp
     StructArraysLinearAlgebraExt = "LinearAlgebra"
     StructArraysSparseArraysExt = "SparseArrays"
     StructArraysStaticArraysExt = "StaticArrays"
+
+[[deps.StructTypes]]
+deps = ["Dates", "UUIDs"]
+git-tree-sha1 = "159331b30e94d7b11379037feeb9b690950cace8"
+uuid = "856f2bd8-1eba-4b0a-8007-ebc267875bd4"
+version = "1.11.0"
 
 [[deps.SuiteSparse]]
 deps = ["Libdl", "LinearAlgebra", "Serialization", "SparseArrays"]
