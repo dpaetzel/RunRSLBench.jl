@@ -534,11 +534,11 @@
         "overlays": "overlays_3"
       },
       "locked": {
-        "lastModified": 1753453716,
-        "narHash": "sha256-fMuI+MEC6rwJzbgZ9UQxkngAAn+LSk9+DpjXjcDph9M=",
+        "lastModified": 1753259897,
+        "narHash": "sha256-+TzvSRRJg27KKNqZRhmwiDk9wC1BEBhvFDb3Y9iVYRU=",
         "owner": "dpaetzel",
         "repo": "xcsf",
-        "rev": "39450ae55c6a6a733051eadc2f4b4140146eb0ce",
+        "rev": "a8500ecceb469c8a14773c5b1a00e63e1e5bb087",
         "type": "github"
       },
       "original": {
