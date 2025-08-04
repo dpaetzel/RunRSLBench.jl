@@ -2,30 +2,16 @@
 
 set timestamp (date '+%F %T')
 set logfile "$timestamp Prestudy.csv"
+set csvfile (realpath (dirname (status -f)))/prestudy.csv
 
-set jobid (sbatch --export=ALL,ALGORITHM=DT,VARIANT=ae scripts/thesis/20-algorithms/runprestudy.sbatch)
-echo Started DT ae JOBID=$jobid.
-echo DT,ae,$jobid >> $logfile
-sleep 2
+# Skip header (tail +1 to include header)
+for line in (tail -n +2 $csvfile)
+    set parts (string split ',' $line)
+    set algorithm $parts[1]
+    set variant $parts[2]
 
-
-for popsize in 100 200 400 800
-    set variant "N$popsize"
-    set jobid (sbatch --export=ALL,ALGORITHM=XCSF,VARIANT=$variant scripts/thesis/20-algorithms/runprestudy.sbatch)
-    echo Started XCSF $variant JOBID=$jobid.
-    echo XCSF,$variant,$jobid >> $logfile
+    set jobid (sbatch --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant scripts/thesis/20-algorithms/runprestudy.sbatch)
+    echo "Started $algorithm $variant JOBID=$jobid."
+    echo "$algorithm,$variant,$jobid" >> $logfile
     sleep 2
-end
-
-
-for s in sl st
-    for x in xs xc x0
-        for m in ml mh
-            set variant "$s-$x-$m"
-            set jobid (sbatch --export=ALL,ALGORITHM=MGA,VARIANT=$variant scripts/thesis/20-algorithms/runprestudy.sbatch)
-            echo Started MGA $variant JOBID=$jobid.
-            echo MGA,$variant,$jobid >> $logfile
-            sleep 2
-        end
-    end
 end
