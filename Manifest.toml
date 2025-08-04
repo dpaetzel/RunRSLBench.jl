@@ -1895,9 +1895,7 @@ version = "0.3.14"
 
 [[deps.MGARegressors]]
 deps = ["AutoHashEquals", "BenchmarkTools", "Combinatorics", "Cthulhu", "DataFrames", "DataFramesMeta", "DataStructures", "Distributions", "JSON3", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "PProf", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
-git-tree-sha1 = "5be4e378b81654cf973319858d0da207d9dc14ff"
-repo-rev = "improve-performance"
-repo-url = "../MGARegressors.jl"
+path = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
 version = "0.1.0"
 
@@ -2611,9 +2609,7 @@ uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 
 [[deps.RSLModels]]
 deps = ["Accessors", "AlgebraOfGraphics", "AutoHashEquals", "BenchmarkTools", "CSV", "CairoMakie", "ColorSchemes", "Combinatorics", "Comonicon", "DataFrames", "DataFramesMeta", "Dates", "Dictionaries", "Distances", "Distributed", "Distributions", "DrWatson", "JSON", "JSON3", "KittyTerminalImages", "LaTeXStrings", "LandscapeSimple", "Latexify", "LibGit2", "LinearAlgebra", "Makie", "MakieCore", "Memoize", "Missings", "Mmap", "NPZ", "NearestNeighbors", "OrderedCollections", "PProf", "ProgressMeter", "Random", "SHA", "ScientificTypes", "Serialization", "Statistics", "StatsBase", "StructTypes", "Tables"]
-git-tree-sha1 = "4d14847e3e383f2a4ed84f9043a5ddc0fe617d13"
-repo-rev = "main"
-repo-url = "../RSLModels.jl"
+path = "../RSLModels.jl"
 uuid = "b1ce8e41-73ae-4235-ac19-90cce97a943a"
 version = "1.0.0-DEV"
 
