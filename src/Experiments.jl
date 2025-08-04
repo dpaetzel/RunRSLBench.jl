@@ -223,6 +223,7 @@ end
 
 function dgp(jobid, seedcs, seed, git, shacondset)
     dpath = fpath_dgps(jobid, seedcs, seed, git)
+
     # This is one of the most ugliest pieces of code ever written. It is
     # necessary because we store the `dgpseed` alongside the `shacondset` in the
     # file name and can thus not simply select the file to load by `shacondset`
@@ -244,10 +245,11 @@ function dgp(jobid, seedcs, seed, git, shacondset)
     end
     # There should only ever be a single entry by now.
     entry = only(entry)
-    return (
-        entry[2]["seeddgp"],
-        deserializemodel(dpath * "/" * savename(entry...)),
-    )
+
+    model = open(dpath * "/" * savename(entry...)) do io
+        return deserializemodel(io)
+    end
+    return (entry[2]["seeddgp"], model)
 end
 
 # TODO Sync with gencondsets/_gencondsets
