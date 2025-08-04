@@ -133,6 +133,7 @@ function _runprestudy(
     testonly::Bool=false,
     shuffledgps::Bool=false,
     profile::Bool=false,
+    nomlflow::Bool=false,
 )
     (dgp, dgpmeta) = prestudy_dgp(idx_dgp)
     type_model = modeltype(alg)
@@ -175,11 +176,23 @@ function _runprestudy(
             study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
             loghistory=false,
             profile,
+            nomlflow,
         )
     end
 
     return nothing
 end
+
+struct NullMLF end
+MLFlowUtils.logmetric(::NullMLF, args...) = nothing
+MLFlowUtils.logbatch(::NullMLF, args...) = nothing
+MLFlowUtils.settag(::NullMLF, args...) = nothing
+MLFlowUtils.runmlf(f, mlf::NullMLF, args...; kwargs...) =
+    f(mlf, nothing, nothing)
+
+# runmlf must also be overridden
+# and then add an option to runreps without mlflow
+# and then run on the server & look at speed up
 
 """
 Fit `nreps` times on `ndatasets` training datasets and eval on the other
@@ -210,8 +223,13 @@ function runreps(
     study=(;),
     loghistory=true,
     profile=false,
+    nomlflow=false,
 )
     set_mytheme!()
+
+    if nomlflow
+        mlf = NullMLF()
+    end
 
     datas = loadtrainingdata(dgp, dgpmeta)
     seeddata_start = startseed(datas)

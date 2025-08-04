@@ -36,11 +36,17 @@ if [[ -z "$VARIANT" ]]; then
     exit 1
 fi
 
+if [[ "$NOMLFLOW" = 1 ]]; then
+    subcommand="runprestudy"
+else
+    subcommand="prestudynomlflow"
+fi
+
 
 # Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
 # Default mode of `srun` is to make all env vars available to the process so
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 srun nix develop --impure --command bash -c "
-    just runprestudy $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    just $subcommand $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 "

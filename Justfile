@@ -68,6 +68,9 @@ runprestudy alg variant idx name_run: setup
 profileprestudy alg variant idx name_run: setup
     {{julia}} --project=. scripts/thesis/20-algorithms/runprestudy.jl --profile --name-run={{name_run}} {{alg}} {{variant}} {{idx}}
 
+prestudynomlflow alg variant idx name_run: setup
+    {{julia}} --project=. scripts/thesis/20-algorithms/runprestudy.jl --name-run={{name_run}} --nomlflow {{alg}} {{variant}} {{idx}}
+
 randomwalks jobid idxdgps: setup
     {{julia}} --project=. scripts/thesis/10-dgps/randomwalks.jl --jobid={{jobid}} --idxdgps={{idxdgps}} --reload
 
