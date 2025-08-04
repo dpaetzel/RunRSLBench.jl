@@ -36,17 +36,21 @@ if [[ -z "$VARIANT" ]]; then
     exit 1
 fi
 
-if [[ "$NOMLFLOW" = 1 ]]; then
-    subcommand="runprestudy"
-else
-    subcommand="prestudynomlflow"
-fi
+
+opts=()
+[[ ${PROFILE:-0} == 1 ]]  && opts+=(--profile)
+[[ ${NOMLFLOW:-0} == 1 ]] && opts+=(--nomlflow)
 
 
 # Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
 # Default mode of `srun` is to make all env vars available to the process so
 # this is made available to `nix develop`.
 export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
-srun nix develop --impure --command bash -c "
-    just $subcommand $ALGORITHM $VARIANT $SLURM_ARRAY_TASK_ID ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
-"
+srun nix develop --impure --command \
+    j. \
+    scripts/thesis/20-algorithms/runprestudy.jl \
+    --name-run="${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}" \
+    "${opts[@]}" \
+    "$ALGORITHM" \
+    "$VARIANT" \
+    "$SLURM_ARRAY_TASK_ID"
