@@ -10,11 +10,14 @@ from datetime import datetime
 mlf = MlflowClient("http://localhost:5000")
 
 
-# Store this in `runs_all` and afterwards do
-# ```
-# [mlf.delete_run(r.info.run_id) for r in runs_all]
-# ```
 def get_nonslurm_runs(experiment_name):
+    """
+    Store this in `runs_all` and afterwards do
+    ```
+    runs_all = get_nonslurm_runs("prestudy")
+    [mlf.delete_run(r.info.run_id) for r in runs_all]
+    ```
+    """
     exp = mlf.get_experiment_by_name(experiment_name)
     if exp is None:
         raise ValueError(f"Experiment '{experiment_name}' not found")
@@ -23,6 +26,27 @@ def get_nonslurm_runs(experiment_name):
     )
     regex = re.compile(r"\d+\_\d+")
     return list(filter(lambda r: not re.fullmatch(regex, r.info.run_name), runs_all))
+
+
+def get_untagged_runs(experiment_name):
+    """
+    for run in out:
+        print(run.info)
+        # mlf.delete_run(run.info.run_id)
+    """
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+    runs_all = mlf.search_runs(
+        experiment_ids=[exp.experiment_id],
+    )
+    regex = re.compile(r"\d+\_\d+")
+    out = []
+    for run in runs_all:
+        if "status" not in run.data.tags:
+            out.append(run)
+    print(f"Number of untagged runs: {len(out)}")
+    return out
 
 
 def get_runs(experiment_name, jobid, task=None):
