@@ -8,6 +8,7 @@ using Arrow
 using Dates
 using Distributions
 using LandscapeSimple
+using LibGit2
 using MGARegressors
 using MLFlowUtils
 using MLJ
@@ -245,6 +246,22 @@ function runreps(
                     # Simplify grouping the results by config.
                     idxconfig,
                 ) do mlf, mlfrun, params
+                    # Let's log Git state.
+                    for repo in ["RSLModels.jl", "MGARegressors.jl"]
+                        repopath = "../$repo"
+                        git_commit = LibGit2.head(repopath)
+                        git_dirty = LibGit2.isdirty(GitRepo(repopath))
+                        git_message = LibGit2.message(
+                            LibGit2.GitCommit(
+                                LibGit2.GitRepo(repopath),
+                                LibGit2.head(repopath),
+                            ),
+                        )
+                        settag(mlf, mlfrun, "$repo.git_commit", git_commit)
+                        settag(mlf, mlfrun, "$repo.git_dirty", git_dirty)
+                        settag(mlf, mlfrun, "$repo.git_message", git_message)
+                    end
+
                     # Configure.
                     @info "Config:\n" * string(config)
                     @info "Info:\n" * string(info)
