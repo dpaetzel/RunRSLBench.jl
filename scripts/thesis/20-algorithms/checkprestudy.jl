@@ -1,21 +1,10 @@
 include("_runprestudy.jl")
 
+using CSV
 using Dates
 using Latexify
 
-function doit(fnames::Vector{String}; reload=false)
-    jobids = []
-    for fname in fnames
-        @info "Extracting JobIDs from $fname …"
-        for line in eachline(fname)
-            algorithm, variant, jobid = split(line, ',')
-            push!(jobids, (; jobid, algorithm, variant))
-        end
-    end
-    return doit_jobids(jobids; reload)
-end
-
-function doit_jobids(jobids; reload=false)
+function doit(reload=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
@@ -24,31 +13,31 @@ function doit_jobids(jobids; reload=false)
     mlf = getmlf(; url=urlmlf)
 
     reloaded = false
-    check_run_count(mlf, jobids; reload=reload ? !reloaded : false)
+    check_run_count(mlf; reload=reload ? !reloaded : false)
     reloaded = true
 
-    estimate_eta(mlf, jobids; reload=reload ? !reloaded : false)
+    estimate_eta(mlf; reload=reload ? !reloaded : false)
 
     return nothing
 end
 
 """
-Check whether all algorithms in `jobids` were run as often as intended.
-
-`jobids` is a vector of named tuples with fields `jobid`, `algorithm`,
-`variant`.
+Check whether all algorithms variants (defined by `prestudy.csv`) were run as
+often as intended (i.e. as defined `_runprestudy.jl`).
 """
-function check_run_count(mlf, jobids; reload=false)
+function check_run_count(mlf; reload=false)
     dfdgps, git_dgps = prestudy_dgps()
     @select! dfdgps Cols(["sha", "seeddgp", "ndatasets", "nreps"])
+
+    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
+
+    dfvariants =
+        DataFrame(CSV.File("scripts/thesis/20-algorithms/prestudy.csv"))
 
     # Number of configs per alg in prestudy.
     nconfigs = 2^m_prestudy
 
-    for (; jobid, algorithm, variant) in jobids
-        (; mlfruns, df) =
-            loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
-        @warn "Filter for usable here or in loadorfetchdata"
+    for (; algorithm, variant) in eachrow(dfvariants)
 
         # NOTE The `@error … continue` is probably an antipattern but this is
         # just a quick (but thourough) test, so idc rn.
@@ -56,84 +45,90 @@ function check_run_count(mlf, jobids; reload=false)
         # NOTE These checks build upon each other (i.e. if the first fails, the
         # next may *not* fail because it assumes that the first went through).
 
-        # Check whether any run was performed so far.
-        if isempty(df)
-            @error "$algorithm.$variant was not run at all so far"
-            continue
-        end
+        let df = @rsubset df $"params.algorithm" == algorithm &&
+                        $"params.variant" == variant
 
-        # This is a helpful transformation (but only works after `!isempty(df)`).
-        @transform! df $"params.dgp.seeddgp" =
-            parse.(Int, $"params.dgp.seeddgp")
+            # Check whether any run was performed so far.
+            if isempty(df)
+                @error "$algorithm.$variant was not run at all so far"
+                continue
+            end
 
-        # Check whether all DGPs were used in the runs. This is then assumed for
-        # the remaining checks.
-        #
-        # `unique` operates on rows.
-        dfunique = unique(@select df begin
-            :sha = $"params.dgp.sha_condset"
-            :seeddgp = $"params.dgp.seeddgp"
-        end)
-        @rtransform! dfdgps :used =
-            (; sha=$"sha", seeddgp=$"seeddgp") ∈ eachrow(dfunique)
-        if any(.!dfdgps.used)
-            @error "$algorithm.$variant was not run on all DGPs:"
-            display(dfdgps)
-            continue
-        end
+            # This is a helpful transformation (but only works after `!isempty(df)`).
+            @transform! df $"params.dgp.seeddgp" =
+                parse.(Int, $"params.dgp.seeddgp")
 
-        # Check whether, acc. to `idxconfig`, enough configs were considered for
-        # this algorithm on each DGP (this trusts that if `idxconfig` differs,
-        # the configs truly differ which is true since the code iterating over
-        # configs uses `for (idxconfig, config) in enumerate(configs)`).
-        dfcounts = @by df ["params.dgp.sha_condset", "params.dgp.seeddgp"] begin
-            :nconfigs = length(unique($"params.idxconfig"))
-        end
-        if !all(dfcounts.nconfigs .== nconfigs)
-            @error "$algorithm.$variant was not run with " *
-                   "nconfigs=$nconfigs different configs:"
-            display(dfcounts[dfcounts.nconfigs .!= nconfigs, :])
-            continue
-        end
+            # Check whether all DGPs were used in the runs. This is then assumed for
+            # the remaining checks.
+            #
+            # `unique` operates on rows.
+            dfunique = unique(@select df begin
+                :sha = $"params.dgp.sha_condset"
+                :seeddgp = $"params.dgp.seeddgp"
+            end)
+            @rtransform! dfdgps :used =
+                (; sha=$"sha", seeddgp=$"seeddgp") ∈ eachrow(dfunique)
+            if any(.!dfdgps.used)
+                @error "$algorithm.$variant was not run on all DGPs:"
+                display(dfdgps)
+                continue
+            end
 
-        # Check whether each config was run the specified number of times.
-        dfcounts = @by df [
-            "params.dgp.sha_condset",
-            "params.dgp.seeddgp",
-            "params.idxconfig",
-        ] begin
-            :nruns = length(:run_id)
-        end
-        dfjoin = innerjoin(
-            dfdgps,
-            dfcounts;
-            on=[
-                "sha" => "params.dgp.sha_condset",
-                "seeddgp" => "params.dgp.seeddgp",
-            ],
-        )
-        if !all(dfjoin.ndatasets .* dfjoin.nreps .== dfjoin.nruns)
-            @error "Some configs of $algorithm.$variant were not run often " *
-                   "enough:"
-            display(
-                dfjoin[dfjoin.ndatasets .* dfjoin.nreps .!= dfjoin.nruns, :],
+            # Check whether, acc. to `idxconfig`, enough configs were considered for
+            # this algorithm on each DGP (this trusts that if `idxconfig` differs,
+            # the configs truly differ which is true since the code iterating over
+            # configs uses `for (idxconfig, config) in enumerate(configs)`).
+            dfcounts = @by df ["params.dgp.sha_condset", "params.dgp.seeddgp"] begin
+                :nconfigs = length(unique($"params.idxconfig"))
+            end
+            if !all(dfcounts.nconfigs .== nconfigs)
+                @error "$algorithm.$variant was not run with " *
+                       "nconfigs=$nconfigs different configs:"
+                display(dfcounts[dfcounts.nconfigs .!= nconfigs, :])
+                continue
+            end
+
+            # Check whether each config was run the specified number of times.
+            dfcounts = @by df [
+                "params.dgp.sha_condset",
+                "params.dgp.seeddgp",
+                "params.idxconfig",
+            ] begin
+                :nruns = length(:run_id)
+            end
+            dfjoin = innerjoin(
+                dfdgps,
+                dfcounts;
+                on=[
+                    "sha" => "params.dgp.sha_condset",
+                    "seeddgp" => "params.dgp.seeddgp",
+                ],
             )
-            continue
+            if !all(dfjoin.ndatasets .* dfjoin.nreps .== dfjoin.nruns)
+                @error "Some configs of $algorithm.$variant were not run often " *
+                       "enough:"
+                display(
+                    dfjoin[
+                        dfjoin.ndatasets .* dfjoin.nreps .!= dfjoin.nruns,
+                        :,
+                    ],
+                )
+                continue
+            end
         end
     end
     return nothing
 end
 
-"""
-Check whether all algorithms in `jobids` were run as often as intended.
-
-`jobids` is a vector of named tuples with fields `jobid`, `algorithm`,
-`variant`.
-"""
-function estimate_eta(mlf, jobids; reload=false)
+function estimate_eta(mlf; reload=false)
     dfdgps, git_dgps = prestudy_dgps()
     @transform! dfdgps :N = get.(Ref(Models.Ns_precomputed), :DX, 0)
     @select! dfdgps Cols(["sha", "seeddgp", "N", "ndatasets", "nreps"])
+
+    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
+
+    dfvariants =
+        DataFrame(CSV.File("scripts/thesis/20-algorithms/prestudy.csv"))
 
     # Number of configs per alg in prestudy.
     nconfigs = 2^m_prestudy
@@ -147,74 +142,71 @@ function estimate_eta(mlf, jobids; reload=false)
 
     durations = []
     unstarted = []
-    for nt in jobids
-        (; jobid, algorithm, variant) = nt
+    for (; algorithm, variant) in eachrow(dfvariants)
+        let df = @rsubset df $"params.algorithm" == algorithm &&
+                        $"params.variant" == variant
+            if isempty(df)
+                push!(unstarted, (; algorithm, variant))
+            else
 
-        (; mlfruns, df) =
-            loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
-        @warn "Filter for usable here or in loadorfetchdata"
+                # Sanity check whether all runs are really "FINISHED".
+                @assert all(getproperty.(df.status, :status) .== "FINISHED")
 
-        if isempty(df)
-            push!(unstarted, nt)
-        else
+                @rtransform! df $"params.study.N" =
+                    parse(Int, $"params.study.N")
 
-            # Sanity check whether all runs are really "FINISHED".
-            @assert all(getproperty.(df.status, :status) .== "FINISHED")
+                # Makes all the computations much simpler. Everything is in
+                # milliseconds.
+                @info "Everything is in milliseconds now."
+                @rtransform! df :duration = Dates.toms(:duration)
 
-            @rtransform! df $"params.study.N" = parse(Int, $"params.study.N")
+                for N in unique(df.var"params.study.N")
+                    let df = @rsubset df $"params.study.N" == N
 
-            # Makes all the computations much simpler. Everything is in
-            # milliseconds.
-            @info "Everything is in milliseconds now."
-            @rtransform! df :duration = Dates.toms(:duration)
+                        # Check how many finished runs there are.
+                        nruns = nrow(df)
 
-            for N in unique(df.var"params.study.N")
-                let df = @rsubset df $"params.study.N" == N
+                        # Check how long those reps took.
+                        duration = sum(df.duration)
 
-                    # Check how many finished runs there are.
-                    nruns = nrow(df)
+                        # Compute estimate of total duration. Note that if `nruns == 0` then
+                        # this results in `Inf`.
+                        #
+                        # nruns / nruns_total = duration / duration_total_est
+                        # duration_total_est * nruns / nruns_total = duration
+                        duration_total_est = duration * nruns_total[N] / nruns
 
-                    # Check how long those reps took.
-                    duration = sum(df.duration)
+                        # Compute estimate of remaining duration.
+                        duration_rem_est = duration_total_est - duration
 
-                    # Compute estimate of total duration. Note that if `nruns == 0` then
-                    # this results in `Inf`.
-                    #
-                    # nruns / nruns_total = duration / duration_total_est
-                    # duration_total_est * nruns / nruns_total = duration
-                    duration_total_est = duration * nruns_total[N] / nruns
+                        # Assumes independence and approximate normality of per-run
+                        # durations. If those fail (e.g. heavy tails or time trends), the SE
+                        # is misleading and a bootstrap or percentile interval would be more
+                        # appropriate.
+                        se =
+                            std(df.duration) / sqrt(nruns) *
+                            (nruns_total[N] - nruns)
 
-                    # Compute estimate of remaining duration.
-                    duration_rem_est = duration_total_est - duration
+                        # Computed bootstrapped CIs. Sample 1000 instance of “remaining run
+                        # times” from the run times that I have.
+                        B = 1000
+                        samples = [
+                            sum(
+                                sample(
+                                    df.duration,
+                                    nruns_total[N] - nruns;
+                                    replace=true,
+                                ),
+                            ) for _ in 1:B
+                        ]
+                        duration_rem_lo, duration_rem_hi =
+                            quantile(samples, [0.025, 0.975])
 
-                    # Assumes independence and approximate normality of per-run
-                    # durations. If those fail (e.g. heavy tails or time trends), the SE
-                    # is misleading and a bootstrap or percentile interval would be more
-                    # appropriate.
-                    se =
-                        std(df.duration) / sqrt(nruns) *
-                        (nruns_total[N] - nruns)
-
-                    # Computed bootstrapped CIs. Sample 1000 instance of “remaining run
-                    # times” from the run times that I have.
-                    B = 1000
-                    samples = [
-                        sum(
-                            sample(
-                                df.duration,
-                                nruns_total[N] - nruns;
-                                replace=true,
-                            ),
-                        ) for _ in 1:B
-                    ]
-                    duration_rem_lo, duration_rem_hi =
-                        quantile(samples, [0.025, 0.975])
-
-                    push!(
-                        durations,
-                        merge(
-                            nt,
+                        push!(
+                            durations,
                             (;
+                                algorithm,
+                                variant,
                                 N,
                                 nruns_total=nruns_total[N],
                                 nruns,
@@ -224,8 +216,8 @@ function estimate_eta(mlf, jobids; reload=false)
                                 duration_rem_lo,
                                 duration_rem_hi,
                             ),
-                        ),
-                    )
+                        )
+                    end
                 end
             end
         end

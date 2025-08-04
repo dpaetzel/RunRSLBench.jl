@@ -42,6 +42,7 @@ export AOG,
     loaddgp,
     loadrundgp,
     loadorfetchdata,
+    loadorfetchusable,
     fetchhistories,
     path_gencondsets
 
@@ -590,6 +591,7 @@ Cache the result of querying MLflow, return that cached result next time, unless
 `reload=true`.
 """
 function loadorfetchdata(mlf, jobid; expname, reload=false)
+    @warn "Use loadorfetchusable instead"
     @info "Loading data for JobID=$jobid …"
     fpath = datadir(
         "20-algorithms",
@@ -636,6 +638,7 @@ function Experiments.loadorfetchdata(
     expname,
     reload=false,
 )
+    @warn "Use loadorfetchusable instead"
     dfall = DataFrame()
     mlfrunsall = []
     for jobid in jobids
@@ -644,6 +647,37 @@ function Experiments.loadorfetchdata(
         append!(mlfrunsall, mlfruns)
     end
     return (; mlfruns=mlfrunsall, df=dfall)
+end
+
+function loadorfetchusable(mlf, expname; reload=false)
+    @info "Loading usable data for experiment $expname  …"
+    fpath = datadir(
+        "20-algorithms",
+        "loadorfetchusable",
+        savename("mlfrunsdf", (; expname), "jls"),
+    )
+    (; mlfruns, df) = if !reload && isfile(fpath)
+        @info "Deserializing existing DataFrame from $fpath …"
+        deserialize(fpath)
+    else
+        if reload
+            @info "Reload requested, loading afresh from MLflow …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from MLflow …"
+        end
+        mlfexp = getexperiment(mlf, expname)
+        mlfruns = searchruns(
+            mlf,
+            mlfexp;
+            filter="attributes.status = \"FINISHED\" AND tags.status = \"usable\"",
+        )
+        @info "Loaded $(length(mlfruns)) runs from experiment $expname."
+        df = runs2df(mlfruns)
+        nt = (; mlfruns, df)
+        safesave(fpath, nt)
+        nt
+    end
+    return (; mlfruns, df)
 end
 
 """
