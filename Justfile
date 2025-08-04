@@ -6,12 +6,6 @@ remote_plot_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/plot
 julia := "julia"
 
 
-# Start a Julia REPL for this project.
-repl:
-    @# Interestingly, I need to provide `--interactive` when I provide `-L startup.jl`
-    {{julia}} --startup-file=no -L startup.jl --project=. --interactive
-
-
 # TODO Consider getting this fetch alternative to work (rsync is slow on many
 # files)
 # ssh ocadmin@oc222.informatik.uni-augsburg.de "sudo -u hoffmada tar

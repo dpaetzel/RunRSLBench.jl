@@ -142,7 +142,7 @@
                   jsetup && exec julia --project=. "$@"
                 '';
 
-                scripts.jsetup= {
+                scripts.jsetup = {
                   exec = ''
                     flock /tmp/RunRSLBench-just-setup.lock sh -c '\
                         set -e; \
@@ -154,6 +154,10 @@
                   package = pkgs.fish;
                   binary = "fish";
                 };
+
+                # Interestingly, I need to provide `--interactive` when I
+                # provide `-L startup.jl`.
+                scripts.repl.exec = "julia --startup-file=no -L startup.jl --project=. --interactive";
               }
             ];
           };
