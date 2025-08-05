@@ -185,6 +185,7 @@ end
 
 struct NullMLF end
 MLFlowUtils.logmetric(::NullMLF, args...) = nothing
+MLFlowUtils.logartifact(::NullMLF, args...) = nothing
 MLFlowUtils.logbatch(::NullMLF, args...) = nothing
 MLFlowUtils.settag(::NullMLF, args...) = nothing
 MLFlowUtils.runmlf(f, mlf::NullMLF, args...; kwargs...) =
@@ -374,7 +375,15 @@ function runreps(
                             # MLflow does not support logbatch for more than
                             # 1000, split it in this case.
                             for part in Iterators.partition(ms, 999)
-                                logbatch(mlf, mlfrun.info.run_id, [], part, [])
+                                if !isnothing(mlfrun)
+                                    logbatch(
+                                        mlf,
+                                        mlfrun.info.run_id,
+                                        [],
+                                        part,
+                                        [],
+                                    )
+                                end
                             end
                         end
                     end
