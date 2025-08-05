@@ -31,6 +31,7 @@ function DrWatson._wsave(filename, str::String, args...; kwargs...)
 end
 
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
+    @warn "Reconsider to not serialize (this is not future proof!)"
     return serialize(filename, nt)
 end
 

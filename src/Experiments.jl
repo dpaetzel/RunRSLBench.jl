@@ -66,6 +66,7 @@ const AOG = AlgebraOfGraphics
 # end
 
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
+    @warn "Reconsider to not serialize (this is not future proof!)"
     return serialize(filename, nt)
 end
 
@@ -713,6 +714,7 @@ function fetchhistories(mlf, df; dname)
             append!(dfmetric, dfmetric_run)
         end
         # TODO Deduplicate fname with deserialize below
+        @warn "Reconsider to not serialize (this is not future proof!)"
         serialize(dname * "/$(jobid)_$metric.jls", dfmetric)
     end
 end

@@ -470,9 +470,11 @@ function runreps(
                     if gethostname() != "anaxagoras"
                         mktempdir() do path
                             fpath = path * "/fitresult.jls"
+                            @warn "Reconsider to not serialize (this is not future proof!)"
                             serialize(fpath, fitresult)
                             logartifact(mlf, mlfrun, fpath)
                             fpath = path * "/rsm.jls"
+                            @warn "Reconsider to not serialize (this is not future proof!)"
                             serialize(fpath, rsm)
                             logartifact(mlf, mlfrun, fpath)
                             return nothing

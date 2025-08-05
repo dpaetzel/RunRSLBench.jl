@@ -141,6 +141,7 @@ include("_gencondsetscriterion.jl")
             # TODO If schema file does not exist, create it
 
             (path, io) = mktemp()
+            @warn "Reconsider to not serialize (this is not future proof!)"
             serialize(io, out[:intervals])
             # Gotta seek to start of file so that we can compute the SHA.
             seek(io, 0)

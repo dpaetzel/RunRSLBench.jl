@@ -5,12 +5,13 @@ using Serialization
 using StatsBase
 
 using RSLModels.Models
+using RSLModels.Models.Serialization
 
 using RunRSLBench.Experiments
 using RunRSLBench.Plots
 
 function DrWatson._wsave(filename, model::Models.Model, args...; kwargs...)
-    return serialize(filename, model)
+    return serializemodel(filename, model)
 end
 
 # `seedcs` is short for `seed_condset`.
