@@ -31,14 +31,20 @@ function setup()
     return (dgp, dgpmeta, type_model, hps_fixed, config, ndatasets, nreps)
 end
 
-params = setup()
-# Defaults.
-Profile.init(10^10, 0.001)
-Profile.clear()
-timestamp = Dates.format(Dates.now(), dateformat"yyyy-mm-dd HH-MM-SS")
-@info "Starting and profiling workload …"
-@profile runreps(params...; nomlflow=true)
-fname = "$timestamp profile_MGA.pb.gz"
-@info "Writing profile to $fname …"
-pprof(; web=false, out=fname)
-@info "Done writing profile."
+function main()
+    params = setup()
+    # Defaults.
+    Profile.init(10^10, 0.001)
+    Profile.clear()
+    timestamp = Dates.format(Dates.now(), dateformat"yyyy-mm-dd HH-MM-SS")
+    @info "Starting and profiling workload …"
+    @profile runreps(params...; nomlflow=true)
+    fname = "$timestamp $(LibGit2.head(".")) profile_MGA.pb.gz"
+    @info "Writing profile to $fname …"
+    pprof(; web=false, out=fname)
+    @info "Done writing profile."
+end
+
+if !isinteractive()
+    main()
+end
