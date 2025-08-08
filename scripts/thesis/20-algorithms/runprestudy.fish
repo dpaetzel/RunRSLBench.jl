@@ -33,6 +33,9 @@ for line in (tail -n +2 $csvfile)
     set variant $parts[2]
 
     set jobid (sbatch \
+        # --nodelist only works as I intend it to if --nodes=1.
+        --nodelist=$nodes \
+        --nodes=1 \
         --dependency=afterok:$deps \
         --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant \
         scripts/thesis/20-algorithms/runprestudy.sbatch)
