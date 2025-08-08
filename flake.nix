@@ -139,7 +139,7 @@
                   ]);
 
                 scripts."j.".exec = ''
-                  jsetup && exec julia --project=. "$@"
+                  exec julia --startup-file=no --project=. "$@"
                 '';
 
                 scripts.jsetup = {
