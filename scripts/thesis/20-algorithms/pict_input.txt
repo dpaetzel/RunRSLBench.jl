@@ -1,0 +1,6 @@
+# Use e.g. https://pairwise.yuuniworks.com/?utm_source=chatgpt.com
+select: sl, st
+recombine: xs, xc, x0
+mutate: ml, mh
+
+IF [recombine] = "x0" THEN [mutate] = mh;
