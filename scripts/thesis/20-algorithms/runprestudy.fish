@@ -34,7 +34,7 @@ for line in (tail -n +2 $csvfile)
 
     set jobid (sbatch \
         # --nodelist only works as I intend it to if --nodes=1.
-        --nodelist=$nodes \
+        --nodelist=(string join "," $nodes) \
         --nodes=1 \
         --dependency=afterok:$deps \
         --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant \
