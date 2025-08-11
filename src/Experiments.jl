@@ -40,6 +40,7 @@ export AOG,
     loadtestdata,
     loadstdz,
     loaddgp,
+    loadmaelbounds,
     loadrundgp,
     loadorfetchdata,
     loadorfetchusable,
@@ -348,7 +349,7 @@ function fpath_fpaths(dgpmeta; git=nothing)
     )
 end
 
-function fpath_maelbounds(dgp, dgpmeta; git=nothing)
+function fpath_maelbounds(dgpmeta; git=nothing)
     return datadir(
         "10-dgps",
         "datasets",
@@ -370,26 +371,26 @@ function fpath_maelbounds(dgp, dgpmeta; git=nothing)
     )
 end
 
-function getdgps(;
-    shuffle=false,
-    # 648728 was run on 2025-01-09.
-    # 673560 was run on 2025-03-07.
-    # 704035 was run on 2025-05-15.
-    # 729647 was run on 2025-06-13.
-    # 730115 was run on 2025-06-25.
-    jobid="730115",
-    # A selection was made at Git commit
-    # 0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty on 2025-01-20.
-    # A selection was made at Git commit
-    # bd58121b3e3029ce5099205123193721adb130f4-dirty on 2025-03-11.
-    # A selection was made at Git commit
-    # 2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty on 2025-06-03.
-    # A selection was made at Git commit
-    # f153e16698359a8b02cdc071d0a007fb8f5ceb26-dirty on 2025-06-14.
-    # A selection was made at Git commit
-    # 032a46a878e22a27dc38926e9ad77c2f75bf8262-dirty on 2025-06-26.
-    git="032a46a878e22a27dc38926e9ad77c2f75bf8262-dirty",
-)
+# A selection was made at Git commit
+# 0d7e7ae4d09e742f23b34394b678b57761fb2576-dirty on 2025-01-20.
+# A selection was made at Git commit
+# bd58121b3e3029ce5099205123193721adb130f4-dirty on 2025-03-11.
+# A selection was made at Git commit
+# 2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty on 2025-06-03.
+# A selection was made at Git commit
+# f153e16698359a8b02cdc071d0a007fb8f5ceb26-dirty on 2025-06-14.
+# A selection was made at Git commit
+# 032a46a878e22a27dc38926e9ad77c2f75bf8262-dirty on 2025-06-26.
+const gitdgps = "032a46a878e22a27dc38926e9ad77c2f75bf8262-dirty"
+
+# 648728 was run on 2025-01-09.
+# 673560 was run on 2025-03-07.
+# 704035 was run on 2025-05-15.
+# 729647 was run on 2025-06-13.
+# 730115 was run on 2025-06-25.
+const jobiddgps = "730115"
+
+function getdgps(; shuffle=false, jobid=jobiddgps, git=gitdgps)
     seedcs = 1
     seeddgp = 2
     dgps, git_dgps =
@@ -786,6 +787,46 @@ function box(sdf, col; c, colmin, colmax, region=0.95)
         Symbol("l" * string(col)) => lcol,
         Symbol("u" * string(col)) => ucol,
     ))
+end
+
+function loadmaelbounds(dgpmeta)
+    ls = readdir(datadir("10-dgps", "datasets"))
+    cands = filter(ls) do fname
+        return startswith(fname, "maelbounds") &&
+               occursin("gitdgp=$(dgpmeta.git)", fname) &&
+               occursin("seeddgp=$(dgpmeta.seeddgp)", fname) &&
+               occursin("sha_condset=$(dgpmeta.sha_condset)", fname)
+    end
+    cands = datadir.("10-dgps", "datasets", cands)
+    maelbounds = TOML.parsefile.(cands)
+    if !all(maelbounds .== Ref(maelbounds[1]))
+        @warn "available maelbounds for this DGP differ, using most " *
+              "recent commit on this machine"
+        gitcommits = [
+            Base.match(r"__gitcommit=((?:(?!__).)+)__", cand)[1] for
+            cand in cands
+        ]
+        dates = [commitdate(c) for c in first.(gitcommits, 20)]
+        if count(isnothing, dates) > 0
+            @warn "some commits are not available on this machine, ignoring them"
+        end
+        idx = argmax(map(dates) do d
+            if isnothing(d)
+                "0"
+            else
+                d
+            end
+        end)
+        return maelbounds[idx]
+    else
+        # May return any of the dicts since they are equal.
+        return maelbounds[1]
+    end
+end
+
+function commitdate(commit::AbstractString)
+    cmd = `git show -s --format=%ci $commit`
+    return success(cmd) ? strip(readchomp(cmd)) : nothing
 end
 
 end # module

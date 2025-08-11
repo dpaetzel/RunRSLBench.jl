@@ -8,8 +8,10 @@ using LaTeXStrings
 using ProgressMeter
 using Serialization
 using StatsBase
+using TOML
 
 using RunRSLBench.Plots
+using RunRSLBench.HPO
 using RunRSLBench.SupRB
 using RunRSLBench.Utils
 using RunRSLBench.Experiments
@@ -35,11 +37,7 @@ macro showall(arg)
     end
 end
 
-# 701547 SupRB only
-# 701571 DT only
-# 729174 DT only
-# NoSlurm-2025-06-20-16-26-se DT se only
-function analyse(jobid; plots=true, reload=false, secondaryplots=false)
+function analyse(; plots=true, reload=false, secondaryplots=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
@@ -47,18 +45,11 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    error("TODO Not only look at mean(MAE) but also at var(MAE) for MAEs from different holdouts (maybe only in the final study though)")
-
-    (; mlfruns, df) =
-        loadorfetchdata(mlf, jobid; expname="prestudy", reload=reload)
+    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
 
     # Fix types. Unlikely to yield strange things but always check, e.g. by
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(MLFlowUtils.parseth, df)
-
-    # For more straightforward grids in AOG plots. Don't need it rn.
-    df = add_dgpidx(df)
-    _df = deepcopy(df)
 
     # Add variant column if it's not there (earlier code didn't have it).
     if "params.variant" ∉ names(df)
@@ -66,18 +57,52 @@ function analyse(jobid; plots=true, reload=false, secondaryplots=false)
         df[!, "params.variant"] .= "unset"
     end
 
+    # For more straightforward grids in AOG plots. Don't need it rn.
+    df = add_dgpidx(df)
+    _df = deepcopy(df)
+
+    # Add a column for the mean over the holdouts and check whether that mean is
+    # always over 2 values (1 train, 2 holdouts in the prestudy).
+    #
+    # Check whether the metrics.absolute_error.mean.* field for the seed used in
+    # training is missing as expected.
+    for row in eachrow(df)
+        seedtrain = row.var"params.run.seedtrain"
+        @assert ismissing(row["metrics.absolute_error.mean.$seedtrain"])
+    end
+    # Since the metrics.absolute_error.mean.* is missing (previous check), we
+    # can simply (ab-)use skipmissing to get the sum over the holdout datasets.
+    @rtransform! df $"metrics.absolute_error.mean.holdout_mean" = mean(
+        skipmissing((values(
+            AsTable(Cols(r"^metrics\.absolute_error\.mean\..*$")),
+        ))),
+    )
+
+    # Add HPO objectives.
+    df = @chain df begin
+        @groupby Cols(r"^params\.dgp\..*", "params.run.seedtrain")
+        combine(_) do sdf
+            seedtrain = only(unique(sdf.var"params.run.seedtrain"))
+            return addhpoobj!(sdf; seedtrain)
+        end
+    end
+
+    # Analyse orderings of DGPs in the same group.
+
+    # Plotting.
+
     foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
-        paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
+        paretofronts(dfgroup, DX, rcm, K, seedtrain)
         return nothing
     end
 
     printprogress(df)
 
-    plotduration(jobid, df)
+    plotduration(df)
 
     foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
         # fixmetrics(mlf, dfeval)
-        absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
+        absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
         return nothing
     end
 
@@ -235,7 +260,7 @@ function plothistories(
     return fig
 end
 
-function plotduration(jobid, df)
+function plotduration(df)
     set_mytheme!()
 
     # Plot duration distribution.
@@ -247,10 +272,7 @@ function plotduration(jobid, df)
     )
     display(fig)
     safesave(
-        plotsdir(
-            "analyse_rundton",
-            savename("HistDuration", (; jobid), "pdf"),
-        ),
+        plotsdir("analyse_rundton", savename("HistDuration", (;), "pdf")),
         fig,
     )
     println()
@@ -459,7 +481,7 @@ function foreach_ae_ecdf(f, df)
     end
 end
 
-function absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
+function absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
     set_mytheme!()
 
     # Check whether mean over :seedval is OK. For the purpose of plotting
@@ -528,7 +550,7 @@ function absolute_error_distributions(jobid, dfeval, dfdgp, DX, rcm, K)
         safesave(
             plotsdir(
                 "analyse_prestudy",
-                savename("AEECDF", (; jobid, DX, rcm, K), "pdf"),
+                savename("AEECDF", (; DX, rcm, K), "pdf"),
             ),
             fig,
         )
@@ -658,7 +680,7 @@ function foreach_gridpoint(f, df; seedtrain=100)
     return nothing
 end
 
-function paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
+function paretofronts(dfgroup, DX, rcm, K, seedtrain)
     fig = draw(
         AOG.data(dfgroup) *
         AOG.mapping(;
@@ -679,42 +701,19 @@ function paretofronts(jobid, dfgroup, DX, rcm, K, seedtrain)
     safesave(
         plotsdir(
             "analyse_prestudy",
-            savename("ParetoFronts", (; jobid, DX, rcm, K), "pdf"),
+            savename("ParetoFronts", (; DX, rcm, K), "pdf"),
         ),
         fig,
     )
 
-    # Add hypervolume histories.
-    dfgroup = @chain dfgroup begin
-        @groupby r"^params\.dgp\..*"
-        combine(_) do sdf
-            return hvhistory(sdf; seedtrain)
-        end
-    end
-
-    @assert all(dfgroup.hv .>= 0)
-
     Main.@infiltrate
     error("Infiltrated")
-
-    # For every DGP, add configurations one by one to a set of configurations
-    # and in each step compute hv of the set.
 
     return nothing
 end
 
-function hvhistory(
-    df;
-    obj1="metrics.nrules_incldefault",
-    obj2="metrics.absolute_error.perc.50",
-    seedtrain,
-)
-    # For the nadir point, we need to compute the MedAE of a naive
-    # one-rule/constant model. The MedAE is minimized by predicting the data
-    # median.
-
-    # Load training data.
-    dgpmeta = @chain df begin
+function addhpoobj!(sdf; seedtrain)
+    dgpmeta = @chain sdf begin
         @select Cols(r"^params\.dgp\..*")
         rename(_) do x
             return x[12:end]
@@ -724,43 +723,15 @@ function hvhistory(
         @aside @assert all(length.(unique.(eachcol(_))) .== 1)
         first
     end
-    datas = loadtrainingdata(dgpmeta)
 
-    # Compute mean of MedAE of naive model on holdout datas.
-    y = datas[seedtrain].y
-    models = [f(y) for f in [minimum, maximum, mean, median]]
-    For each model, compute mean of metric over the otherseeds (see below)
-    Then maximize over models to get a worst case estimate of mean of metric over the otherseeds
-    Then apply a factor of 1.2 or so for good measure
-    This then defines ynad
-    Add log or sqrt to xnad or
+    fobj = HPO.objective(dgpmeta, seedtrain)
 
+    @rtransform! sdf :objective = fobj(
+        $"metrics.absolute_error.mean.holdout_mean",
+        $"metrics.nrules_incldefault",
+    )
 
-    Main.@infiltrate
-    error("Infiltrated")
-
-    #     Idea: simply use the minimum of min(y), max(y), …
-    # https://chatgpt.com/c/68558d82-2b60-8004-bebc-09baa52b04b0
-
-    otherseeds = filter(!=(seedtrain), keys(datas))
-    mean_median_absolute_error_naive =
-        mean([median(abs.(datas[seed].y .- model)) for seed in otherseeds])
-    ynad = mean_median_absolute_error_naive
-
-    # 8192 is the maximum number of rules we allow DTs to use. All other
-    # algorithms have lower maximum rule counts than this.
-    xnad = min(length(y), 8192)
-
-    hst = []
-    for idxrow in 1:nrow(df)
-        push!(
-            hst,
-            hv(df[begin:idxrow, obj1], df[begin:idxrow, obj2], xnad, ynad),
-        )
-    end
-
-    # return NamedTuple{(:iter, :hv)}.(collect(enumerate(hst)))
-    return (; iter=1:length(hst), hv=hst)
+    return sdf
 end
 
 """
@@ -897,6 +868,4 @@ function test_hv_deficit()
     return nothing
 end
 
-
-function lookataedistributions()
-end
+function lookataedistributions() end

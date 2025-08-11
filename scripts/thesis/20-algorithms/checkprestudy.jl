@@ -4,7 +4,7 @@ using CSV
 using Dates
 using Latexify
 
-function doit(reload=false)
+function doit(; reload=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
