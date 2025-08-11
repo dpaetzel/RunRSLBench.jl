@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --partition=cpu-prio
 #SBATCH --exclude=oc-compute02
-#SBATCH --mem-per-cpu=10G
+#SBATCH --mem-per-cpu=1250M
 #SBATCH --cpus-per-task=8
 #SBATCH --time=4-00:00:00
 #SBATCH --array=1-24%100
