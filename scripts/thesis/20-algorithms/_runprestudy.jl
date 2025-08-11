@@ -265,6 +265,11 @@ function runreps(
                     # Simplify grouping the results by config.
                     idxconfig,
                 ) do mlf, mlfrun, params
+                    # Since MLflow cannot search for runs that *do not* have a
+                    # certain tag, I tag all runs as "pending" for now. Later
+                    # "status" may be e.g. "usable" or "broken".
+                    settag(mlf, mlfrun, "status", "pending")
+
                     # Let's log Git state.
                     for repo in ["RSLModels.jl", "MGARegressors.jl"]
                         repopath = "../$repo"
