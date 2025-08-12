@@ -87,7 +87,26 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
     end
 
-    # Analyse orderings of DGPs in the same group.
+    for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
+        config_objective_overview(df, alg, variant)
+        config_objective_overview(
+            df,
+            alg,
+            variant;
+            yaxis="metrics.nrules_incldefault",
+        )
+        config_objective_overview(
+            df,
+            alg,
+            variant;
+            yaxis="metrics.absolute_error.mean.holdout_mean",
+        )
+    end
+
+    Main.@infiltrate
+    error("Infiltrated")
+
+    # TODO Analyse orderings of alg configs on DGPs at the same gridpoint
 
     # Plotting.
 
@@ -724,8 +743,9 @@ function addhpoobj!(sdf; seedtrain)
         first
     end
 
-    fobj = HPO.objective(dgpmeta, seedtrain)
+    fobj, obj_max = HPO.objective(dgpmeta, seedtrain)
 
+    @rtransform! sdf :objective_max = obj_max
     @rtransform! sdf :objective = fobj(
         $"metrics.absolute_error.mean.holdout_mean",
         $"metrics.nrules_incldefault",
@@ -869,3 +889,46 @@ function test_hv_deficit()
 end
 
 function lookataedistributions() end
+
+"""
+For that alg and variant: For each (DGP, repetition, training dataset) (one
+line connecting the dots) plot obj values of all configs.
+
+See [[Config-objective overview plots]].
+"""
+function config_objective_overview(df, alg, variant; yaxis="objective")
+    fig = draw(
+        AOG.data(
+            @chain df begin
+                @rsubset $"params.algorithm" == alg
+                @rsubset $"params.variant" == variant
+                @orderby $"params.idxconfig"
+                @rtransform $"group" = (
+                    $"params.dgp.seeddgp",
+                    $"params.run.idx_rep",
+                    $"params.run.seedtrain",
+                )
+            end
+        ) *
+        mapping(;
+            col="params.dgp.DX" => AOG.nonnumeric,
+            row="params.dgp.K" => AOG.nonnumeric,
+        ) *
+        mapping(;
+            color="params.dgp.seeddgp" => nonnumeric,
+            group="group" => nonnumeric,
+        ) *
+        (
+            mapping("params.idxconfig", yaxis) * visual(ScatterLines)
+            # +
+            # mapping("objective_max" => (x -> x * (1 + 0.2rand()))) *
+            # visual(HLines)
+        );
+        facet=(; linkyaxes=:none,),
+        legend=(; show=false),
+    )
+    display(fig)
+    println()
+
+    return nothing
+end

@@ -97,12 +97,17 @@ function ideals(dgpmeta, seedtrain)
     return mae_ideal, Kp1_ideal
 end
 
+"""
+Minimum of this objective is 0 (because Euclidean distance).
+"""
 function objective(dgpmeta, seedtrain)
     box = objbox(dgpmeta, seedtrain)
     mae_ideal, Kp1_ideal = ideals(dgpmeta, seedtrain)
 
     mae_ideal_scaled, Kp1_ideal_scaled =
         HPO.minmaxscale(box, mae_ideal, Kp1_ideal)
+
+    obj_max = HPO.objeuclid(1.0, 1, mae_ideal_scaled, Kp1_ideal_scaled)
 
     function _objective(mae::T, Kp1) where {T<:Real}
         mae_scaled, Kp1_scaled = HPO.minmaxscale(box, mae, Kp1)
@@ -116,7 +121,7 @@ function objective(dgpmeta, seedtrain)
 
         return obj
     end
-    return _objective
+    return _objective, obj_max
 end
 
 end # module
