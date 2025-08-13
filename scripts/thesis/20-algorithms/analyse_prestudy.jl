@@ -896,6 +896,9 @@ function analyse_nrules_impact_on_objective(df)
         for variant in unique(df_.var"params.variant")
             @show alg variant
             let df = @chain df begin
+                    # This is very important as otherwise Kendall's τ etc. don't
+                    # make sense at all.
+                    @orderby $"params.idxconfig"
                     @rsubset $"params.variant" == variant
                     @groupby [
                         # Keep these.
