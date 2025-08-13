@@ -99,6 +99,9 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
     end
 
+    # Check whether restarts matter.
+    config_order_correlation_over_restarts(df)
+
     # Show HPO objective landscape overview.
     for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
         config_objective_overview(df, alg, variant)
@@ -294,8 +297,9 @@ function plotduration(df)
     fig = draw(
         data(df) *
         mapping("duration" => (x -> Dates.value(x) / 1000 / 60)) *
+        mapping(; layout="params.algorithm") *
         AOG.histogram(; bins=30);
-        axis=(; title=join(unique(df.var"params.algorithm"), ", ")),
+        axis=(;),
     )
     display(fig)
     safesave(
@@ -308,6 +312,7 @@ function plotduration(df)
         draw(
             data(df) *
             visual(BoxPlot) *
+            mapping(; layout="params.algorithm") *
             mapping(
                 "params.dgp.DX",
                 "duration" =>
@@ -775,8 +780,6 @@ function addhpoobj!(sdf; seedtrain)
     return sdf
 end
 
-function lookataedistributions() end
-
 """
 For that alg and variant: For each (DGP, repetition, training dataset) (one
 line connecting the dots) plot obj values of all configs.
@@ -821,51 +824,60 @@ function config_objective_overview(df, alg, variant; yaxis="objective")
     return nothing
 end
 
-function plot_cors(df, yaxis; alg, variant)
-    fig = draw(
-        AOG.data(
-            @chain df begin
-                # Irrelevant b/c I filtered earlier but I'm
-                # leaving it in for future safety (i.e. in case
-                # I move this function).
-                @aside if "params.algorithm" ∈ names(_) ||
-                          "params.variant" ∈ names(_)
-                    error(
-                        "df should be filtered by params.algorithm and " *
-                        "params.variant but isn't",
-                    )
-                end
-                # @rsubset $"params.algorithm" == alg
-                # @rsubset $"params.variant" == variant
-                @rtransform $"group" = (
-                    $"params.dgp.sha_condset",
-                    $"params.dgp.seeddgp",
-                    $"params.run.idx_rep",
-                    $"params.run.seedtrain",
+"""
+Plot `yaxis` as barplots grouped by grid point etc.
+"""
+function plot_cors(df, yaxis; alg, variant, grp_idx_rep=true)
+    let df = @chain df begin
+            # Irrelevant b/c I filtered earlier but I'm
+            # leaving it in for future safety (i.e. in case
+            # I move this function).
+            @aside if "params.algorithm" ∈ names(_) || "params.variant" ∈ names(_)
+                error(
+                    "df should be filtered by params.algorithm and " *
+                    "params.variant but isn't",
                 )
             end
-        ) *
-        mapping(;
-            col="params.dgp.DX" => AOG.nonnumeric,
-            row="params.dgp.K" => AOG.nonnumeric,
-        ) *
-        mapping(;
-            color="params.dgp.seeddgp" => nonnumeric,
-            group="group" => nonnumeric,
-        ) *
-        (mapping("group" => identity => "", yaxis) * visual(BarPlot));
-        axis=(; xticklabelsvisible=false),
-        figure=(;
-            title="$yaxis of $alg $variant",
-            # subtitle="""
-            #   Ecological Sexual Dimorphism and Environmental Variability
-            #   within a Community of Antarctic Penguins""",
-        ),
-        facet=(; linkyaxes=:none),
-        legend=(; show=false),
-    )
-    display(fig)
-    return println()
+            # @rsubset $"params.algorithm" == alg
+            # @rsubset $"params.variant" == variant
+        end
+        fig = draw(
+            AOG.data(
+                # Ugly af but I don't know rn how get the option of grp_idx_rep
+                # into this otherwise.
+                if grp_idx_rep
+                    @rtransform df $"group" = (
+                        $"params.dgp.sha_condset",
+                        $"params.dgp.seeddgp",
+                        $"params.run.idx_rep",
+                        $"params.run.seedtrain",
+                    )
+                else
+                    @rtransform df $"group" = (
+                        $"params.dgp.sha_condset",
+                        $"params.dgp.seeddgp",
+                        $"params.run.seedtrain",
+                    )
+                end,
+            ) *
+            mapping(;
+                col="params.dgp.DX" => AOG.nonnumeric,
+                row="params.dgp.K" => AOG.nonnumeric,
+            ) *
+            mapping(;
+                color="params.dgp.seeddgp" => nonnumeric,
+                group="group" => nonnumeric,
+            ) *
+            (mapping("group" => identity => "", yaxis) * visual(BarPlot));
+            axis=(; xticklabelsvisible=false),
+            figure=(; title="$yaxis of $alg $variant"),
+            facet=(; linkyaxes=:none),
+            legend=(; show=false),
+        )
+        display(fig)
+        println()
+        return nothing
+    end
 end
 
 """
@@ -955,6 +967,125 @@ function analyse_nrules_impact_on_objective(df)
                     "metrics.nrules_incldefault.scaled.max" => "nrules_max",
                     "metrics.nrules_incldefault.scaled.range" => "nrules_range",
                     "metrics.absolute_error.mean.holdout_mean.scaled.range" => "mmae_range",
+                )
+                println()
+            end
+        end
+    end
+end
+
+"""
+For each algorithm × variant, compute for each DGP × training dataset Kendall's
+τ between the objective values achieved by the different restarts. Then, plot
+those τ values in a grid of DX × K and also as a ECDF (from which we can read
+off how many of the τs are above a value like 0.8).
+"""
+function config_order_correlation_over_restarts(df)
+    # Check config order correlation if restarts.
+    for alg in unique(df.var"params.algorithm")
+        df_ = @rsubset df $"params.algorithm" == alg
+        for variant in unique(df_.var"params.variant")
+            @show alg variant
+            let df = @chain df begin
+                    @rsubset $"params.variant" == variant
+                    # Very important as otherwise Kendall's τ etc. don't make
+                    # sense.
+                    @orderby $"params.idxconfig"
+                    # In particular, do not group by "params.run.idx_rep".
+                    @groupby [
+                        # Keep these.
+                        "params.dgp.DX",
+                        "params.dgp.K",
+                        "params.dgp.rate_coverage_min",
+                        "params.study.ndatasets",
+                        "params.study.nreps",
+                        # Group by these.
+                        "params.dgp.sha_condset",
+                        "params.dgp.seeddgp",
+                        "params.run.seedtrain",
+                    ]
+                    @aside @assert all(combine(_, nrow).nrow .> 0)
+                    combine(_) do sdf
+                        τs_objs = []
+                        for (idx_rep1, idx_rep2) in combinations(
+                            unique(sdf.var"params.run.idx_rep"),
+                            2,
+                        )
+                            vobj1 =
+                                (@rsubset sdf $"params.run.idx_rep" ==
+                                              idx_rep1).objective
+                            vobj2 =
+                                (@rsubset sdf $"params.run.idx_rep" ==
+                                              idx_rep2).objective
+
+                            # Should happen if not all runs are finished yet!
+                            τ_objs = if length(vobj1) != length(vobj2)
+                                @warn "Skipping some Kendall's τ computations, " *
+                                      "vectors have different length " *
+                                      "(presumably due to unfinished runs?!)"
+                                @warn (@select sdf begin
+                                    $"params.dgp.DX"
+                                    $"params.dgp.K"
+                                    $"params.dgp.rate_coverage_min"
+                                    $"params.run.seedtrain"
+                                end)[
+                                    1,
+                                    :,
+                                ]
+                                missing
+                            else
+                                corkendall(vobj1, vobj2)
+                            end
+
+                            push!(τs_objs, τ_objs)
+                        end
+                        τ_objs_min = if !isempty(τs_objs)
+                            minimum(τs_objs)
+                        else
+                            missing
+                        end
+                        return (; τ_objs_min, τs_objs=Ref(τs_objs))
+                    end
+                end
+                # Sanity checks help everyone.
+                if ismissing.(df.τ_objs_min) !=
+                   (df.var"params.study.nreps" .== 1)
+                    @warn "Some Kendall's τ returned missing unexpectedly" *
+                          "(presumably due to unfinished runs?!)"
+                end
+
+                if any(isnan.(skipmissing(df.τ_objs_min)))
+                    @warn "There are are " *
+                          "$(count(isnan, skipmissing(df.τ_objs_min))) NaNs " *
+                          "that are not plotted (presumably due to " *
+                          "all-objective-values-equal for some DGPs)"
+                end
+
+                plot_cors(
+                    (@chain df begin
+                        sort(_)
+                        @rsubset !ismissing(:τ_objs_min)
+                    end),
+                    :τ_objs_min;
+                    alg,
+                    variant,
+                    grp_idx_rep=false,
+                )
+
+                draw(
+                    AOG.data(
+                        @chain df begin
+                            @rsubset !ismissing(:τ_objs_min)
+                            # ECDFPlot needs all to be not NaN.
+                            @rtransform :τ_objs_min =
+                                isnan(:τ_objs_min) ? 2.0 : (:τ_objs_min)
+                        end
+                    ) *
+                    AOG.mapping(
+                        :τ_objs_min => "Minimum (pairwise over restarts) Kendall's τ",
+                    ) *
+                    visual(ECDFPlot);
+                    figure=(; title="$alg $variant"),
                 )
                 println()
             end
