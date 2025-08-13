@@ -119,7 +119,7 @@ function objective(dgpmeta, seedtrain)
             Kp1_ideal_scaled,
         )
 
-        return obj
+        return (obj, mae_scaled, Kp1_scaled)
     end
     return _objective, obj_max
 end

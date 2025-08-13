@@ -99,6 +99,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
     end
 
+    # Show HPO objective landscape overview.
     for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
         config_objective_overview(df, alg, variant)
         config_objective_overview(
@@ -115,12 +116,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         )
     end
 
-    Main.@infiltrate
-    error("Infiltrated")
-
-    # TODO Analyse orderings of alg configs on DGPs at the same gridpoint
-
-    # Plotting.
+    analyse_nrules_impact_on_objective(df)
 
     foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
         paretofronts(dfgroup, DX, rcm, K, seedtrain)
@@ -755,12 +751,25 @@ function addhpoobj!(sdf; seedtrain)
         first
     end
 
-    fobj, obj_max = HPO.objective(dgpmeta, seedtrain)
+    _fobj, obj_max = HPO.objective(dgpmeta, seedtrain)
 
+    # Rename the fields returned by _fobj to follow the convention.
+    function fobj(mae, Kp1)
+        (obj, mae_scaled, Kp1_scaled) = _fobj(mae, Kp1)
+        return (;
+            objective=obj,
+            var"metrics.absolute_error.mean.holdout_mean.scaled"=mae_scaled,
+            var"metrics.nrules_incldefault.scaled"=Kp1_scaled,
+        )
+    end
+
+    # May be helpful to have this available (e.g. for plotting).
     @rtransform! sdf :objective_max = obj_max
-    @rtransform! sdf :objective = fobj(
-        $"metrics.absolute_error.mean.holdout_mean",
-        $"metrics.nrules_incldefault",
+    @transform! sdf $AsTable = DataFrame(
+        fobj.(
+            $"metrics.absolute_error.mean.holdout_mean",
+            $"metrics.nrules_incldefault",
+        ),
     )
 
     return sdf
@@ -916,6 +925,7 @@ function config_objective_overview(df, alg, variant; yaxis="objective")
                 @rsubset $"params.variant" == variant
                 @orderby $"params.idxconfig"
                 @rtransform $"group" = (
+                    $"params.dgp.sha_condset",
                     $"params.dgp.seeddgp",
                     $"params.run.idx_rep",
                     $"params.run.seedtrain",
@@ -943,4 +953,145 @@ function config_objective_overview(df, alg, variant; yaxis="objective")
     println()
 
     return nothing
+end
+
+function plot_cors(df, yaxis; alg, variant)
+    fig = draw(
+        AOG.data(
+            @chain df begin
+                # Irrelevant b/c I filtered earlier but I'm
+                # leaving it in for future safety (i.e. in case
+                # I move this function).
+                @aside if "params.algorithm" ∈ names(_) ||
+                          "params.variant" ∈ names(_)
+                    error(
+                        "df should be filtered by params.algorithm and " *
+                        "params.variant but isn't",
+                    )
+                end
+                # @rsubset $"params.algorithm" == alg
+                # @rsubset $"params.variant" == variant
+                @rtransform $"group" = (
+                    $"params.dgp.sha_condset",
+                    $"params.dgp.seeddgp",
+                    $"params.run.idx_rep",
+                    $"params.run.seedtrain",
+                )
+            end
+        ) *
+        mapping(;
+            col="params.dgp.DX" => AOG.nonnumeric,
+            row="params.dgp.K" => AOG.nonnumeric,
+        ) *
+        mapping(;
+            color="params.dgp.seeddgp" => nonnumeric,
+            group="group" => nonnumeric,
+        ) *
+        (mapping("group" => identity => "", yaxis) * visual(BarPlot));
+        axis=(; xticklabelsvisible=false),
+        figure=(;
+            title="$yaxis of $alg $variant",
+            # subtitle="""
+            #   Ecological Sexual Dimorphism and Environmental Variability
+            #   within a Community of Antarctic Penguins""",
+        ),
+        facet=(; linkyaxes=:none),
+        legend=(; show=false),
+    )
+    display(fig)
+    return println()
+end
+
+"""
+Check whether ordering of nrules_incldefault is actually always the same as
+ordering of the objective (by computing Kendall's τ to check similarity of
+ordering).
+
+Do the same for MAE.
+
+Further, look at ranges of scaled MAE and nrules values.
+"""
+function analyse_nrules_impact_on_objective(df)
+    # Looping simplifies the code enourmously.
+    for alg in unique(df.var"params.algorithm")
+        df_ = @rsubset df $"params.algorithm" == alg
+        for variant in unique(df_.var"params.variant")
+            @show alg variant
+            let df = @chain df begin
+                    @rsubset $"params.variant" == variant
+                    @groupby [
+                        # Keep these.
+                        "params.dgp.DX",
+                        "params.dgp.K",
+                        "params.dgp.rate_coverage_min",
+                        # Group by these.
+                        "params.dgp.sha_condset",
+                        "params.dgp.seeddgp",
+                        "params.run.idx_rep",
+                        "params.run.seedtrain",
+                    ]
+                    # <= instead of == because some runs may be still running.
+                    @aside @assert all(combine(_, nrow).nrow .<= 16)
+                    @aside @assert all(combine(_, nrow).nrow .> 0)
+                    @combine begin
+                        $"ρ_nrules_mae" = cor(
+                            $"metrics.nrules_incldefault.scaled",
+                            $"metrics.absolute_error.mean.holdout_mean.scaled",
+                        )
+                        $"τ_nrules_mae" = corkendall(
+                            $"metrics.nrules_incldefault.scaled",
+                            $"metrics.absolute_error.mean.holdout_mean.scaled",
+                        )
+                        $"τ_objective_mae" = corkendall(
+                            $"objective",
+                            $"metrics.absolute_error.mean.holdout_mean.scaled",
+                        )
+                        $"τ_objective_nrules" = corkendall(
+                            $"objective",
+                            $"metrics.nrules_incldefault.scaled",
+                        )
+                        $"metrics.nrules_incldefault.scaled.min" =
+                            minimum($"metrics.nrules_incldefault.scaled")
+                        $"metrics.nrules_incldefault.scaled.max" =
+                            maximum($"metrics.nrules_incldefault.scaled")
+                        $"metrics.nrules_incldefault.scaled.range" =
+                            maximum($"metrics.nrules_incldefault.scaled") -
+                            minimum($"metrics.nrules_incldefault.scaled")
+                        $"metrics.absolute_error.mean.holdout_mean.scaled.min" =
+                            minimum(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            )
+                        $"metrics.absolute_error.mean.holdout_mean.scaled.max" =
+                            maximum(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            )
+                        $"metrics.absolute_error.mean.holdout_mean.scaled.range" =
+                            maximum(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            ) - minimum(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            )
+                    end
+                end
+                plot_cors(df, "τ_objective_nrules"; alg, variant)
+                plot_cors(df, "τ_nrules_mae"; alg, variant)
+                plot_cors(df, "τ_objective_mae"; alg, variant)
+                plot_cors(df, "ρ_nrules_mae"; alg, variant)
+                @show alg variant
+                @showall select(df, r"τ.*", r"ρ.*")
+                println()
+                @show alg variant
+                @showall select(
+                    df,
+                    "metrics.absolute_error.mean.holdout_mean.scaled.min" => "mmae_min",
+                    "metrics.absolute_error.mean.holdout_mean.scaled.max" => "mmae_max",
+                    "metrics.nrules_incldefault.scaled.min" => "nrules_min",
+                    "metrics.nrules_incldefault.scaled.max" => "nrules_max",
+                    "metrics.nrules_incldefault.scaled.range" => "nrules_range",
+                    "metrics.absolute_error.mean.holdout_mean.scaled.range" => "mmae_range",
+                )
+                println()
+            end
+        end
+    end
 end
