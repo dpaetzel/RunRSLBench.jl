@@ -85,6 +85,18 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
             seedtrain = only(unique(sdf.var"params.run.seedtrain"))
             return addhpoobj!(sdf; seedtrain)
         end
+
+        # Not sure where the missing in the type comes from (probably from doing
+        # stuff with SubDataFrames).
+        @transform! begin
+            $"objective" = disallowmissing($"objective")
+            $"metrics.absolute_error.mean.holdout_mean.scaled" =
+                disallowmissing(
+                    $"metrics.absolute_error.mean.holdout_mean.scaled",
+                )
+            $"metrics.nrules_incldefault.scaled" =
+                disallowmissing($"metrics.nrules_incldefault.scaled")
+        end
     end
 
     for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
