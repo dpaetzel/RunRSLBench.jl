@@ -108,10 +108,18 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     #
     # 1. Kendall's τ over all configs (i.e. not just the best one).
     config_order_correlation_over_restarts(df)
-
     # 2. Count how often (across all datasets) the winning config changes due to
     # restarts for each alg variant.
-    best_config_changed_by_restarts(df)
+    best_config_changed_by(df, :restart)
+
+    # Investigate how important multiple datasets are for HPO. See [[Do I need
+    # to use multiple datasets per DGP?]] and the docstrings of these steps.
+    #
+    # 1. Kendall's τ over all configs (i.e. not just the best one).
+    # TODO config_order_correlation_over_datasets(df)
+    # 2. Count how often (across all datasets) the winning config changes due to
+    # different datasets for each alg variant.
+    best_config_changed_by(df, :dataset)
 
     # Show HPO objective landscape overview.
     for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
@@ -1109,6 +1117,8 @@ function config_order_correlation_over_restarts(df)
 end
 
 """
+If `changedbywhat=:dataset`, then swap dataset and restart in this description.
+
 For each algorithm × variant, compute for each DGP × training dataset how often
 a restart results in a different best config. This is done by looking at all
 pairs of restarts (3 pairs if 3 restarts) and counting how many of of those
@@ -1127,10 +1137,30 @@ Note that for 3 runs this can only be 0, 2/3, or 1 (never 1/3).
 - 2/3: one run disagrees (2–1 split).
 - 1: all three runs pick different winners (chaotic).
 """
-function best_config_changed_by_restarts(df)
+function best_config_changed_by(df, changedbywhat)
+    if changedbywhat ∉ [:dataset, :restart]
+        error("changedbywhat=$changedbywhat not supported")
+    end
+
+    # These definitions are ugly but I first wrote this code hardcoding
+    # everything for looking at variance from nreps and then retrofitted support
+    # of :dataset.
+    colsubset =
+        changedbywhat == :restart ? "params.study.nreps" :
+        "params.study.ndatasets"
+    # These are required because we want to group (or not) by seedtrain or
+    # idx_rep depending on whether changedbywhat=:dataset or
+    # changedbywhat=:restart.
+    colchangedby =
+        changedbywhat == :restart ? "params.run.idx_rep" :
+        "params.run.seedtrain"
+    colnotchangedby =
+        changedbywhat == :restart ? "params.run.seedtrain" :
+        "params.run.idx_rep"
+
+    # Looping and aggregating explicitly here simplifies the `@chain`s below
+    # greatly.
     table_pooled = []
-    table_pertask = Dict()
-    # Check config order correlation if restarts.
     for alg in unique(df.var"params.algorithm")
         df_ = @rsubset df $"params.algorithm" == alg
 
@@ -1139,7 +1169,7 @@ function best_config_changed_by_restarts(df)
 
             let df = @chain df begin
                     @rsubset $"params.variant" == variant
-                    @rsubset $"params.study.nreps" > 1
+                    @rsubset $colsubset > 1
                     # Very important as otherwise Kendall's τ etc. don't make
                     # sense.
                     @orderby $"params.idxconfig"
@@ -1153,15 +1183,15 @@ function best_config_changed_by_restarts(df)
                         # Group by these.
                         "params.dgp.sha_condset",
                         "params.dgp.seeddgp",
-                        "params.run.seedtrain",
-                        # DO in the first pass group by "params.run.idx_rep" to
+                        colnotchangedby,
+                        # DO in the first pass group by "colchangedby" to
                         # compute the best config for this.
-                        "params.run.idx_rep",
+                        colchangedby,
                     ]
                     @aside @assert all(combine(_, nrow).nrow .> 0)
                     @combine $"idxconfig.best" =
                         $"params.idxconfig"[argmin($"objective")]
-                    # 2nd pass: Do not group by idx_rep now.
+                    # 2nd pass: Do not group by colchangedby now.
                     @groupby [
                         # Keep these.
                         "params.dgp.DX",
@@ -1172,7 +1202,7 @@ function best_config_changed_by_restarts(df)
                         # Group by these.
                         "params.dgp.sha_condset",
                         "params.dgp.seeddgp",
-                        "params.run.seedtrain",
+                        colnotchangedby,
                     ]
                     # DataFrameMeta's @astable makes it possible that
                     # intermediate results can be used within the same begin…end
@@ -1181,11 +1211,11 @@ function best_config_changed_by_restarts(df)
                         # Some runs may still be missing, let's be sure. Note
                         # that this does not do extensive checking (but only
                         # checks cases where at least one run exists), use
-                        # checkprestudy.jl for that.
-                        $"nreps_actual" = length($"params.run.idx_rep")
+                        # checkprestudy.jl for more extensive checking.
+                        $"nruns_actual" = length($colchangedby)
                         # Maximum number of pairwise comparisons for this number of
                         # restarts.
-                        $"npairs_total" = binomial.($"nreps_actual", 2)
+                        $"npairs_total" = binomial.($"nruns_actual", 2)
                         # Count how often each config was the best.
                         $"counts_idxconfig_best" =
                             countmap($"idxconfig.best")
@@ -1198,36 +1228,30 @@ function best_config_changed_by_restarts(df)
                             $"npairs_different_winner" ./ $"npairs_total"
                     end
                     # Sanity check.
-                    @transform $"nreps_lt_nrepsconfigured" =
-                        $"nreps_actual" .< $"params.study.nreps"
+                    @transform $"nruns_lt_nrunsconfigured" =
+                        $"nruns_actual" .< $colsubset
                     @aside begin
                         @warn "Ignoring " *
-                              string(count(<(2), _.nreps_actual)) *
+                              string(count(<(2), _.nruns_actual)) *
                               " of " *
-                              string(length(_.nreps_actual)) *
-                              " DGP-dataset combinations with less than " *
+                              string(length(_.nruns_actual)) *
+                              " DGP-$colnotchangedby combinations with less " *
+                              "than " *
                               "2 repetitions. Presumably b/c that's how they " *
                               "were defined in the prestudy_dgps or because " *
                               "runs are still unfinished.\n" *
-                              string(count(_.nreps_lt_nrepsconfigured)) *
+                              string(count(_.nruns_lt_nrunsconfigured)) *
                               " are suspicious (i.e. less than the configured " *
                               "number of reps), use checkprestudy.jl to check."
                     end
                 end
 
                 # More sanity!
-                @assert all(df.var"params.study.nreps" .>= df.nreps_actual)
-
-                # Detailed view.
-                table_pertask["$alg ($variant)"] = @select df begin
-                    $"params.dgp.sha_condset"
-                    $"params.dgp.seeddgp"
-                    $"params.run.seedtrain"
-                    :rate_different_winner
-                end
+                @assert all(df[:, colsubset] .>= df.nruns_actual)
 
                 # A rough estimate of the probability that if this algorithm
-                # variant is repeated, a different winner comes out.
+                # variant is repeated/run on a different dataset (with this many
+                # configs etc.), a different winner comes out.
                 rate_different_winner_pooled =
                     sum(df.npairs_different_winner) / sum(df.npairs_total)
                 rate_different_winner_pooled_perc =
@@ -1242,10 +1266,11 @@ function best_config_changed_by_restarts(df)
                     quantile(df.rate_different_winner, 0.75)
 
                 # The next step assumes that there were exactly 3 repetitions
-                # (if there were more or less, the hardcoded fractions need to
-                # be changed and there may be more than 3 cases to consider).
-                @assert all(df.var"params.study.nreps" .== 3)
-                # There are only 3 possible outcomes for nreps=3: 0.0
+                # (or datasets if changedbywhat=:datasets). If there were more
+                # or less, the hardcoded fractions need to be changed and there
+                # may be more than 3 cases to consider.
+                @assert all(df[:, colsubset] .== 3)
+                # There are only 3 possible outcomes for 3 runs: 0.0
                 # (unanimous), 2/3 (one rep disagrees), 1 (all reps disagree).
                 cm = countmap(df.rate_different_winner)
                 ntasks = nrow(df)
@@ -1261,14 +1286,13 @@ function best_config_changed_by_restarts(df)
                         rate_tasks_unanimous=get(cm, 0.0, 0) / ntasks,
                         rate_tasks_2to1=get(cm, 2 / 3, 0) / ntasks,
                         rate_tasks_1to1to1=get(cm, 1.0, 0) / ntasks,
-                        # nreps_configured_missing=sum(
-                        #     df.var"params.study.nreps" .- df.nreps_actual,
-                        # ),
                     ),
                 )
 
                 fig = draw(
-                    AOG.data(@rsubset df :nreps_actual > 1) *
+                    # Have to filter due to NaN otherwise wihich is not
+                    # supported by ECDFPlot.
+                    AOG.data(@rsubset df :nruns_actual > 1) *
                     mapping(
                         "rate_different_winner" => "Rate of pairs of HPO restarts resulting in a different best config",
                     ) *
@@ -1282,7 +1306,8 @@ function best_config_changed_by_restarts(df)
                 display(fig)
                 println()
 
-                @info "The pooled rate of different winners due to restarts " *
+                @info "The pooled rate of different winners due to " *
+                      "$(string(changedbywhat)) " *
                       "is $rate_different_winner_pooled_perc %."
             end
         end
@@ -1292,7 +1317,8 @@ function best_config_changed_by_restarts(df)
     mapcols!(out_dfpool; cols=Not(:Algorithm, :Variant)) do v
         return round.(v .* 100; digits=1)
     end
-    @info "Changes to the winning config due to restarting on the same dataset"
+    @info "Changes to the winning config due to different " *
+          "$(string(changedbywhat))"
     println()
     println(latexify(string.(out_dfpool); env=:table))
     println()
