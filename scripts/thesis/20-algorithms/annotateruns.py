@@ -106,12 +106,27 @@ def annotate_runs(experiment_name, status, jobid, task=None, reason=None):
 
     for run in runs:
         run_id = run.info.run_id
-        mlf.set_tag(run_id, "status", status)
-        mlf.set_tag(
-            run_id, "annotated_at", datetime.now().isoformat(timespec="seconds")
-        )
-        if reason:
+        changed = False
+
+        # Only write status if it's not already set as requested (writing stuff
+        # is expensive).
+        if run.data.tags.get("status") != status:
+            mlf.set_tag(run_id, "status", status)
+            # Always update the annotated at time.
+            mlf.set_tag(
+                run_id, "annotated_at", datetime.now().isoformat(timespec="seconds")
+            )
+            changed = True
+
+        # Only write reason if it's not already set as requested (writing stuff
+        # is expensive).
+        if reason and run.data.tags.get("reason") != reason:
             mlf.set_tag(run_id, "reason", reason)
+            # If annotated_at was already updated, do not update it again.
+            if not changed:
+                mlf.set_tag(
+                    run_id, "annotated_at", datetime.now().isoformat(timespec="seconds")
+                )
 
         print(
             f"Annotated run {run_id} ({run.data.tags.get('mlflow.runName')}) "
