@@ -49,7 +49,7 @@ def get_untagged_runs(experiment_name):
     return out
 
 
-def get_runs(experiment_name, jobid, task=None):
+def get_runs(experiment_name, jobid, task=None, nloops_max=100):
     if task is not None:
         searchstring = f"{jobid}\\_{task}"
     else:
@@ -57,10 +57,33 @@ def get_runs(experiment_name, jobid, task=None):
     exp = mlf.get_experiment_by_name(experiment_name)
     if exp is None:
         raise ValueError(f"Experiment '{experiment_name}' not found")
-    return mlf.search_runs(
-        experiment_ids=[exp.experiment_id],
-        filter_string=f'run_name LIKE "{searchstring}"',
-    )
+
+    # Due to MLflow's pagination, the following does not return all runs (but
+    # only up to max_results many).
+    # out = mlf.search_runs(
+    #     experiment_ids=[exp.experiment_id],
+    #     filter_string=f'run_name LIKE "{searchstring}"',
+    # )
+    page_token = None
+    out = []
+    nloops = 0
+    while True and nloops < nloops_max:
+        print("page_token:", page_token)
+        runs = mlf.search_runs(
+            experiment_ids=[exp.experiment_id],
+            filter_string=f'run_name LIKE "{searchstring}"',
+            page_token=page_token,
+        )
+        out.extend(runs)
+        print("#runs:", len(runs))
+        if hasattr(runs, "token") and runs.token:
+            page_token = runs.token
+        else:
+            break
+        nloops += 1
+    if nloops >= nloops_max:
+        print("WARN: Aborted due to max loops reached in get_runs!")
+    return out
 
 
 def check_conflicts(runs, status):
