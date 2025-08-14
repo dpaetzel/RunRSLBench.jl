@@ -28,24 +28,70 @@ def get_nonslurm_runs(experiment_name):
     return list(filter(lambda r: not re.fullmatch(regex, r.info.run_name), runs_all))
 
 
-def get_untagged_runs(experiment_name):
+def mark_untagged_runs_as_pending(experiment_name):
     """
-    for run in out:
-        print(run.info)
-        # mlf.delete_run(run.info.run_id)
+    Since we cannot search for absence of tags, we mark all runs without the
+    `status` tag as `pending`.
     """
     exp = mlf.get_experiment_by_name(experiment_name)
     if exp is None:
         raise ValueError(f"Experiment '{experiment_name}' not found")
-    runs_all = mlf.search_runs(
-        experiment_ids=[exp.experiment_id],
-    )
-    regex = re.compile(r"\d+\_\d+")
+    # This loop is required due to MLflow's pagination.
+    page_token = None
+    while True:
+        print("page_token:", page_token)
+        runs = mlf.search_runs(
+            experiment_ids=[exp.experiment_id],
+            page_token=page_token,
+        )
+        print("run count:", len(runs))
+        for run in runs:
+            if "status" not in run.data.tags:
+                print(f"marking run with name {run.info.run_name} as pending …")
+                run_id = run.info.run_id
+                mlf.set_tag(run_id, "status", "pending")
+
+        if hasattr(runs, "token") and runs.token:
+            page_token = runs.token
+        else:
+            break
+
+
+def get_pending_runs(experiment_name, nloops_max=1):
+    """
+    for run in out:
+        print(run.info)
+        # mlf.delete_run(run.info.run_id)
+    [r.info.run_name for r in out if not any([r.info.run_name.startswith(str(n)) for n in [733730, 733826, 733827, 733828, 733908]])]
+    """
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+    # Due to MLflow's pagination, the following does not return all runs (but
+    # only up to max_results many).
+    # out = mlf.search_runs(
+    #     experiment_ids=[exp.experiment_id],
+    #     max_results=1000,
+    # )
+    page_token = None
     out = []
-    for run in runs_all:
-        if "status" not in run.data.tags:
-            out.append(run)
-    print(f"Number of untagged runs: {len(out)}")
+    nloops = 0
+    while True and nloops < nloops_max:
+        print("page_token:", page_token)
+        runs = mlf.search_runs(
+            experiment_ids=[exp.experiment_id],
+            filter_string='tags.status = "pending"',
+            page_token=page_token,
+            # max_results=1000,
+        )
+        out.extend(runs)
+        print("#runs:", len(runs))
+        if hasattr(runs, "token") and runs.token:
+            page_token = runs.token
+        else:
+            break
+        nloops += 1
+    print(f"Number of runs pending tagging: {len(out)}")
     return out
 
 
