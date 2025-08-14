@@ -5,6 +5,7 @@ using Dictionaries
 using KittyTerminalImages
 using LandscapeSimple
 using LaTeXStrings
+using Latexify
 using ProgressMeter
 using Serialization
 using StatsBase
@@ -100,7 +101,17 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     end
 
     # Check whether restarts matter.
+    # Plotting.
+
+    # Investigate how important restarts are for HPO. See [[Do I need to restart
+    # for same dataset?]] and the docstrings of these steps.
+    #
+    # 1. Kendall's τ over all configs (i.e. not just the best one).
     config_order_correlation_over_restarts(df)
+
+    # 2. Count how often (across all datasets) the winning config changes due to
+    # restarts for each alg variant.
+    best_config_changed_by_restarts(df)
 
     # Show HPO objective landscape overview.
     for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
@@ -1075,7 +1086,7 @@ function config_order_correlation_over_restarts(df)
                     grp_idx_rep=false,
                 )
 
-                draw(
+                fig = draw(
                     AOG.data(
                         @chain df begin
                             @rsubset !ismissing(:τ_objs_min)
@@ -1090,8 +1101,201 @@ function config_order_correlation_over_restarts(df)
                     visual(ECDFPlot);
                     figure=(; title="$alg $variant"),
                 )
+                display(fig)
                 println()
             end
         end
     end
+end
+
+"""
+For each algorithm × variant, compute for each DGP × training dataset how often
+a restart results in a different best config. This is done by looking at all
+pairs of restarts (3 pairs if 3 restarts) and counting how many of of those
+pairs have the same best config (and then computing the inverse by using the
+total number of pairs).
+
+This gives us one rate per DGP × training dataset. Those rates can be plotted as
+an ECDF (to see what percentage of rates is below a certain value).
+
+We can also pool over DGP × training dataset and compute a total rate for this
+algorithm variant (which may be seen as an estimate of the probability that
+restarts change the best config).
+
+Note that for 3 runs this can only be 0, 2/3, or 1 (never 1/3).
+- 0: unanimous winner (stable).
+- 2/3: one run disagrees (2–1 split).
+- 1: all three runs pick different winners (chaotic).
+"""
+function best_config_changed_by_restarts(df)
+    table_pooled = []
+    table_pertask = Dict()
+    # Check config order correlation if restarts.
+    for alg in unique(df.var"params.algorithm")
+        df_ = @rsubset df $"params.algorithm" == alg
+
+        for variant in unique(df_.var"params.variant")
+            @show alg variant
+
+            let df = @chain df begin
+                    @rsubset $"params.variant" == variant
+                    @rsubset $"params.study.nreps" > 1
+                    # Very important as otherwise Kendall's τ etc. don't make
+                    # sense.
+                    @orderby $"params.idxconfig"
+                    @groupby [
+                        # Keep these.
+                        "params.dgp.DX",
+                        "params.dgp.K",
+                        "params.dgp.rate_coverage_min",
+                        "params.study.ndatasets",
+                        "params.study.nreps",
+                        # Group by these.
+                        "params.dgp.sha_condset",
+                        "params.dgp.seeddgp",
+                        "params.run.seedtrain",
+                        # DO in the first pass group by "params.run.idx_rep" to
+                        # compute the best config for this.
+                        "params.run.idx_rep",
+                    ]
+                    @aside @assert all(combine(_, nrow).nrow .> 0)
+                    @combine $"idxconfig.best" =
+                        $"params.idxconfig"[argmin($"objective")]
+                    # 2nd pass: Do not group by idx_rep now.
+                    @groupby [
+                        # Keep these.
+                        "params.dgp.DX",
+                        "params.dgp.K",
+                        "params.dgp.rate_coverage_min",
+                        "params.study.ndatasets",
+                        "params.study.nreps",
+                        # Group by these.
+                        "params.dgp.sha_condset",
+                        "params.dgp.seeddgp",
+                        "params.run.seedtrain",
+                    ]
+                    # DataFrameMeta's @astable makes it possible that
+                    # intermediate results can be used within the same begin…end
+                    # block.
+                    @combine @astable begin
+                        # Some runs may still be missing, let's be sure. Note
+                        # that this does not do extensive checking (but only
+                        # checks cases where at least one run exists), use
+                        # checkprestudy.jl for that.
+                        $"nreps_actual" = length($"params.run.idx_rep")
+                        # Maximum number of pairwise comparisons for this number of
+                        # restarts.
+                        $"npairs_total" = binomial.($"nreps_actual", 2)
+                        # Count how often each config was the best.
+                        $"counts_idxconfig_best" =
+                            countmap($"idxconfig.best")
+                        $"npairs_same_winner" = sum(
+                            binomial.(values($"counts_idxconfig_best"), 2),
+                        )
+                        $"npairs_different_winner" =
+                            $"npairs_total" .- $"npairs_same_winner"
+                        $"rate_different_winner" =
+                            $"npairs_different_winner" ./ $"npairs_total"
+                    end
+                    # Sanity check.
+                    @transform $"nreps_lt_nrepsconfigured" =
+                        $"nreps_actual" .< $"params.study.nreps"
+                    @aside begin
+                        @warn "Ignoring " *
+                              string(count(<(2), _.nreps_actual)) *
+                              " of " *
+                              string(length(_.nreps_actual)) *
+                              " DGP-dataset combinations with less than " *
+                              "2 repetitions. Presumably b/c that's how they " *
+                              "were defined in the prestudy_dgps or because " *
+                              "runs are still unfinished.\n" *
+                              string(count(_.nreps_lt_nrepsconfigured)) *
+                              " are suspicious (i.e. less than the configured " *
+                              "number of reps), use checkprestudy.jl to check."
+                    end
+                end
+
+                # More sanity!
+                @assert all(df.var"params.study.nreps" .>= df.nreps_actual)
+
+                # Detailed view.
+                table_pertask["$alg ($variant)"] = @select df begin
+                    $"params.dgp.sha_condset"
+                    $"params.dgp.seeddgp"
+                    $"params.run.seedtrain"
+                    :rate_different_winner
+                end
+
+                # A rough estimate of the probability that if this algorithm
+                # variant is repeated, a different winner comes out.
+                rate_different_winner_pooled =
+                    sum(df.npairs_different_winner) / sum(df.npairs_total)
+                rate_different_winner_pooled_perc =
+                    round(rate_different_winner_pooled * 100; digits=1)
+
+                # Since pooling hides heterogeneity across tasks, also note down
+                # these.
+                median_rate_different_winner = median(df.rate_different_winner)
+                iqrl_rate_different_winner =
+                    quantile(df.rate_different_winner, 0.25)
+                iqru_rate_different_winner =
+                    quantile(df.rate_different_winner, 0.75)
+
+                # The next step assumes that there were exactly 3 repetitions
+                # (if there were more or less, the hardcoded fractions need to
+                # be changed and there may be more than 3 cases to consider).
+                @assert all(df.var"params.study.nreps" .== 3)
+                # There are only 3 possible outcomes for nreps=3: 0.0
+                # (unanimous), 2/3 (one rep disagrees), 1 (all reps disagree).
+                cm = countmap(df.rate_different_winner)
+                ntasks = nrow(df)
+                push!(
+                    table_pooled,
+                    (;
+                        Algorithm=alg,
+                        Variant=variant,
+                        rate_different_winner_pooled,
+                        median_rate_different_winner,
+                        iqrl_rate_different_winner,
+                        iqru_rate_different_winner,
+                        rate_tasks_unanimous=get(cm, 0.0, 0) / ntasks,
+                        rate_tasks_2to1=get(cm, 2 / 3, 0) / ntasks,
+                        rate_tasks_1to1to1=get(cm, 1.0, 0) / ntasks,
+                        # nreps_configured_missing=sum(
+                        #     df.var"params.study.nreps" .- df.nreps_actual,
+                        # ),
+                    ),
+                )
+
+                fig = draw(
+                    AOG.data(@rsubset df :nreps_actual > 1) *
+                    mapping(
+                        "rate_different_winner" => "Rate of pairs of HPO restarts resulting in a different best config",
+                    ) *
+                    visual(ECDFPlot);
+                    figure=(;
+                        title="$alg $variant",
+                        subtitle="Pooled rate over all DGPs and datasets: " *
+                                 "≈$(rate_different_winner_pooled_perc) %",
+                    ),
+                )
+                display(fig)
+                println()
+
+                @info "The pooled rate of different winners due to restarts " *
+                      "is $rate_different_winner_pooled_perc %."
+            end
+        end
+    end
+
+    out_dfpool = DataFrame(table_pooled)
+    mapcols!(out_dfpool; cols=Not(:Algorithm, :Variant)) do v
+        return round.(v .* 100; digits=1)
+    end
+    @info "Changes to the winning config due to restarting on the same dataset"
+    println()
+    println(latexify(string.(out_dfpool); env=:table))
+    println()
+
+    return out_dfpool
 end
