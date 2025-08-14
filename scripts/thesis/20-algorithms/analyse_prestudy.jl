@@ -100,14 +100,13 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
     end
 
-    # Check whether restarts matter.
     # Plotting.
 
     # Investigate how important restarts are for HPO. See [[Do I need to restart
     # for same dataset?]] and the docstrings of these steps.
     #
     # 1. Kendall's τ over all configs (i.e. not just the best one).
-    config_order_correlation_over_restarts(df)
+    config_order_correlation_over(df; overwhat=:restart)
     # 2. Count how often (across all datasets) the winning config changes due to
     # restarts for each alg variant.
     best_config_changed_by(df, :restart)
@@ -116,7 +115,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     # to use multiple datasets per DGP?]] and the docstrings of these steps.
     #
     # 1. Kendall's τ over all configs (i.e. not just the best one).
-    # TODO config_order_correlation_over_datasets(df)
+    config_order_correlation_over(df; overwhat=:dataset)
     # 2. Count how often (across all datasets) the winning config changes due to
     # different datasets for each alg variant.
     best_config_changed_by(df, :dataset)
@@ -846,38 +845,37 @@ end
 """
 Plot `yaxis` as barplots grouped by grid point etc.
 """
-function plot_cors(df, yaxis; alg, variant, grp_idx_rep=true)
+function plot_cors(
+    df,
+    yaxis;
+    alg,
+    variant,
+    grp_idx_rep=true,
+    grp_seedtrain=true,
+)
     let df = @chain df begin
-            # Irrelevant b/c I filtered earlier but I'm
-            # leaving it in for future safety (i.e. in case
-            # I move this function).
+            # Irrelevant b/c I filtered earlier but I'm leaving it in for future
+            # safety (i.e. in case I move this function).
             @aside if "params.algorithm" ∈ names(_) || "params.variant" ∈ names(_)
                 error(
                     "df should be filtered by params.algorithm and " *
                     "params.variant but isn't",
                 )
             end
-            # @rsubset $"params.algorithm" == alg
-            # @rsubset $"params.variant" == variant
         end
         fig = draw(
             AOG.data(
-                # Ugly af but I don't know rn how get the option of grp_idx_rep
-                # into this otherwise.
-                if grp_idx_rep
-                    @rtransform df $"group" = (
-                        $"params.dgp.sha_condset",
-                        $"params.dgp.seeddgp",
-                        $"params.run.idx_rep",
-                        $"params.run.seedtrain",
-                    )
-                else
-                    @rtransform df $"group" = (
-                        $"params.dgp.sha_condset",
-                        $"params.dgp.seeddgp",
-                        $"params.run.seedtrain",
-                    )
-                end,
+                # Ugly af but I don't know rn how get the options of grp_idx_rep
+                # and grp_seedtrain into this otherwise.
+                @rtransform df $"group" = tuple(
+                    AsTable(
+                        vcat(
+                            ["params.dgp.sha_condset", "params.dgp.seeddgp"],
+                            grp_idx_rep ? ["params.run.idx_rep"] : [],
+                            grp_seedtrain ? ["params.run.seedtrain"] : [],
+                        ),
+                    ),
+                )
             ) *
             mapping(;
                 col="params.dgp.DX" => AOG.nonnumeric,
@@ -1002,12 +1000,25 @@ For each algorithm × variant, compute for each DGP × training dataset Kendall'
 those τ values in a grid of DX × K and also as a ECDF (from which we can read
 off how many of the τs are above a value like 0.8).
 """
-function config_order_correlation_over_restarts(df)
-    # Check config order correlation if restarts.
+function config_order_correlation_over(df, overwhat)
+    if overwhat ∉ [:dataset, :restart]
+        error("overwhat=$overwhat not supported")
+    end
+
+    coloverwhat =
+        overwhat == :restart ? "params.run.idx_rep" : "params.run.seedtrain"
+    notcoloverwhat =
+        overwhat == :restart ? "params.run.seedtrain" : "params.run.idx_rep"
+    ncol =
+        overwhat == :restart ? "params.study.nreps" : "params.study.ndatasets"
+
+    # Check config order correlation if `overwhat`.
     for alg in unique(df.var"params.algorithm")
         df_ = @rsubset df $"params.algorithm" == alg
+
         for variant in unique(df_.var"params.variant")
             @show alg variant
+
             let df = @chain df begin
                     @rsubset $"params.variant" == variant
                     # Very important as otherwise Kendall's τ etc. don't make
@@ -1024,20 +1035,18 @@ function config_order_correlation_over_restarts(df)
                         # Group by these.
                         "params.dgp.sha_condset",
                         "params.dgp.seeddgp",
-                        "params.run.seedtrain",
+                        notcoloverwhat,
                     ]
                     @aside @assert all(combine(_, nrow).nrow .> 0)
                     combine(_) do sdf
                         τs_objs = []
-                        for (idx_rep1, idx_rep2) in combinations(
-                            unique(sdf.var"params.run.idx_rep"),
-                            2,
-                        )
+                        for (idx_rep1, idx_rep2) in
+                            combinations(unique(sdf[!, coloverwhat]), 2)
                             vobj1 =
-                                (@rsubset sdf $"params.run.idx_rep" ==
+                                (@rsubset sdf $coloverwhat ==
                                               idx_rep1).objective
                             vobj2 =
-                                (@rsubset sdf $"params.run.idx_rep" ==
+                                (@rsubset sdf $coloverwhat ==
                                               idx_rep2).objective
 
                             # Should happen if not all runs are finished yet!
@@ -1049,7 +1058,7 @@ function config_order_correlation_over_restarts(df)
                                     $"params.dgp.DX"
                                     $"params.dgp.K"
                                     $"params.dgp.rate_coverage_min"
-                                    $"params.run.seedtrain"
+                                    $notcoloverwhat
                                 end)[
                                     1,
                                     :,
@@ -1069,15 +1078,15 @@ function config_order_correlation_over_restarts(df)
                         return (; τ_objs_min, τs_objs=Ref(τs_objs))
                     end
                 end
+
                 # Sanity checks help everyone.
-                if ismissing.(df.τ_objs_min) !=
-                   (df.var"params.study.nreps" .== 1)
+                if ismissing.(df.τ_objs_min) != (df[:, ncol] .== 1)
                     @warn "Some Kendall's τ returned missing unexpectedly" *
                           "(presumably due to unfinished runs?!)"
                 end
 
                 if any(isnan.(skipmissing(df.τ_objs_min)))
-                    @warn "There are are " *
+                    @warn "There are " *
                           "$(count(isnan, skipmissing(df.τ_objs_min))) NaNs " *
                           "that are not plotted (presumably due to " *
                           "all-objective-values-equal for some DGPs)"
@@ -1091,7 +1100,8 @@ function config_order_correlation_over_restarts(df)
                     :τ_objs_min;
                     alg,
                     variant,
-                    grp_idx_rep=false,
+                    grp_idx_rep=overwhat != :restart,
+                    grp_seedtrain=overwhat != :dataset,
                 )
 
                 fig = draw(
