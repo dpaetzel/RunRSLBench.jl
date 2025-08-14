@@ -21,6 +21,38 @@ function doit(; reload=false)
     return nothing
 end
 
+function checkMGAdurations(jid=733826)
+    df = Utils.searchrunsdf(
+        mlf,
+        41;
+        filter="tags.status = \"pending\" AND params.algorithm = \"MGA\" AND attributes.run_name LIKE \"$jid\\_%\"",
+    )
+
+    display(
+        @by df ["params.dgp.DX"] begin
+            :μduration =
+                Dates.canonicalize.(
+                    Millisecond.(round.(Int, mean(Dates.value.($"duration"))))
+                )
+        end
+    )
+
+    fig = draw(
+        data(df) *
+        mapping(
+            :duration =>
+                (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
+            col="params.dgp.DX" => nonnumeric,
+        ) *
+        AOG.histogram(; bins=30);
+        facet=(; linkxaxes=:none),
+    )
+    display(fig)
+    println()
+
+    return nothing
+end
+
 """
 Check whether all algorithms variants (defined by `prestudy.csv`) were run as
 often as intended (i.e. as defined `_runprestudy.jl`).
