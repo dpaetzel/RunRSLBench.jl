@@ -2,8 +2,9 @@ module Utils
 
 using Arrow
 using DataFrames
+using MLFlowUtils
 
-export prefixnt, prefixdict, readarrowartifact, @showall
+export prefixnt, prefixdict, readarrowartifact, searchrunsdf, @showall
 
 macro showall(arg)
     return quote
@@ -65,6 +66,13 @@ end
 function readarrowartifact(artifact_uri, fname)
     fpath = "$artifact_uri/$fname"
     return DataFrame(Arrow.Table(fpath))
+end
+
+function searchrunsdf(mlf, exp; kwargs...)
+    runs = searchruns(mlf, exp; kwargs...)
+    df = runs2df(runs)
+    mapcols!(MLFlowUtils.parseth, df)
+    return df
 end
 
 end # module Utils
