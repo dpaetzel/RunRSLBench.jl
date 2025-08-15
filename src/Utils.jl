@@ -3,8 +3,10 @@ module Utils
 using Arrow
 using DataFrames
 using MLFlowUtils
+using StatsBase
 
-export prefixnt, prefixdict, readarrowartifact, searchrunsdf, @showall
+export kendalls_w,
+    prefixnt, prefixdict, readarrowartifact, searchrunsdf, @showall
 
 macro showall(arg)
     return quote

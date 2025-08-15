@@ -106,7 +106,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     # for same dataset?]] and the docstrings of these steps.
     #
     # 1. Kendall's τ over all configs (i.e. not just the best one).
-    config_order_correlation_over(df; overwhat=:restart)
+    config_order_correlation_over(df, :restart)
     # 2. Count how often (across all datasets) the winning config changes due to
     # restarts for each alg variant.
     best_config_changed_by(df, :restart)
@@ -115,7 +115,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     # to use multiple datasets per DGP?]] and the docstrings of these steps.
     #
     # 1. Kendall's τ over all configs (i.e. not just the best one).
-    config_order_correlation_over(df; overwhat=:dataset)
+    config_order_correlation_over(df, :dataset)
     # 2. Count how often (across all datasets) the winning config changes due to
     # different datasets for each alg variant.
     best_config_changed_by(df, :dataset)
@@ -1039,55 +1039,38 @@ function config_order_correlation_over(df, overwhat)
                     ]
                     @aside @assert all(combine(_, nrow).nrow .> 0)
                     combine(_) do sdf
-                        τs_objs = []
-                        for (idx_rep1, idx_rep2) in
-                            combinations(unique(sdf[!, coloverwhat]), 2)
-                            vobj1 =
-                                (@rsubset sdf $coloverwhat ==
-                                              idx_rep1).objective
-                            vobj2 =
-                                (@rsubset sdf $coloverwhat ==
-                                              idx_rep2).objective
-
-                            # Should happen if not all runs are finished yet!
-                            τ_objs = if length(vobj1) != length(vobj2)
-                                @warn "Skipping some Kendall's τ computations, " *
-                                      "vectors have different length " *
-                                      "(presumably due to unfinished runs?!)"
-                                @warn (@select sdf begin
-                                    $"params.dgp.DX"
-                                    $"params.dgp.K"
-                                    $"params.dgp.rate_coverage_min"
-                                    $notcoloverwhat
-                                end)[
-                                    1,
-                                    :,
-                                ]
-                                missing
-                            else
-                                corkendall(vobj1, vobj2)
+                        sdf = @chain sdf begin
+                            @select begin
+                                $"params.idxconfig"
+                                $coloverwhat
+                                :objective
                             end
-
-                            push!(τs_objs, τ_objs)
+                            disallowmissing
                         end
-                        τ_objs_min = if !isempty(τs_objs)
-                            minimum(τs_objs)
-                        else
-                            missing
-                        end
-                        return (; τ_objs_min, τs_objs=Ref(τs_objs))
+                        # Transform the DataFrame such that there is one column
+                        # per value of `coloverwhat` (and one column for
+                        # `"params.idxconfig"`).
+                        sdf = unstack(sdf, coloverwhat, :objective)
+                        # Just to be sure.
+                        sdf = disallowmissing(sdf)
+                        # Not sure how important this really is here but let's
+                        # rather be sure (I think object ordering may not matter
+                        # as long as it is consistent across judges?).
+                        sdf = @orderby sdf $"params.idxconfig"
+                        mat = Matrix(@select sdf Not("params.idxconfig"))
+                        return (; kendalls_w=Utils.kendalls_w(mat))
                     end
                 end
 
                 # Sanity checks help everyone.
-                if ismissing.(df.τ_objs_min) != (df[:, ncol] .== 1)
-                    @warn "Some Kendall's τ returned missing unexpectedly" *
-                          "(presumably due to unfinished runs?!)"
+                if any(ismissing.(df.kendalls_w))
+                    @warn "Some Kendall's W returned missing unexpectedly, " *
+                          "should investigate"
                 end
 
-                if any(isnan.(skipmissing(df.τ_objs_min)))
+                if any(isnan.(skipmissing(df.kendalls_w)))
                     @warn "There are " *
-                          "$(count(isnan, skipmissing(df.τ_objs_min))) NaNs " *
+                          "$(count(isnan, skipmissing(df.kendalls_w))) NaNs " *
                           "that are not plotted (presumably due to " *
                           "all-objective-values-equal for some DGPs)"
                 end
@@ -1095,9 +1078,9 @@ function config_order_correlation_over(df, overwhat)
                 plot_cors(
                     (@chain df begin
                         sort(_)
-                        @rsubset !ismissing(:τ_objs_min)
+                        @rsubset !ismissing(:kendalls_w)
                     end),
-                    :τ_objs_min;
+                    :kendalls_w;
                     alg,
                     variant,
                     grp_idx_rep=overwhat != :restart,
@@ -1107,14 +1090,16 @@ function config_order_correlation_over(df, overwhat)
                 fig = draw(
                     AOG.data(
                         @chain df begin
-                            @rsubset !ismissing(:τ_objs_min)
+                            @rsubset !ismissing(:kendalls_w)
                             # ECDFPlot needs all to be not NaN.
-                            @rtransform :τ_objs_min =
-                                isnan(:τ_objs_min) ? 2.0 : (:τ_objs_min)
+                            @rtransform :kendalls_w =
+                                isnan(:kendalls_w) ? 2.0 : (:kendalls_w)
                         end
                     ) *
                     AOG.mapping(
-                        :τ_objs_min => "Minimum (pairwise over restarts) Kendall's τ",
+                        :kendalls_w =>
+                            "Kendall's W for config orderings " *
+                            "from different $(string(overwhat))s",
                     ) *
                     visual(ECDFPlot);
                     figure=(; title="$alg $variant"),
