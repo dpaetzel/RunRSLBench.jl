@@ -120,38 +120,47 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     # different datasets for each alg variant.
     best_config_changed_by(df, :dataset)
 
-    # Show HPO objective landscape overview.
-    for (alg, variant) in [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
-        config_objective_overview(df, alg, variant)
-        config_objective_overview(
-            df,
-            alg,
-            variant;
-            yaxis="metrics.nrules_incldefault",
-        )
-        config_objective_overview(
-            df,
-            alg,
-            variant;
-            yaxis="metrics.absolute_error.mean.holdout_mean",
-        )
+    if confirm("Show HPO objective landscape overview?")
+        # Show HPO objective landscape overview.
+        for (alg, variant) in
+            [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
+            config_objective_overview(df, alg, variant)
+            config_objective_overview(
+                df,
+                alg,
+                variant;
+                yaxis="metrics.nrules_incldefault",
+            )
+            config_objective_overview(
+                df,
+                alg,
+                variant;
+                yaxis="metrics.absolute_error.mean.holdout_mean",
+            )
+        end
     end
 
-    analyse_nrules_impact_on_objective(df)
-
-    foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
-        paretofronts(dfgroup, DX, rcm, K, seedtrain)
-        return nothing
+    if confirm("Analyse impact of #rules vs MAE on objective?")
+        analyse_nrules_impact_on_objective(df)
     end
 
-    printprogress(df)
+    if confirm("Analyse absolute error distributions?")
+        foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
+            # fixmetrics(mlf, dfeval)
+            absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
+            return nothing
+        end
+    end
 
-    plotduration(df)
+    if false
+        foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
+            paretofronts(dfgroup, DX, rcm, K, seedtrain)
+            return nothing
+        end
 
-    foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
-        # fixmetrics(mlf, dfeval)
-        absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
-        return nothing
+        printprogress(df)
+
+        plotduration(df)
     end
 
     return nothing

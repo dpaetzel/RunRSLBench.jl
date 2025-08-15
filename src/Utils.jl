@@ -5,8 +5,8 @@ using DataFrames
 using MLFlowUtils
 using StatsBase
 
-export kendalls_w,
-    prefixnt, prefixdict, readarrowartifact, searchrunsdf, @showall
+export confirm,
+    kendalls_w, prefixnt, prefixdict, readarrowartifact, searchrunsdf, @showall
 
 macro showall(arg)
     return quote
@@ -130,6 +130,28 @@ function kendalls_w(scores::AbstractMatrix)
         # Just a Debug check.
         @assert 0 <= W <= 1 + sqrt(eps()) "W=$W out of bounds"
         return W
+    end
+end
+
+function confirm(prompt::String="Continue?"; default::Bool=true)
+    options = default ? "Y/n" : "y/N"
+
+    while true
+        print("$prompt [$options]: ")
+        response = chomp(readline())
+
+        if isempty(response)
+            return default
+        end
+
+        first_char = lowercase(first(response))
+        if first_char == 'y'
+            return true
+        elseif first_char == 'n'
+            return false
+        else
+            println("Please enter 'y' or 'n'")
+        end
     end
 end
 
