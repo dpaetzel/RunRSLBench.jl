@@ -1284,8 +1284,11 @@ function plot_kendalls_w(df, overwhat)
     for bygridpoint in [true, false]
         layout = if bygridpoint
             (;
-                layout=("params.dgp.DX", "params.dgp.K") =>
-                    ((DX, K) -> "DX=$DX, K=$K")
+                layout=("params.dgp.DX", "params.dgp.K") => (
+                    (DX, K) -> LaTeXString(
+                        "$(prettyval(:DX)(DX)), $(prettyval(:K)(K))",
+                    )
+                )
             )
         else
             (;)
