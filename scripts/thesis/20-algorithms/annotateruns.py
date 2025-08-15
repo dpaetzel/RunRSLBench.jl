@@ -57,7 +57,7 @@ def mark_untagged_runs_as_pending(experiment_name):
             break
 
 
-def get_pending_runs(experiment_name, nloops_max=1):
+def get_pending_runs(experiment_name, nloops_max=100):
     """
     for run in out:
         print(run.info)
@@ -136,7 +136,11 @@ def check_conflicts(runs, status):
     conflicts = []
     for run in runs:
         existing_status = run.data.tags.get("status")
-        if existing_status and existing_status != status:
+        if (
+            existing_status
+            and existing_status != status
+            and existing_status != "pending"
+        ):
             conflicts.append(
                 (
                     run.info.run_id,
