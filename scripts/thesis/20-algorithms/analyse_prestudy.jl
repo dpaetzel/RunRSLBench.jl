@@ -22,6 +22,7 @@ using RunRSLBench.Experiments
 include("_runprestudy.jl")
 
 const dname = datadir("20-algorithms", "prestudy")
+const dname_plots = plotsdir("analyse_prestudy")
 
 function DrWatson._wsave(filename, fig::Figure, args...; kwargs...)
     return CairoMakie.save(filename, fig)
@@ -30,6 +31,19 @@ end
 function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     @warn "Reconsider to not serialize (this is not future proof!)"
     return serialize(filename, nt)
+end
+
+"""
+Wrapper to be able to define `_wsave`.
+"""
+struct LaTeXTable
+    df::DataFrame
+end
+
+function DrWatson._wsave(filename, tab::LaTeXTable, args...; kwargs...)
+    return open(filename, "w") do io
+        return println(io, latexify(string.(tab.df); env=:table))
+    end
 end
 
 macro showall(arg)
@@ -105,20 +119,20 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     # Investigate how important restarts are for HPO. See [[Do I need to restart
     # for same dataset?]] and the docstrings of these steps.
     #
-    # 1. Kendall's τ over all configs (i.e. not just the best one).
-    config_order_correlation_over(df, :restart)
+    # 1. Kendall's W over all configs (i.e. not just the best one).
+    plot_kendalls_w(df, :restart)
     # 2. Count how often (across all datasets) the winning config changes due to
     # restarts for each alg variant.
-    best_config_changed_by(df, :restart)
+    table_best_config_stability(df, :restart)
 
     # Investigate how important multiple datasets are for HPO. See [[Do I need
     # to use multiple datasets per DGP?]] and the docstrings of these steps.
     #
-    # 1. Kendall's τ over all configs (i.e. not just the best one).
-    config_order_correlation_over(df, :dataset)
+    # 1. Kendall's W over all configs (i.e. not just the best one).
+    plot_kendalls_w(df, :dataset)
     # 2. Count how often (across all datasets) the winning config changes due to
     # different datasets for each alg variant.
-    best_config_changed_by(df, :dataset)
+    table_best_config_stability(df, :dataset)
 
     if confirm("Show HPO objective landscape overview?")
         # Show HPO objective landscape overview.
@@ -857,7 +871,7 @@ Plot `yaxis` as barplots grouped by grid point etc.
 function plot_cors(
     df,
     yaxis;
-    alg,
+    algorithm,
     variant,
     grp_idx_rep=true,
     grp_seedtrain=true,
@@ -896,7 +910,7 @@ function plot_cors(
             ) *
             (mapping("group" => identity => "", yaxis) * visual(BarPlot));
             axis=(; xticklabelsvisible=false),
-            figure=(; title="$yaxis of $alg $variant"),
+            figure=(; title="$yaxis of $algorithm $variant"),
             facet=(; linkyaxes=:none),
             legend=(; show=false),
         )
@@ -980,10 +994,10 @@ function analyse_nrules_impact_on_objective(df)
                             )
                     end
                 end
-                plot_cors(df, "τ_objective_nrules"; alg, variant)
-                plot_cors(df, "τ_nrules_mae"; alg, variant)
-                plot_cors(df, "τ_objective_mae"; alg, variant)
-                plot_cors(df, "ρ_nrules_mae"; alg, variant)
+                plot_cors(df, "τ_objective_nrules"; algorithm=alg, variant)
+                plot_cors(df, "τ_nrules_mae"; algorithm=alg, variant)
+                plot_cors(df, "τ_objective_mae"; algorithm=alg, variant)
+                plot_cors(df, "ρ_nrules_mae"; algorithm=alg, variant)
                 @show alg variant
                 @showall select(df, r"τ.*", r"ρ.*")
                 println()
@@ -1005,9 +1019,9 @@ end
 
 """
 For each algorithm × variant, compute for each DGP × training dataset Kendall's
-τ between the objective values achieved by the different restarts. Then, plot
-those τ values in a grid of DX × K and also as a ECDF (from which we can read
-off how many of the τs are above a value like 0.8).
+W of the config orderings of the different restarts. Then, plot those W values
+in a grid of DX × K and also as a ECDF (from which we can read off how many of
+the τs are above a value like 0.8).
 """
 function config_order_correlation_over(df, overwhat)
     if overwhat ∉ [:dataset, :restart]
@@ -1021,102 +1035,72 @@ function config_order_correlation_over(df, overwhat)
     ncol =
         overwhat == :restart ? "params.study.nreps" : "params.study.ndatasets"
 
-    # Check config order correlation if `overwhat`.
-    for alg in unique(df.var"params.algorithm")
-        df_ = @rsubset df $"params.algorithm" == alg
-
-        for variant in unique(df_.var"params.variant")
-            @show alg variant
-
-            let df = @chain df begin
-                    @rsubset $"params.variant" == variant
-                    # Very important as otherwise Kendall's τ etc. don't make
-                    # sense.
-                    @orderby $"params.idxconfig"
-                    # In particular, do not group by "params.run.idx_rep".
-                    @groupby [
-                        # Keep these.
-                        "params.dgp.DX",
-                        "params.dgp.K",
-                        "params.dgp.rate_coverage_min",
-                        "params.study.ndatasets",
-                        "params.study.nreps",
-                        # Group by these.
-                        "params.dgp.sha_condset",
-                        "params.dgp.seeddgp",
-                        notcoloverwhat,
-                    ]
-                    @aside @assert all(combine(_, nrow).nrow .> 0)
-                    combine(_) do sdf
-                        sdf = @chain sdf begin
-                            @select begin
-                                $"params.idxconfig"
-                                $coloverwhat
-                                :objective
-                            end
-                            disallowmissing
-                        end
-                        # Transform the DataFrame such that there is one column
-                        # per value of `coloverwhat` (and one column for
-                        # `"params.idxconfig"`).
-                        sdf = unstack(sdf, coloverwhat, :objective)
-                        # Just to be sure.
-                        sdf = disallowmissing(sdf)
-                        # Not sure how important this really is here but let's
-                        # rather be sure (I think object ordering may not matter
-                        # as long as it is consistent across judges?).
-                        sdf = @orderby sdf $"params.idxconfig"
-                        mat = Matrix(@select sdf Not("params.idxconfig"))
-                        return (; kendalls_w=Utils.kendalls_w(mat))
+    let df = @chain df begin
+            # Very important as otherwise Kendall's W etc. don't make
+            # sense.
+            @orderby $"params.idxconfig"
+            # In particular, do NOT group by `coloverwhat`.
+            @groupby [
+                # Group by these for now as well (and later aggregate for each
+                # of them).
+                "params.algorithm",
+                "params.variant",
+                # Keep these.
+                "params.dgp.DX",
+                "params.dgp.K",
+                "params.dgp.rate_coverage_min",
+                "params.study.ndatasets",
+                "params.study.nreps",
+                # Group by these.
+                "params.dgp.sha_condset",
+                "params.dgp.seeddgp",
+                notcoloverwhat,
+            ]
+            @aside @assert all(combine(_, nrow).nrow .> 0)
+            combine(_) do sdf
+                sdf = @chain sdf begin
+                    @select begin
+                        $"params.idxconfig"
+                        $coloverwhat
+                        :objective
                     end
+                    disallowmissing
                 end
-
-                # Sanity checks help everyone.
-                if any(ismissing.(df.kendalls_w))
-                    @warn "Some Kendall's W returned missing unexpectedly, " *
-                          "should investigate"
-                end
-
-                if any(isnan.(skipmissing(df.kendalls_w)))
-                    @warn "There are " *
-                          "$(count(isnan, skipmissing(df.kendalls_w))) NaNs " *
-                          "that are not plotted (presumably due to " *
-                          "all-objective-values-equal for some DGPs)"
-                end
-
-                plot_cors(
-                    (@chain df begin
-                        sort(_)
-                        @rsubset !ismissing(:kendalls_w)
-                    end),
-                    :kendalls_w;
-                    alg,
-                    variant,
-                    grp_idx_rep=overwhat != :restart,
-                    grp_seedtrain=overwhat != :dataset,
-                )
-
-                fig = draw(
-                    AOG.data(
-                        @chain df begin
-                            @rsubset !ismissing(:kendalls_w)
-                            # ECDFPlot needs all to be not NaN.
-                            @rtransform :kendalls_w =
-                                isnan(:kendalls_w) ? 2.0 : (:kendalls_w)
-                        end
-                    ) *
-                    AOG.mapping(
-                        :kendalls_w =>
-                            "Kendall's W for config orderings " *
-                            "from different $(string(overwhat))s",
-                    ) *
-                    visual(ECDFPlot);
-                    figure=(; title="$alg $variant"),
-                )
-                display(fig)
-                println()
+                # Transform the DataFrame such that there is one column
+                # per value of `coloverwhat` (and one column for
+                # `"params.idxconfig"`).
+                sdf = unstack(sdf, coloverwhat, :objective)
+                # Just to be sure.
+                sdf = disallowmissing(sdf)
+                # Not sure how important this really is here but let's
+                # rather be sure (I think object ordering may not matter
+                # as long as it is consistent across judges?).
+                sdf = @orderby sdf $"params.idxconfig"
+                mat = Matrix(@select sdf Not("params.idxconfig"))
+                return (; kendalls_w=Utils.kendalls_w(mat))
             end
         end
+
+        # Sanity check.
+        # @chain df begin
+        #     @groupby ["params.algorithm", "params.variant"]
+        #     @combine :nrow = length(:kendalls_w)
+        # end
+
+        # Sanity checks help everyone.
+        if any(ismissing.(df.kendalls_w))
+            @warn "Some Kendall's W returned missing unexpectedly, " *
+                  "should investigate"
+        end
+
+        if any(isnan.(skipmissing(df.kendalls_w)))
+            @warn "There are " *
+                  "$(count(isnan, skipmissing(df.kendalls_w))) NaNs " *
+                  "in the Kendall's W values (presumably due to " *
+                  "all-objective-values-equal for some DGPs)"
+        end
+
+        return df
     end
 end
 
@@ -1162,170 +1146,202 @@ function best_config_changed_by(df, changedbywhat)
         changedbywhat == :restart ? "params.run.seedtrain" :
         "params.run.idx_rep"
 
-    # Looping and aggregating explicitly here simplifies the `@chain`s below
-    # greatly.
-    table_pooled = []
-    for alg in unique(df.var"params.algorithm")
-        df_ = @rsubset df $"params.algorithm" == alg
+    return @chain df begin
+        @rsubset $colsubset > 1
+        # Very important as otherwise Kendall's τ etc. don't make
+        # sense.
+        @orderby $"params.idxconfig"
+        @groupby [
+            "params.algorithm",
+            "params.variant",
+            # Keep these.
+            "params.dgp.DX",
+            "params.dgp.K",
+            "params.dgp.rate_coverage_min",
+            "params.study.ndatasets",
+            "params.study.nreps",
+            # Group by these.
+            "params.dgp.sha_condset",
+            "params.dgp.seeddgp",
+            colnotchangedby,
+            # DO in the first pass group by "colchangedby" to
+            # compute the best config for this.
+            colchangedby,
+        ]
+        @aside @assert all(combine(_, nrow).nrow .> 0)
+        @combine $"idxconfig.best" = $"params.idxconfig"[argmin($"objective")]
+        # 2nd pass: Do not group by colchangedby now.
+        @groupby [
+            "params.algorithm",
+            "params.variant",
+            # Keep these.
+            "params.dgp.DX",
+            "params.dgp.K",
+            "params.dgp.rate_coverage_min",
+            "params.study.ndatasets",
+            "params.study.nreps",
+            # Group by these.
+            "params.dgp.sha_condset",
+            "params.dgp.seeddgp",
+            colnotchangedby,
+        ]
+        # DataFrameMeta's @astable makes it possible that
+        # intermediate results can be used within the same begin…end
+        # block.
+        @combine @astable begin
+            # Some runs may still be missing, let's be sure. Note
+            # that this does not do extensive checking (but only
+            # checks cases where at least one run exists), use
+            # checkprestudy.jl for more extensive checking.
+            $"nruns_actual" = length($colchangedby)
+            # Maximum number of pairwise comparisons for this number of
+            # restarts.
+            $"npairs_total" = binomial.($"nruns_actual", 2)
+            # Count how often each config was the best.
+            $"counts_idxconfig_best" = countmap($"idxconfig.best")
+            $"npairs_same_winner" =
+                sum(binomial.(values($"counts_idxconfig_best"), 2))
+            $"npairs_different_winner" =
+                $"npairs_total" .- $"npairs_same_winner"
+            $"rate_different_winner" =
+                $"npairs_different_winner" ./ $"npairs_total"
+        end
+        # Sanity check.
+        @transform $"nruns_lt_nrunsconfigured" = $"nruns_actual" .< $colsubset
+        @aside begin
+            @warn "Ignoring " *
+                  string(count(<(2), _.nruns_actual)) *
+                  " of " *
+                  string(length(_.nruns_actual)) *
+                  " DGP-$colnotchangedby combinations with less " *
+                  "than " *
+                  "2 repetitions. Presumably b/c that's how they " *
+                  "were defined in the prestudy_dgps or because " *
+                  "runs are still unfinished.\n" *
+                  string(count(_.nruns_lt_nrunsconfigured)) *
+                  " are suspicious (i.e. less than the configured " *
+                  "number of reps), use checkprestudy.jl to check."
+        end
 
-        for variant in unique(df_.var"params.variant")
-            @show alg variant
+        # Sanity check! Note that the nice DataFramesMeta access pattern
+        # isn't allowed within @aside @assert apparently.
+        @aside @assert all(_[:, :nruns_actual] .<= _[:, colsubset])
 
-            let df = @chain df begin
-                    @rsubset $"params.variant" == variant
-                    @rsubset $colsubset > 1
-                    # Very important as otherwise Kendall's τ etc. don't make
-                    # sense.
-                    @orderby $"params.idxconfig"
-                    @groupby [
-                        # Keep these.
-                        "params.dgp.DX",
-                        "params.dgp.K",
-                        "params.dgp.rate_coverage_min",
-                        "params.study.ndatasets",
-                        "params.study.nreps",
-                        # Group by these.
-                        "params.dgp.sha_condset",
-                        "params.dgp.seeddgp",
-                        colnotchangedby,
-                        # DO in the first pass group by "colchangedby" to
-                        # compute the best config for this.
-                        colchangedby,
-                    ]
-                    @aside @assert all(combine(_, nrow).nrow .> 0)
-                    @combine $"idxconfig.best" =
-                        $"params.idxconfig"[argmin($"objective")]
-                    # 2nd pass: Do not group by colchangedby now.
-                    @groupby [
-                        # Keep these.
-                        "params.dgp.DX",
-                        "params.dgp.K",
-                        "params.dgp.rate_coverage_min",
-                        "params.study.ndatasets",
-                        "params.study.nreps",
-                        # Group by these.
-                        "params.dgp.sha_condset",
-                        "params.dgp.seeddgp",
-                        colnotchangedby,
-                    ]
-                    # DataFrameMeta's @astable makes it possible that
-                    # intermediate results can be used within the same begin…end
-                    # block.
-                    @combine @astable begin
-                        # Some runs may still be missing, let's be sure. Note
-                        # that this does not do extensive checking (but only
-                        # checks cases where at least one run exists), use
-                        # checkprestudy.jl for more extensive checking.
-                        $"nruns_actual" = length($colchangedby)
-                        # Maximum number of pairwise comparisons for this number of
-                        # restarts.
-                        $"npairs_total" = binomial.($"nruns_actual", 2)
-                        # Count how often each config was the best.
-                        $"counts_idxconfig_best" =
-                            countmap($"idxconfig.best")
-                        $"npairs_same_winner" = sum(
-                            binomial.(values($"counts_idxconfig_best"), 2),
-                        )
-                        $"npairs_different_winner" =
-                            $"npairs_total" .- $"npairs_same_winner"
-                        $"rate_different_winner" =
-                            $"npairs_different_winner" ./ $"npairs_total"
-                    end
-                    # Sanity check.
-                    @transform $"nruns_lt_nrunsconfigured" =
-                        $"nruns_actual" .< $colsubset
-                    @aside begin
-                        @warn "Ignoring " *
-                              string(count(<(2), _.nruns_actual)) *
-                              " of " *
-                              string(length(_.nruns_actual)) *
-                              " DGP-$colnotchangedby combinations with less " *
-                              "than " *
-                              "2 repetitions. Presumably b/c that's how they " *
-                              "were defined in the prestudy_dgps or because " *
-                              "runs are still unfinished.\n" *
-                              string(count(_.nruns_lt_nrunsconfigured)) *
-                              " are suspicious (i.e. less than the configured " *
-                              "number of reps), use checkprestudy.jl to check."
-                    end
-                end
+        # Some of the next steps assume that there were exactly 3
+        # repetitions (or datasets if changedbywhat=:datasets). If there
+        # were more or less, the hardcoded fractions (unanimous, 2to1,
+        # 1to1to1) need to be changed and there may be more than 3 cases to
+        # consider.
+        @aside @assert all(_[:, colsubset] .== 3)
 
-                # More sanity!
-                @assert all(df[:, colsubset] .>= df.nruns_actual)
+        # Note that `@astable` is like Haskell's `rec` and allows access of
+        # just-created fields.
+        @by ["params.algorithm", "params.variant"] @astable begin
+            # A rough estimate of the probability that if this algorithm
+            # variant is repeated/run on a different dataset (with this many
+            # configs etc.), a different winner comes out.
+            :rate_different_winner_pooled =
+                sum(:npairs_different_winner) / sum(:npairs_total)
+            :rate_different_winner_pooled_perc =
+                round(:rate_different_winner_pooled * 100; digits=1)
 
-                # A rough estimate of the probability that if this algorithm
-                # variant is repeated/run on a different dataset (with this many
-                # configs etc.), a different winner comes out.
-                rate_different_winner_pooled =
-                    sum(df.npairs_different_winner) / sum(df.npairs_total)
-                rate_different_winner_pooled_perc =
-                    round(rate_different_winner_pooled * 100; digits=1)
+            # Since pooling hides heterogeneity across tasks, also note down
+            # these.
+            :median_rate_different_winner = median(:rate_different_winner)
+            :iqrl_rate_different_winner =
+                quantile(:rate_different_winner, 0.25)
+            :iqru_rate_different_winner =
+                quantile(:rate_different_winner, 0.75)
 
-                # Since pooling hides heterogeneity across tasks, also note down
-                # these.
-                median_rate_different_winner = median(df.rate_different_winner)
-                iqrl_rate_different_winner =
-                    quantile(df.rate_different_winner, 0.25)
-                iqru_rate_different_winner =
-                    quantile(df.rate_different_winner, 0.75)
-
-                # The next step assumes that there were exactly 3 repetitions
-                # (or datasets if changedbywhat=:datasets). If there were more
-                # or less, the hardcoded fractions need to be changed and there
-                # may be more than 3 cases to consider.
-                @assert all(df[:, colsubset] .== 3)
-                # There are only 3 possible outcomes for 3 runs: 0.0
-                # (unanimous), 2/3 (one rep disagrees), 1 (all reps disagree).
-                cm = countmap(df.rate_different_winner)
-                ntasks = nrow(df)
-                push!(
-                    table_pooled,
-                    (;
-                        Algorithm=alg,
-                        Variant=variant,
-                        rate_different_winner_pooled,
-                        median_rate_different_winner,
-                        iqrl_rate_different_winner,
-                        iqru_rate_different_winner,
-                        rate_tasks_unanimous=get(cm, 0.0, 0) / ntasks,
-                        rate_tasks_2to1=get(cm, 2 / 3, 0) / ntasks,
-                        rate_tasks_1to1to1=get(cm, 1.0, 0) / ntasks,
-                    ),
-                )
-
-                fig = draw(
-                    # Have to filter due to NaN otherwise wihich is not
-                    # supported by ECDFPlot.
-                    AOG.data(@rsubset df :nruns_actual > 1) *
-                    mapping(
-                        "rate_different_winner" => "Rate of pairs of HPO restarts resulting in a different best config",
-                    ) *
-                    visual(ECDFPlot);
-                    figure=(;
-                        title="$alg $variant",
-                        subtitle="Pooled rate over all DGPs and datasets: " *
-                                 "≈$(rate_different_winner_pooled_perc) %",
-                    ),
-                )
-                display(fig)
-                println()
-
-                @info "The pooled rate of different winners due to " *
-                      "$(string(changedbywhat)) " *
-                      "is $rate_different_winner_pooled_perc %."
-            end
+            # There are only 3 possible outcomes for 3 runs: 0.0
+            # (unanimous), 2/3 (one rep disagrees), 1 (all reps disagree).
+            :cm = countmap(:rate_different_winner)
+            # Any column is fine to obtain the length of this group as long
+            # (as the column was created before the @by).
+            :ntasks = length(:npairs_different_winner)
+            :rate_tasks_unanimous = get(:cm, 0.0, 0) / :ntasks
+            :rate_tasks_2to1 = get(:cm, 2 / 3, 0) / :ntasks
+            :rate_tasks_1to1to1 = get(:cm, 1.0, 0) / :ntasks
         end
     end
+end
 
-    out_dfpool = DataFrame(table_pooled)
-    mapcols!(out_dfpool; cols=Not(:Algorithm, :Variant)) do v
+function plot_kendalls_w(df, overwhat)
+    if overwhat == :restart
+        xlabel = "Kendall's W of configuration rankings across restarts"
+        ylabel = "Fraction of Datasets"
+    else
+        @warn "Improve xlabel, say “datasets sampled from the same DGP”?"
+        xlabel = "Kendall's W of configuration rankings across datasets"
+        ylabel = "Fraction of DGPs and Restarts"
+    end
+    dfw = config_order_correlation_over(df, overwhat)
+    # ECDF (across all DGPs and datasets) of Kendall's W values achieved
+    # for config orderings from different $(string(overwhat))s (i.e. only
+    # considering cases where multiple $(string(overwhat))s were performed).
+    for bygridpoint in [true, false]
+        layout = if bygridpoint
+            (;
+                layout=("params.dgp.DX", "params.dgp.K") =>
+                    ((DX, K) -> "DX=$DX, K=$K")
+            )
+        else
+            (;)
+        end
+
+        layers =
+            AOG.data(
+                @chain dfw begin
+                    @rsubset !ismissing(:kendalls_w)
+                    # ECDFPlot needs all to be not NaN.
+                    @rtransform :kendalls_w =
+                        isnan(:kendalls_w) ? 1.1 : (:kendalls_w)
+                end
+            ) *
+            AOG.mapping(
+                :kendalls_w => xlabel;
+                color=("params.algorithm", "params.variant") =>
+                    ((a, v) -> "$a ($v)"),
+                layout...,
+            ) *
+            visual(ECDFPlot)
+        fig = draw(layers; axis=(; ylabel))
+
+        fpath = savename(
+            dname_plots * "/ECDFKendallsW",
+            (; overwhat, bygridpoint),
+            "pdf",
+        )
+        safesave(fpath, fig)
+        @info "Stored Kendall's W ECDF plot in $fpath ."
+
+        display(fig)
+        println()
+    end
+end
+
+function table_best_config_stability(df, changedbywhat)
+    dfrates = best_config_changed_by(df, changedbywhat)
+
+    # Drop this, no need to keep it.
+    @select! dfrates Not(:cm)
+
+    mapcols!(dfrates; cols=Not("params.algorithm", "params.variant")) do v
         return round.(v .* 100; digits=1)
     end
     @info "Changes to the winning config due to different " *
           "$(string(changedbywhat))"
-    println()
-    println(latexify(string.(out_dfpool); env=:table))
+
+    fpath = savename(
+        dname_plots * "/BestConfigStability",
+        (; changedbywhat),
+        "tex",
+    )
+    safesave(fpath, LaTeXTable(dfrates))
+    @info "Stored stability estimates of best config in $fpath ."
+
+    println(latexify(string.(dfrates); env=:table))
     println()
 
-    return out_dfpool
+    return nothing
 end
