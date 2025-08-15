@@ -435,11 +435,7 @@ function loadrundgp(row)
         "params.dgp." * k for
         k in ["DX", "rate_coverage_min", "K", "sha_condset", "seeddgp"]
     ]]
-    @warn "Remove Git commit and JobID here as soon as runs have been run with new data"
-    (dfdgps, gitdgps) = getdgps(;
-        git="2e8b2da35fc8864b4abded6c5f90448e646515ec-dirty",
-        jobid="704035",
-    )
+    (dfdgps, gitdgps) = getdgps()
     rowdgp = @chain dfdgps begin
         @rsubset :DX == DX &&
                  :rate_coverage_min == rate_coverage_min &&
