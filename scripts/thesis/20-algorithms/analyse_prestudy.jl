@@ -1267,6 +1267,8 @@ function best_config_changed_by(df, changedbywhat)
 end
 
 function plot_kendalls_w(df, overwhat)
+    set_mytheme!()
+
     if overwhat == :restart
         xlabel = "Kendall's W of configuration rankings across restarts"
         ylabel = "Fraction of Datasets"
