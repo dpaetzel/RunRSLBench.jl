@@ -123,7 +123,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     plot_kendalls_w(df, :restart)
     # 2. Count how often (across all datasets) the winning config changes due to
     # restarts for each alg variant.
-    table_best_config_stability(df, :restart)
+    table_plot_best_config_stability(df, :restart)
 
     # Investigate how important multiple datasets are for HPO. See [[Do I need
     # to use multiple datasets per DGP?]] and the docstrings of these steps.
@@ -132,7 +132,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     plot_kendalls_w(df, :dataset)
     # 2. Count how often (across all datasets) the winning config changes due to
     # different datasets for each alg variant.
-    table_best_config_stability(df, :dataset)
+    table_plot_best_config_stability(df, :dataset)
 
     if confirm("Show HPO objective landscape overview?")
         # Show HPO objective landscape overview.
@@ -1242,8 +1242,6 @@ function best_config_changed_by(df, changedbywhat)
             # configs etc.), a different winner comes out.
             :rate_different_winner_pooled =
                 sum(:npairs_different_winner) / sum(:npairs_total)
-            :rate_different_winner_pooled_perc =
-                round(:rate_different_winner_pooled * 100; digits=1)
 
             # Since pooling hides heterogeneity across tasks, also note down
             # these.
@@ -1325,17 +1323,46 @@ function plot_kendalls_w(df, overwhat)
     end
 end
 
-function table_best_config_stability(df, changedbywhat)
+function table_plot_best_config_stability(df, changedbywhat)
     dfrates = best_config_changed_by(df, changedbywhat)
 
     # Drop this, no need to keep it.
     @select! dfrates Not(:cm)
 
-    mapcols!(dfrates; cols=Not("params.algorithm", "params.variant")) do v
+    mapcols!(
+        dfrates;
+        cols=Not("params.algorithm", "params.variant", "ntasks"),
+    ) do v
         return round.(v .* 100; digits=1)
     end
     @info "Changes to the winning config due to different " *
           "$(string(changedbywhat))"
+
+    fpath = savename(
+        dname_plots * "/BestConfigStabilityLong",
+        (; changedbywhat),
+        "tex",
+    )
+    safesave(fpath, LaTeXTable(dfrates))
+    @info "Stored verbose stability estimates of best config in $fpath ."
+
+    @chain dfrates begin
+        @select! Not(r"^rate_tasks_.*")
+        @rename! begin
+            $"Algorithm" = $"params.algorithm"
+            $"Variant" = $"params.variant"
+            $"#Tasks considered" = $"ntasks"
+        end
+        @select! begin
+            $"Algorithm"
+            $"Variant"
+            $"#Tasks considered"
+            $"rate_different_winner_pooled"
+            $"median_rate_different_winner"
+            $"iqrl_rate_different_winner"
+            $"iqru_rate_different_winner"
+        end
+    end
 
     fpath = savename(
         dname_plots * "/BestConfigStability",
@@ -1345,7 +1372,8 @@ function table_best_config_stability(df, changedbywhat)
     safesave(fpath, LaTeXTable(dfrates))
     @info "Stored stability estimates of best config in $fpath ."
 
-    println(latexify(string.(dfrates); env=:table))
+    println("dfrates:")
+    println(dfrates)
     println()
 
     return nothing
