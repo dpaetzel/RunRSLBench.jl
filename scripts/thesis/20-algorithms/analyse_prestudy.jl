@@ -1329,6 +1329,41 @@ function table_plot_best_config_stability(df, changedbywhat)
     # Drop this, no need to keep it.
     @select! dfrates Not(:cm)
 
+    let dfrates_stacked = stack(
+            dfrates,
+            [:rate_tasks_unanimous, :rate_tasks_2to1, :rate_tasks_1to1to1],
+        )
+        @rtransform! dfrates_stacked :Agreement = replace(
+            :variable,
+            "rate_tasks_" => "",
+            "unanimous" => "Unanimous",
+            "2to1" => "2:1",
+            "1to1to1" => "1:1:1",
+        )
+        layers =
+            AOG.data(dfrates_stacked) *
+            mapping(
+                ("params.algorithm", "params.variant") =>
+                    ((a, v) -> "$a ($v)") => "Algorithm Variant",
+                :value => "Rate";
+                color=:Agreement,
+                stack=:Agreement,
+            ) *
+            visual(BarPlot)
+        fig = draw(layers)
+
+        fpath = savename(
+            dname_plots * "/BarPlotBestConfigAgreementRates",
+            (; changedbywhat),
+            "pdf",
+        )
+        safesave(fpath, fig)
+        @info "Stored agreement rates barplot in $fpath ."
+
+        display(fig)
+        println()
+    end
+
     mapcols!(
         dfrates;
         cols=Not("params.algorithm", "params.variant", "ntasks"),
