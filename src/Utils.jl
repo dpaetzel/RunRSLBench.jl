@@ -75,4 +75,60 @@ function searchrunsdf(mlf, exp; kwargs...)
     return df
 end
 
+"""
+    kendalls_w(scores::AbstractMatrix) -> Float64
+
+Compute Kendall's W (tie-corrected) for `scores` given as n × m matrix:
+- n = number of ranked objects,
+- m = number of judges.
+
+Lower score = better rank. Uses average ranks for ties. Returns NaN if
+denominator is zero (e.g., all ties in all runs).
+
+The usual tie correction is performed (see, e.g. (Siegel, 1956) (Nonparametric
+statistics for the behavioral sciences)).
+"""
+function kendalls_w(scores::AbstractMatrix)
+    n, m = size(scores)
+    ranks = similar(scores, Float64)
+    # Sum of tie corrections over runs.
+    ΣT = 0.0
+
+    # Go over all judges/runs and compute rankings.
+    for j in 1:m
+        # Lower score means lower rank by default.
+        r = tiedrank(view(scores, :, j))
+        ranks[:, j] .= r
+        # Compute tie correction concisely by counting how often each rank
+        # occurs and if more than once there is a tie.
+        counts = countmap(r)
+        for t in values(counts)
+            if t > 1
+                ΣT += t^3 - t
+            end
+        end
+    end
+
+    # Total rank given to each object.
+    R = sum(ranks; dims=2)
+    # Mean of the total ranks. (This is the same as `mean(R)` but faster to
+    # compute.)
+    R̄ = m * (n + 1) / 2
+    # Sum of squared deviations from mean.
+    S = sum((R .- R̄) .^ 2)
+
+    # Denominator with tie correction.
+    D = m^2 * (n^3 - n) - m * ΣT
+
+    # Guard explicitly against certain numerical issues.
+    if abs(D) < eps() * max(abs(12 * S), 1.0)
+        return NaN
+    else
+        W = 12 * S / D
+        # Just a Debug check.
+        @assert 0 <= W <= 1 + sqrt(eps()) "W=$W out of bounds"
+        return W
+    end
+end
+
 end # module Utils
