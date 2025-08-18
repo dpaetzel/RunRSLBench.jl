@@ -116,41 +116,43 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
 
     # Plotting.
 
-    # Investigate how important restarts are for HPO. See [[Do I need to restart
-    # for same dataset?]] and the docstrings of these steps.
-    #
-    # 1. Kendall's W over all configs (i.e. not just the best one).
-    plot_kendalls_w(df, :restart)
-    # 2. Count how often (across all datasets) the winning config changes due to
-    # restarts for each alg variant.
-    table_plot_best_config_stability(df, :restart)
+    if confirm("Analyse HPO stability if different dataset/another restart?")
+        # Investigate how important restarts are for HPO. See [[Do I need to restart
+        # for same dataset?]] and the docstrings of these steps.
+        #
+        # 1. Kendall's W over all configs (i.e. not just the best one).
+        plot_kendalls_w(df, :restart)
+        # 2. Count how often (across all datasets) the winning config changes due to
+        # restarts for each alg variant.
+        table_plot_best_config_stability(df, :restart)
 
-    # Investigate how important multiple datasets are for HPO. See [[Do I need
-    # to use multiple datasets per DGP?]] and the docstrings of these steps.
-    #
-    # 1. Kendall's W over all configs (i.e. not just the best one).
-    plot_kendalls_w(df, :dataset)
-    # 2. Count how often (across all datasets) the winning config changes due to
-    # different datasets for each alg variant.
-    table_plot_best_config_stability(df, :dataset)
+        # Investigate how important multiple datasets are for HPO. See [[Do I need
+        # to use multiple datasets per DGP?]] and the docstrings of these steps.
+        #
+        # 1. Kendall's W over all configs (i.e. not just the best one).
+        plot_kendalls_w(df, :dataset)
+        # 2. Count how often (across all datasets) the winning config changes due to
+        # different datasets for each alg variant.
+        table_plot_best_config_stability(df, :dataset)
 
-    if confirm("Show HPO objective landscape overview?")
-        # Show HPO objective landscape overview.
-        for (alg, variant) in
-            [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
-            config_objective_overview(df, alg, variant)
-            config_objective_overview(
-                df,
-                alg,
-                variant;
-                yaxis="metrics.nrules_incldefault",
-            )
-            config_objective_overview(
-                df,
-                alg,
-                variant;
-                yaxis="metrics.absolute_error.mean.holdout_mean",
-            )
+        if confirm("Show HPO objective landscape overview?")
+            # Show HPO objective landscape overview.
+            for (alg, variant) in
+                [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
+                config_objective_overview(df, alg, variant)
+                config_objective_overview(
+                    df,
+                    alg,
+                    variant;
+                    yaxis="metrics.nrules_incldefault",
+                )
+                config_objective_overview(
+                    df,
+                    alg,
+                    variant;
+                    yaxis="metrics.absolute_error.mean.holdout_mean",
+                )
+            end
         end
     end
 
@@ -754,6 +756,7 @@ function foreach_gridpoint(f, df; seedtrain=100)
 end
 
 function paretofronts(dfgroup, DX, rcm, K, seedtrain)
+    @warn "This is incomplete so far and probably unneeded"
     fig = draw(
         AOG.data(dfgroup) *
         AOG.mapping(;
