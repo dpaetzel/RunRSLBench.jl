@@ -114,7 +114,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
     end
 
-    # Plotting.
+    # Analyses.
 
     if confirm("Analyse HPO stability if different dataset/another restart?")
         # Investigate how important restarts are for HPO. See [[Do I need to restart
@@ -154,6 +154,10 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
                 )
             end
         end
+    end
+
+    if confirm("Analyse best-config stability across DGPs at same grid point?")
+        table_plot_best_config_stability_dgp(df)
     end
 
     if confirm("Analyse impact of #rules vs MAE on objective?")
@@ -1110,6 +1114,9 @@ end
 """
 If `changedbywhat=:dataset`, then swap dataset and restart in this description.
 
+Also check the docstring of `best_config_changed_by_dgp` which uses a similar
+analysis.
+
 For each algorithm × variant, compute for each DGP × training dataset how often
 a restart results in a different best config. This is done by looking at all
 pairs of restarts (3 pairs if 3 restarts) and counting how many of of those
@@ -1327,6 +1334,8 @@ function plot_kendalls_w(df, overwhat)
 end
 
 function table_plot_best_config_stability(df, changedbywhat)
+    set_mytheme!()
+
     dfrates = best_config_changed_by(df, changedbywhat)
 
     # Drop this, no need to keep it.
@@ -1353,7 +1362,7 @@ function table_plot_best_config_stability(df, changedbywhat)
                 stack=:Agreement,
             ) *
             visual(BarPlot)
-        fig = draw(layers)
+        fig = draw(layers; axis=(; xticklabelrotation=pi / 4))
 
         fpath = savename(
             dname_plots * "/BarPlotBestConfigAgreementRates",
@@ -1409,6 +1418,232 @@ function table_plot_best_config_stability(df, changedbywhat)
     )
     safesave(fpath, LaTeXTable(dfrates))
     @info "Stored stability estimates of best config in $fpath ."
+
+    println("dfrates:")
+    println(dfrates)
+    println()
+
+    return nothing
+end
+
+"""
+Due to the different grouping etc., it seemed difficult to retrofit
+`best_config_changed_by` with a `:dgp` option (on second notice, it would have
+been possible but I'm not gonna rewrite this now that it's done).
+
+1. Get the best config for each DGP/training dataset/repetition.
+2. At each eligible grid point × training dataset × repetition (a grid point is
+   eligible if it's one of the grid points that all five DGPs were used in the
+   prestudy from) there are 5 data points (5 DGPs).
+   1. Count how often each config won on each of those 5 and compute the number
+      DGP pairs for which different configs are favoured and the number of total
+      pairs (which are 10 for 5 DGPs).
+   2. Look at what config won the most often and how often (as a rate) that
+      config won (mode frequency).
+3. Aggregate per algorithm (i.e. across the eligible grid point × training
+   dataset × repetition).
+   1. The total rate of DGP pairs with different bes configs (i.e. a big
+      pooling).
+   2. The median and IQR of the different winner rate (from Step 2.1).
+   3. The median and IQR of the mode frequencies (from Step 2.2).
+   4. A stability score which is made up of three numbers: The rates of (grid
+      points × training dataset × repetition) points with mode freqencies above
+      0.8, in (0.8, 0.6] and below 0.6 (corresponding to “mode config is
+      stable/borderline/unstable”).
+"""
+function best_config_changed_by_dgp(df)
+    return df_ = @chain df begin
+        # Very important as otherwise Kendall's τ etc. don't make sense.
+        @orderby $"params.idxconfig"
+        @groupby [
+            "params.algorithm",
+            "params.variant",
+            # Group by these.
+            "params.dgp.DX",
+            "params.dgp.K",
+            "params.dgp.rate_coverage_min",
+            "params.run.seedtrain",
+            "params.run.idx_rep",
+            # DO in the first pass group by these to get the best configs per
+            # DGP.
+            "params.dgp.sha_condset",
+            "params.dgp.seeddgp",
+        ]
+        @aside @assert all(combine(_, nrow).nrow .> 0)
+        @combine $"idxconfig.best" =
+            $"params.idxconfig"[argmin($"objective")]
+        # 2nd pass: Do not group by `sha_condset, seeddgp` now.
+        @groupby [
+            "params.algorithm",
+            "params.variant",
+            # Group by these.
+            "params.dgp.DX",
+            "params.dgp.K",
+            "params.dgp.rate_coverage_min",
+            "params.run.seedtrain",
+            "params.run.idx_rep",
+        ]
+        # DataFrameMeta's @astable makes it possible that
+        # intermediate results can be used within the same begin…end
+        # block.
+        @combine @astable begin
+            # Some runs may still be missing, let's be sure. Note that this does
+            # not do extensive checking (but only checks cases where at least
+            # one run exists), use checkprestudy.jl for more extensive checking.
+            $"nruns_actual" = length($"params.dgp.DX")
+            # Maximum number of pairwise comparisons.
+            $"npairs_total" = binomial.($"nruns_actual", 2)
+            # Count how often each config was the best.
+            $"counts_idxconfig_best" = countmap($"idxconfig.best")
+
+            # Pairs of Sobol' HPO runs at this grid point (and this
+            # seedtrain/idx_rep) that agree about the winning config.
+            $"npairs_same_winner" =
+                sum(binomial.(values($"counts_idxconfig_best"), 2))
+            $"npairs_different_winner" =
+                $"npairs_total" .- $"npairs_same_winner"
+            $"rate_different_winner" =
+                $"npairs_different_winner" ./ $"npairs_total"
+
+            # Let's compute the mode frequency (i.e. how often the
+            # most-often-the-best config was the best).
+            $"rate_mostwinning_wins" =
+                maximum(values($"counts_idxconfig_best")) / $"nruns_actual"
+        end
+
+        # Since the prestudy is inhomogenous (i.e. for each grid point, two of
+        # the DGPs are used for studying restart and dataset variance), filter
+        # for cases where there are actually 5 runs. This corresponds to this
+        # filter but is more robust (e.g. if runs are still missing, seeds are
+        # changed, …):
+        # @rsubset df_ $"params.run.seedtrain" == 100 &&
+        #              $"params.run.idx_rep" == 1 &&
+        #              $"params.dgp.rate_coverage_min" == 0.8
+        @rsubset $"nruns_actual" == 5
+
+        # So far, this was all per grid point but we actually want per
+        # algorithm. Ergo, summarize.
+        #
+        # Note that `@astable` is like Haskell's `rec` and allows access of
+        # just-created fields.
+        @by ["params.algorithm", "params.variant"] @astable begin
+            # A rough estimate of the probability that Sobol' HPO for this
+            # algorithm variant is run on two different DGPs at the same DGP
+            # grid point (with this many configs etc.), the two runs do not
+            # agree about the winner.
+            :rate_different_winner_pooled =
+                sum(:npairs_different_winner) / sum(:npairs_total)
+
+            # Since pooling hides heterogeneity across tasks, also note down
+            # these.
+            :median_rate_different_winner = median(:rate_different_winner)
+            :iqrl_rate_different_winner =
+                quantile(:rate_different_winner, 0.25)
+            :iqru_rate_different_winner =
+                quantile(:rate_different_winner, 0.75)
+
+            :median_rate_mostwinning_wins = median(:rate_mostwinning_wins)
+            :iqrl_rate_mostwinning_wins =
+                quantile(:rate_mostwinning_wins, 0.25)
+            :iqru_rate_mostwinning_wins =
+                quantile(:rate_mostwinning_wins, 0.75)
+
+            # Count how many of the 4 DGP groups may be considered stable or not
+            # for this algorithm.
+            :rate_stable =
+                count(>=(0.8), :rate_mostwinning_wins) /
+                length(:rate_mostwinning_wins)
+            :rate_borderline =
+                count(x -> 0.8 > x >= 0.6, :rate_mostwinning_wins) /
+                length(:rate_mostwinning_wins)
+            :rate_unstable =
+                count(<(0.6), :rate_mostwinning_wins) /
+                length(:rate_mostwinning_wins)
+        end
+    end
+end
+
+"""
+See docstring of `best_config_changed_by_dgp`.
+"""
+function table_plot_best_config_stability_dgp(df)
+    set_mytheme!()
+
+    dfrates = best_config_changed_by_dgp(df)
+
+    let dfrates_stacked =
+            stack(dfrates, [:rate_stable, :rate_borderline, :rate_unstable])
+        @rtransform! dfrates_stacked $"Stability" = replace(
+            :variable,
+            "rate_" => "",
+            "stable" => "Stable",
+            "borderline" => "Borderline",
+            "unstable" => "Unstable",
+        )
+        layers =
+            AOG.data(dfrates_stacked) *
+            mapping(
+                ("params.algorithm", "params.variant") =>
+                    ((a, v) -> "$a ($v)") => "Algorithm Variant",
+                :value => "Rate";
+                color=:Stability =>
+                    AOG.sorter(["Unstable", "Borderline", "Stable"]),
+                stack=:Stability =>
+                    AOG.sorter(reverse(["Unstable", "Borderline", "Stable"])),
+            ) *
+            visual(BarPlot)
+        fig = draw(layers; axis=(; xticklabelrotation=pi / 4))
+
+        fpath = savename(
+            dname_plots * "/BarPlotBestConfigStabilityGridPoint",
+            (;),
+            "pdf",
+        )
+        safesave(fpath, fig)
+        @info "Stored best config stability per grid point barplot in $fpath ."
+
+        display(fig)
+        println()
+    end
+
+    mapcols!(dfrates; cols=Not("params.algorithm", "params.variant")) do v
+        return round.(v .* 100; digits=1)
+    end
+    @info "Changes to the winning config due to different " *
+          "DGPs at the same grid point"
+
+    fpath =
+        savename(dname_plots * "/BestConfigStabilityGridPointLong", (;), "tex")
+    safesave(fpath, LaTeXTable(dfrates))
+    @info "Stored verbose DGP grid point stability estimates of best config " *
+          "in $fpath ."
+
+    @chain dfrates begin
+        @select! Not(r"^rate_tasks_.*")
+        @rename! begin
+            $"Algorithm" = $"params.algorithm"
+            $"Variant" = $"params.variant"
+        end
+        @select! begin
+            :Algorithm
+            :Variant
+            :rate_different_winner_pooled
+            :median_rate_different_winner
+            :iqrl_rate_different_winner
+            :iqru_rate_different_winner
+            :median_rate_mostwinning_wins
+            :iqrl_rate_mostwinning_wins
+            :iqru_rate_mostwinning_wins
+        end
+    end
+
+    fpath = savename(
+        dname_plots * "/BestConfigStabilityGridPoint",
+        (; changedbywhat),
+        "tex",
+    )
+    safesave(fpath, LaTeXTable(dfrates))
+    @info "Stored DGP grid point stability estimates of best config in $fpath ."
 
     println("dfrates:")
     println(dfrates)
