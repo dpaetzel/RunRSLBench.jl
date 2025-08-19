@@ -24,29 +24,120 @@ struct DTResult
     pymodel_pruned::PyObject
 end
 
-# Defines the XCSF struct, a clean! method and a keyword constructor.
-MMI.@mlj_model mutable struct DTRegressor <: MMI.Deterministic
-    # RNG.
-    rng::Union{AbstractRNG,Integer} = Random.GLOBAL_RNG
-    # TODO Add parameters
-    criterion::String = "squared_error"::(
-        _ in ("squared_error", "friedman_mse", "absolute_error", "poisson")
-    )
-    splitter::String = "best"::(_ in ("best", "random"))
-    max_depth::Union{Nothing,Int} = nothing::(isnothing(_) || _ >= 0)
-    min_samples_split::Union{Int,<:AbstractFloat} = 2::(_ >= 0)
-    min_samples_leaf::Union{Int,<:AbstractFloat} = 1::(_ >= 0)
-    min_weight_fraction_leaf::AbstractFloat = 0.0::(_ >= 0.0)
-    max_features::Union{Real,Nothing,String} = nothing::(
-        isnothing(_) || (_ isa Real && _ >= 0) || _ in ("sqrt", "log2")
-    )
-    max_leaf_nodes::Union{Nothing,Int} = nothing::(isnothing(_) || _ > 0)
-    # Not sure whether to restrict the domain of this HP.
-    min_impurity_decrease::AbstractFloat = 0.0
-    ccp_alpha::AbstractFloat = 0.0::(_ >= 0.0)
+mutable struct DTRegressor
+    rng::Union{AbstractRNG,Integer}
+    criterion::String
+    splitter::String
+    max_depth::Union{Nothing,Int}
+    min_samples_split::Union{Int,AbstractFloat}
+    min_samples_leaf::Union{Int,AbstractFloat}
+    min_weight_fraction_leaf::AbstractFloat
+    max_features::Union{Real,Nothing,String}
+    max_leaf_nodes::Union{Nothing,Int}
+    min_impurity_decrease::AbstractFloat
+    ccp_alpha::AbstractFloat
     # I don't use that.
     # monotonic_cst=None
-    ext_postprocess_medianize::Bool = false
+    ext_postprocess_medianize::Bool
+end
+
+DTRegressor() = DTRegressor(
+    Random.GLOBAL_RNG,
+    "squared_error",
+    "best",
+    nothing,
+    2,
+    1,
+    0.0,
+    nothing,
+    nothing,
+    0.0,
+    0.0,
+    false,
+)
+
+function clean!(model::DTRegressor)
+    warning = ""
+
+    if !(
+        model.criterion in
+        ("squared_error", "friedman_mse", "absolute_error", "poisson")
+    )
+        warning *=
+            "Need criterion ∈ (squared_error, friedman_mse, " *
+            "absolute_error, poisson). " *
+            "Resetting criterion=\"squared_error\". "
+        model.criterion = "squared_error"
+    end
+
+    if !(model.splitter in ("best", "random"))
+        warning *=
+            "Need splitter ∈ (best, random). " *
+            "Resetting splitter=\"best\". "
+        model.splitter = "best"
+    end
+
+    if !isnothing(model.max_depth) && model.max_depth < 0
+        warning *=
+            "Need max_depth ≥ 0 or nothing. " * "Resetting max_depth=nothing. "
+        model.max_depth = nothing
+    end
+
+    if model.min_samples_leaf < 0
+        warning *=
+            "Need min_samples_leaf ≥ 0. " * "Resetting min_samples_leaf=1. "
+        model.min_samples_leaf = 1
+    end
+
+    if model.min_samples_split < 2 * model.min_samples_leaf
+        warning *=
+            "Need min_samples_split ≥ 2 * min_samples_leaf. " *
+            "Resetting min_samples_split=2 * min_samples_leaf. "
+        model.min_samples_split = 2 * model.min_samples_leaf
+    end
+
+    if model.min_weight_fraction_leaf < 0.0
+        warning *=
+            "Need min_weight_fraction_leaf ≥ 0.0. " *
+            "Resetting min_weight_fraction_leaf=0.0. "
+        model.min_weight_fraction_leaf = 0.0
+    end
+
+    if !isnothing(model.max_features)
+        if model.max_features isa Real && model.max_features < 0
+            warning *=
+                "Need max_features ≥ 0, nothing, \"sqrt\", or \"log2\". " *
+                "Resetting max_features=nothing. "
+            model.max_features = nothing
+        elseif model.max_features isa String &&
+               !(model.max_features in ("sqrt", "log2"))
+            warning *=
+                "Need max_features ∈ (\"sqrt\", \"log2\") when String. " *
+                "Resetting max_features=nothing. "
+            model.max_features = nothing
+        end
+    end
+
+    if !isnothing(model.max_leaf_nodes) && model.max_leaf_nodes ≤ 0
+        warning *=
+            "Need max_leaf_nodes > 0 or nothing. " *
+            "Resetting max_leaf_nodes=nothing. "
+        model.max_leaf_nodes = nothing
+    end
+
+    if model.min_impurity_decrease < 0.0
+        warning *=
+            "Need min_impurity_decrease ≥ 0.0. " *
+            "Resetting min_impurity_decrease=0.0. "
+        model.min_impurity_decrease = 0.0
+    end
+
+    if model.ccp_alpha < 0.0
+        warning *= "Need ccp_alpha ≥ 0.0. " * "Resetting ccp_alpha=0.0. "
+        model.ccp_alpha = 0.0
+    end
+
+    return warning
 end
 
 # https://github.com/JuliaAI/DecisionTree.jl/blob/8d565b562887f081c5076496b610dbea4c56dca9/src/DecisionTree.jl#L158
@@ -63,10 +154,13 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
         pn => getproperty(model, pn) for
         pn in propertynames(model) if !(startswith(string(pn), "ext_"))
     ])
+
     # Random state gets special treatment.
     params = @delete params.rng
+
     # Pruning is done manually to keep the unpruned tree.
     params = @delete params.ccp_alpha
+
     pymodel_unpruned = PYDT(;
         # Since I'm not sure right now how RNGs interact from Julia to Python/C,
         # we'll simply use a seed here. This is the range of allowed NumPy
