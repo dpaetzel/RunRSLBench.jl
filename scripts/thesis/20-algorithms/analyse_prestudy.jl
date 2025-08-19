@@ -1638,11 +1638,7 @@ function table_plot_best_config_stability_dgp(df)
         end
     end
 
-    fpath = savename(
-        dname_plots * "/BestConfigStabilityGridPoint",
-        (; changedbywhat),
-        "tex",
-    )
+    fpath = savename(dname_plots * "/BestConfigStabilityGridPoint", (;), "tex")
     safesave(fpath, LaTeXTable(dfrates))
     @info "Stored DGP grid point stability estimates of best config in $fpath ."
 
