@@ -174,7 +174,7 @@ function _runprestudy(
             # (`prestudy_dgps()` writes it to that DataFrame). I think this
             # doesn't matter enough to care right now.
             study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
-            loghistory=false,
+            loghistory=true,
             profile,
             nomlflow,
         )
