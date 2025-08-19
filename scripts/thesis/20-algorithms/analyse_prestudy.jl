@@ -1315,7 +1315,7 @@ function plot_kendalls_w(df, overwhat)
                 :kendalls_w => xlabel;
                 color=("params.algorithm", "params.variant") =>
                     ((a, v) -> "$a ($v)"),
-                linestyle="params.algorithm",
+                linestyle="params.algorithm" => "Algorithm",
                 layout...,
             ) *
             visual(ECDFPlot)
