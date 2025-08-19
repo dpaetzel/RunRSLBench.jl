@@ -24,7 +24,7 @@ struct DTResult
     pymodel_pruned::PyObject
 end
 
-mutable struct DTRegressor
+mutable struct DTRegressor <: MMI.Deterministic
     rng::Union{AbstractRNG,Integer}
     criterion::String
     splitter::String
@@ -39,21 +39,37 @@ mutable struct DTRegressor
     # I don't use that.
     # monotonic_cst=None
     ext_postprocess_medianize::Bool
+    ext_rate_ccp_alpha::Union{Nothing,Real}
 end
 
-DTRegressor() = DTRegressor(
-    Random.GLOBAL_RNG,
-    "squared_error",
-    "best",
-    nothing,
-    2,
-    1,
-    0.0,
-    nothing,
-    nothing,
-    0.0,
-    0.0,
-    false,
+DTRegressor(;
+    rng=Random.GLOBAL_RNG,
+    criterion="squared_error",
+    splitter="best",
+    max_depth=nothing,
+    min_samples_split=2,
+    min_samples_leaf=1,
+    min_weight_fraction_leaf=0.0,
+    max_features=nothing,
+    max_leaf_nodes=nothing,
+    min_impurity_decrease=0.0,
+    ccp_alpha=0.0,
+    ext_postprocess_medianize=false,
+    ext_rate_ccp_alpha=nothing,
+) = DTRegressor(
+    rng,
+    criterion,
+    splitter,
+    max_depth,
+    min_samples_split,
+    min_samples_leaf,
+    min_weight_fraction_leaf,
+    max_features,
+    max_leaf_nodes,
+    min_impurity_decrease,
+    ccp_alpha,
+    ext_postprocess_medianize,
+    ext_rate_ccp_alpha,
 )
 
 function clean!(model::DTRegressor)
@@ -137,6 +153,14 @@ function clean!(model::DTRegressor)
         model.ccp_alpha = 0.0
     end
 
+    if !isnothing(model.ext_rate_ccp_alpha) &&
+       !(0 <= model.ext_rate_ccp_alpha <= 1)
+        warning *=
+            "Need ext_rate_ccp_alpha nothing or in [0, 1]. " *
+            "Resetting ext_rate_ccp_alpha=nothing. "
+        model.ext_rate_ccp_alpha = nothing
+    end
+
     return warning
 end
 
@@ -160,6 +184,30 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
 
     # Pruning is done manually to keep the unpruned tree.
     params = @delete params.ccp_alpha
+    ccp_alpha = model.ccp_alpha
+
+    if !isnothing(model.ext_rate_ccp_alpha)
+        # Build a DT with default (very permissive wrt growing) parameters.
+        pymodel_scout =
+            PYDT(; random_state=rand(mkrng(model.rng), 0:(2^32 - 1)))
+        path = pymodel_scout.cost_complexity_pruning_path(Matrix(X), y)
+        ccp_alphas, impurities = path["ccp_alphas"], path["impurities"]
+        # The returned `ccp_alphas` array is increasing; its last value is the
+        # `ccp_alpha` that collapses the tree to a single node. Use this as an
+        # upper bound for sensible `ccp_alpha` on this dataset.
+        #
+        # Protect against numerical issues.
+        if model.ext_rate_ccp_alpha >= 1.0
+            ccp_alpha = maximum(ccp_alphas) + 1.0
+        elseif model.ext_rate_ccp_alpha <= 0.0
+            ccp_alpha = 0.0
+        else
+            ccp_alpha =
+                minimum(ccp_alphas) +
+                model.ext_rate_ccp_alpha *
+                (maximum(ccp_alphas) - minimum(ccp_alphas))
+        end
+    end
 
     pymodel_unpruned = PYDT(;
         # Since I'm not sure right now how RNGs interact from Julia to Python/C,
@@ -168,12 +216,13 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
         random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
         params...,
     )
+
     pymodel_unpruned.fit(Xmat, y)
 
     # Copy and manually prune so that we can keep the unpruned tree.
     pymodel_pruned = deepcopy(pymodel_unpruned)
-    if model.ccp_alpha != 0
-        pymodel_pruned.ccp_alpha = model.ccp_alpha
+    if ccp_alpha != 0
+        pymodel_pruned.ccp_alpha = ccp_alpha
         pymodel_pruned._prune_tree()
     end
 
