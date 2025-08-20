@@ -57,6 +57,8 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
         info=(; K_min, K_max),
         # The actual hyperparameters.
         hps_vary=(;
+            # Note that the value of `min_samples_split` is post-hoc fixed to be
+            # at least `2 * min_samples_leaf`.
             # min_samples_split::Int = 2::(_ ≥ 0)
             min_samples_split=Int ∘ round ∘
                               mkscale_geo(2, min(round(Int, 0.05 * N), 50)),
@@ -72,12 +74,20 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
             # Do not include 0 here, always perform some during-growth
             # regularization.
             min_impurity_decrease=mkscale_geo(1.0f-6, 0.5f0),
-            # Pruning parameter. I checked a few trees using
-            # `fitresult.cost_complexity_pruning_path(Tables.matrix(X), y)` and
-            # values were typically rather low.
+            # Pruning parameter on a sane scale: Some configs should not be
+            # post-hoc pruned and others should not pruned too agreessively.
             #
-            # Include 0 here (corresponding to “don't prune”).
-            ccp_alpha=mkscale_geo(0.0f0, 0.3f0),
+            # This is a rate of `α_max`. Why not 1.0 as an upper bound? Because
+            # `α_max` is computed on a very non-restrictive reference tree and
+            # most other trees (different `min_samples_*` etc.) are in a very
+            # different (lower `ccp_alpha`) regime apparently (higher
+            # `ext_rate_ccp_alpha` would mean pruning to a stump too often (and
+            # I don't have configs to waste). `0.5·α_max` can be seen as a
+            # conservative buffer from pruning too much.
+            ext_rate_ccp_alpha=mkscale_mix([
+                0.25 => mkscale_const(0.0),
+                0.75 => mkscale_log(1e-10, 0.5),
+            ]),
         ),
     )
 end
