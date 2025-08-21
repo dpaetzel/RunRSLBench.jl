@@ -39,7 +39,17 @@ mutable struct DTRegressor <: MMI.Deterministic
     # I don't use that.
     # monotonic_cst=None
     ext_postprocess_medianize::Bool
+    # - `nothing` means “do not use this extension”
     ext_rate_ccp_alpha::Union{Nothing,Real}
+    # Values below 0 are hardcoded to set `min_impurity_decrease` to 0 (this
+    # special case is necessary to be able to disable min impurity decrease
+    # regularization via this option in HPO since the minimum).
+    #
+    # Otherwise, if `∈ [0, 1]`, interpret as a log-uniform quantile over the
+    # dataset-adaptive interval [τmin⁡,τmax⁡] (computed at fit time). This means
+    # that log(min_impurity_decrease) will be linear for linear
+    # ext_logq_min_impurity_decrease.
+    ext_logq_min_impurity_decrease::Union{Nothing,Real}
 end
 
 DTRegressor(;
@@ -56,6 +66,7 @@ DTRegressor(;
     ccp_alpha=0.0,
     ext_postprocess_medianize=false,
     ext_rate_ccp_alpha=nothing,
+    ext_logq_min_impurity_decrease=nothing,
 ) = DTRegressor(
     rng,
     criterion,
@@ -70,6 +81,7 @@ DTRegressor(;
     ccp_alpha,
     ext_postprocess_medianize,
     ext_rate_ccp_alpha,
+    ext_logq_min_impurity_decrease,
 )
 
 function clean!(model::DTRegressor)
@@ -161,6 +173,16 @@ function clean!(model::DTRegressor)
         model.ext_rate_ccp_alpha = nothing
     end
 
+    if !isnothing(model.ext_logq_min_impurity_decrease) &&
+       !(model.ext_logq_min_impurity_decrease <= 1)
+        warning *=
+            "Need ext_logq_min_impurity_decrease nothing or in [0, 1] or " *
+            "below 0 (the latter indicating to not use " *
+            "min impurity decrease regularization). " *
+            "Resetting ext_logq_min_impurity_decrease=nothing. "
+        model.ext_logq_min_impurity_decrease = nothing
+    end
+
     return warning
 end
 
@@ -169,6 +191,8 @@ mkrng(rng::Random.AbstractRNG) = rng
 mkrng(seed::T) where {T<:Integer} = Random.Xoshiro(seed)
 
 function MMI.fit(model::DTRegressor, verbosity, X, y)
+    report = (;)
+
     Xmat = Tables.matrix(X)
     N, DX = size(Xmat)
 
@@ -186,10 +210,24 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     params = @delete params.ccp_alpha
     ccp_alpha = model.ccp_alpha
 
-    if !isnothing(model.ext_rate_ccp_alpha)
-        # Build a DT with default (very permissive wrt growing) parameters.
+    # `min_impurity_decrease` is handled differently due to
+    # `ext_logq_min_impurity_decrease`.
+    params = @delete params.min_impurity_decrease
+    min_impurity_decrease = model.min_impurity_decrease
+
+    if !isnothing(model.ext_rate_ccp_alpha) || (
+        !isnothing(model.ext_logq_min_impurity_decrease) &&
+        # If ≤0 then disable min impurity decrease regularization via this
+        # option and ergo no reference DT is needed.
+        model.ext_logq_min_impurity_decrease >= 0
+    )
+        # Build a reference DT with default (very permissive wrt growing)
+        # parameters.
         pymodel_scout =
             PYDT(; random_state=rand(mkrng(model.rng), 0:(2^32 - 1)))
+    end
+
+    if !isnothing(model.ext_rate_ccp_alpha)
         path = pymodel_scout.cost_complexity_pruning_path(Matrix(X), y)
         ccp_alphas, impurities = path["ccp_alphas"], path["impurities"]
         # The returned `ccp_alphas` array is increasing; its last value is the
@@ -197,16 +235,132 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
         # upper bound for sensible `ccp_alpha` on this dataset.
         #
         # Protect against numerical issues.
-        if model.ext_rate_ccp_alpha >= 1.0
-            ccp_alpha = maximum(ccp_alphas) + 1.0
-        elseif model.ext_rate_ccp_alpha <= 0.0
+        if model.ext_rate_ccp_alpha <= 0.0
             ccp_alpha = 0.0
         else
-            ccp_alpha =
-                minimum(ccp_alphas) +
-                model.ext_rate_ccp_alpha *
-                (maximum(ccp_alphas) - minimum(ccp_alphas))
+            ccp_alpha = let lo = minimum(ccp_alphas), hi = maximum(ccp_alphas)
+                lo + model.ext_rate_ccp_alpha * (hi - lo)
+            end
         end
+
+        report = merge(report, (; ccp_alpha_actual=ccp_alpha))
+    end
+
+    """
+    For a split node,
+    ```
+    Δ(t) = (N_t/N_root)*(I_parent - (N_L/N_t)I_L - (N_R/N_t)I_R)
+    ```
+
+    See sklearn docs: https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeRegressor.html#:~:text=The%20weighted%20impurity%20decrease%20equation%20is%20the%20following,left_impurity)
+    """
+    @inline function _weighted_impurity_decrease(tree, node_id)
+        left, right = tree.children_left[node_id], tree.children_right[node_id]
+
+        # Account for the fact that Julia arrays count from 1 (and Python arrays
+        # are converted to Julia arrays by PyCall) and the indices stored in
+        # `tree.*` assume Python arrays.
+        left += 1
+        right += 1
+
+        if left == -1 || right == -1
+            # Not type-stable but probably does not matter here.
+            return nothing
+        end
+
+        wN = tree.weighted_n_node_samples
+        imp = tree.impurity
+        Nt, Nroot = wN[node_id], wN[1]
+
+        return (Nt / Nroot) * (
+            imp[node_id] - (wN[left] / Nt) * imp[left] -
+            (wN[right] / Nt) * imp[right]
+        )
+    end
+
+    if !isnothing(model.ext_logq_min_impurity_decrease) &&
+       model.ext_logq_min_impurity_decrease < 0
+        min_impurity_decrease = 0
+
+        report = merge(
+            report,
+            (; min_impurity_decrease_actual=min_impurity_decrease),
+        )
+    elseif !isnothing(model.ext_logq_min_impurity_decrease)
+        pymodel_scout.fit(Matrix(X), y)
+        t = pymodel_scout.tree_
+
+        # After fit, the root node’s impurity is:
+        impurity_root = t.impurity[begin]
+
+        # Compute two caps for `min_impurity_decrease`: An impurity-based cap
+        # and a gain-based cap.
+        #
+        # Impurity-based cap.
+        #
+        # With `c=0.01`, a depth-2 node (often `N_t/N ≈ 0.25`) needs ≈4% local
+        # impurity reduction to pass (probably still realistic?). Deeper nodes
+        # require *larger* local reductions. Increasing c makes trees more
+        # shallow.
+        #
+        # Probably some [0.005, 0.02] scale or something is OK for `c`.
+        c = 0.005
+        τimp = c * impurity_root
+
+        # Gain-based cap.
+        #
+        # Early Δ: root split and its children (if they themselves split)
+        Δ = []
+        idx_root = 1
+        Δ0 = _weighted_impurity_decrease(t, idx_root)
+        if !isnothing(Δ0)
+            push!(Δ, Δ0)
+            for child in
+                (t.children_left[idx_root], t.children_right[idx_root])
+
+                # Account for the fact that Julia arrays count from 1 (and Python arrays
+                # are converted to Julia arrays by PyCall) and the indices stored in
+                # `tree.*` assume Python arrays.
+                child += 1
+
+                Δchild = _weighted_impurity_decrease(t, child)
+                if !isnothing(Δchild)
+                    push!(Δ, Δchild)
+                end
+            end
+        end
+        τgain = if !isempty(Δ)
+            0.5 * median(Δ)
+        else
+            Inf
+        end
+
+        # Conservative upper bound: The minimum of the two caps (but never less
+        # than 0).
+        τmax = max(0.0, min(τimp, τgain))
+
+        # Nonzero lower bound.
+        eps_scale = 1e-12
+        τmin = max(eps_scale * max(1.0, abs(impurity_root)), floatmin(Float64))
+
+        # Guard: collapse if inverted (rare, very tiny τmax).
+        if τmax < τmin
+            τmin = τmax
+        end
+
+        min_impurity_decrease =
+            τmin * (τmax / τmin)^model.ext_logq_min_impurity_decrease
+
+        report = merge(
+            report,
+            (;
+                tau_imp=τimp,
+                tau_gain=τgain,
+                tau_max=τmax,
+                tau_min=τmin,
+                min_impurity_decrease_actual=min_impurity_decrease,
+            ),
+        )
     end
 
     pymodel_unpruned = PYDT(;
@@ -215,6 +369,10 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
         # legacy RNG seeds.
         random_state=rand(mkrng(model.rng), 0:(2^32 - 1)),
         params...,
+        # Since `min_impurity_decrease` was handled manually (to allow for
+        # `ext_logq_min_impurity_decrease` reparametrization), it is not part of
+        # `params`.
+        min_impurity_decrease,
     )
 
     pymodel_unpruned.fit(Xmat, y)
@@ -270,7 +428,8 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
 
     fitresult = DTResult(pymodel_unpruned, pymodel_pruned)
     cache = nothing
-    report = (;)
+    # Be careful with this, do not overwrite existing report accidentally (it is
+    # built incrementally)!
     # report = NamedTuple([Symbol(k) => v for (k, v) in model_.get_metrics()])
     # report = merge(report, (; n_iter=report.trials[end]))
 

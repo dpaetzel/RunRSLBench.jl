@@ -363,6 +363,15 @@ function runreps(
                     logmetric(mlf, mlfrun, "convscore", convscore)
                     @info "Logged convscore=$convscore."
 
+                    for name in propertynames(rprt)
+                        logmetric(
+                            mlf,
+                            mlfrun,
+                            "internal.$(string(name))",
+                            getproperty(rprt, name),
+                        )
+                    end
+
                     if loghistory
                         @info "Logging optimization history …"
                         hstry = history(fitresult, rprt, X, y, dgp)

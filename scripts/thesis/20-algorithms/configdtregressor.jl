@@ -66,14 +66,6 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
             min_samples_leaf=Int ∘ round ∘
                              mkscale_geo(1, min(round(Int, 0.05 * N), 50)),
             max_leaf_nodes=Int ∘ round ∘ mkscale_geo(K_min, K_max),
-            # The minimum amount of impurity a node has to have to possibly split
-            # it?
-            # min_impurity_decrease::Float64 = 0.0::(_ ≥ 0)
-            # 1.0f0 seemed too high still (visual/manual inspection).
-            #
-            # Do not include 0 here, always perform some during-growth
-            # regularization.
-            min_impurity_decrease=mkscale_geo(1.0f-6, 0.5f0),
             # Pruning parameter on a sane scale: Some configs should not be
             # post-hoc pruned and others should not pruned too agreessively.
             #
@@ -87,6 +79,14 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
             ext_rate_ccp_alpha=mkscale_mix([
                 0.25 => mkscale_const(0.0),
                 0.75 => mkscale_log(1e-10, 0.5),
+            ]),
+            # Minimum impurity decrease–based regularization on a sane scale. In
+            # 50% of cases, do not regularize like this at all (it can really
+            # restrict growth). The other 50% of the time, regularize but
+            # heavily bias this towards 0.
+            ext_rate_min_impurity_decrease=mkscale_mix([
+                0.5 => mkscale_const(-1.0),
+                0.5 => mkscale_minmax(0.0, 1.0),
             ]),
         ),
     )
