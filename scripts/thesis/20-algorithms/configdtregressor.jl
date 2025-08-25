@@ -84,7 +84,7 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
             # 50% of cases, do not regularize like this at all (it can really
             # restrict growth). The other 50% of the time, regularize but
             # heavily bias this towards 0.
-            ext_rate_min_impurity_decrease=mkscale_mix([
+            ext_logq_min_impurity_decrease=mkscale_mix([
                 0.5 => mkscale_const(-1.0),
                 0.5 => mkscale_minmax(0.0, 1.0),
             ]),
