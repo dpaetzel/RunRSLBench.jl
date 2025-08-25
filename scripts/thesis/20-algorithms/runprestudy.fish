@@ -9,8 +9,10 @@ set -l cmd_setup 'nix develop --impure --command julia --project=. --eval "using
 set -l jids_setup
 for node in $nodes
     set jid (sbatch \
+        --partition=cpu-prio \
         --nodelist=$node \
         --cpus-per-task=2 \
+        --output="output/setup-%A_%a.txt" \
         --mem-per-cpu=2G \
         --time=00:20:00 \
         --job-name=setup-"$node" \
