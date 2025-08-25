@@ -341,7 +341,24 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
 
         # Nonzero lower bound.
         eps_scale = 1e-12
-        τmin = max(eps_scale * max(1.0, abs(impurity_root)), floatmin(Float64))
+        # Maximum ratio between τmax and τmin so that τmin is not too
+        # small. After all, if you want to get 0 for min_impurity_decrease, then
+        # you should set ext_logq_min_impurity_decrease<0. If rmax is too large
+        # (or Inf, which corresponds to not being used at all), then it may be
+        # that very many values of `min_impurity_decrease` are actually very
+        # close to/effectively 0. The median (i.e. what `min_impurity_decrease`
+        # value `ext_logq_min_impurity_decrease=0.5` is mapped to) is `sqrt(τmin
+        # * τmax)` and hence if `τmin = τmax / rmax` then `τmax / sqrt(rmax)`.
+        #
+        # Median is `τmax / sqrt(rmax) = τmax / 100`.
+        rmax = 10^4
+        τmin = max(
+            τmax / rmax,
+            # Look at root impurity as well just in case.
+            eps_scale * max(1.0, abs(impurity_root)),
+            # Never go to or below 0.
+            floatmin(Float64),
+        )
 
         # Guard: collapse if inverted (rare, very tiny τmax).
         if τmax < τmin
