@@ -85,7 +85,7 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
             # Smaller beta values mean more updates are necessary until lomos
             # are sensible (i.e. until bias has decayed). Higher beta values
             # means lomos jump around more (i.e. higher variance).
-            beta=mkscale_geo(1e-3, 0.2),
+            beta=mkscale_log(1e-4, 0.2),
             # Typical is something like theta_sub≈100. For beta=0.1 this means
             # that factor_theta_sub=10. The number of updates required for
             # the bias of the estimates to be low depends on the learning rate β
@@ -105,7 +105,7 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
             factor_theta_sub=mkscale_minmax(3.0, 13.0),
             # This is chosen much more conservative than factor_theta_sub (both
             # of them are factors of 1/β).
-            fastprune_threshold_factor=mkscale_minmax(1.0, 5.0),
+            fastprune_threshold_factor=mkscale_minmax(1.0, 10.0),
             # urbanowicz2017
             nu=mkscale_minmax(1.0, 10.0),
             # Note that the actual maximum spread possible is 0.6 since XCSF's
