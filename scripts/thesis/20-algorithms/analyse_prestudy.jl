@@ -1590,11 +1590,13 @@ function analyse_hplandscape(df)
                             :edgescores_median_max_theo =
                                 edgescores_median_max_theo
 
-                            # Compute ranks for all configs wrt to the current param.
-                            :perm = sortperm(sdf[:, :param])
-                            :ranks = (1:nconfs)[:perm]
+                            # Compute ranks for all configs wrt to the current
+                            # param (`:param` is macro-ed to the param value in
+                            # the current row in `dfout`).
+                            :ranks = ordinalrank(sdf[:, :param])
 
-                            # Compute edge scores of those ranks.
+                            # Compute edge scores of the ranks (of the current
+                            # param) of the top configs (top wrt objective).
                             :ranks_top025 = :ranks[idxs_top025]
                             :edgescores_all =
                                 edgescore.(:ranks_top025, nconfs)
@@ -1604,18 +1606,41 @@ function analyse_hplandscape(df)
                             :edgescores_median = median(:edgescores_all)
                             :edgescores_min = minimum(:edgescores_all)
 
-                            # Compute Spearman correlation/edge rank sentinel.
-                            :corspearmans =
-                                corspearman(:ranks, sdf.objective_mean)
+                            # Compute Spearman's correlation between the current param
+                            # (`:param` is macro-ed to the param value in the
+                            # current row in `dfout`) and the objective.
+                            :corspearmans = corspearman(
+                                parse.(
+                                    Float64,
+                                    disallowmissing(sdf[:, :param]),
+                                ),
+                                sdf.objective_mean,
+                            )
 
-                            :lboundsentinelfires =
-                                :corspearmans <= -thresh_spearman &&
+                            :lboundhugged =
                                 any(rankslow .∈ Ref(:ranks_top025))
-                            :uboundsentinelfires =
-                                :corspearmans >= thresh_spearman &&
+                            :uboundhugged =
                                 any(rankshigh .∈ Ref(:ranks_top025))
+
+                            # Lowest rank is given to the lowest value:
+                            # `ordinalrank(1:10) == 1:10`.
+                            #
+                            # If Spearman's is positive, then objective
+                            # increases as :param increases. Since lower
+                            # objective values are better, we have to check
+                            # whether there is edge hugging at the low end.
+                            :lboundsentinelfires =
+                                :corspearmans >= thresh_spearman &&
+                                :lboundhugged
+                            # If Spearman's is negative, then objective
+                            # decreases as :param increases. Since lower
+                            # objective values are better, we have to check
+                            # whether there is edge hugging at the high end.
+                            :uboundsentinelfires =
+                                :corspearmans <= -thresh_spearman &&
+                                :uboundhugged
                         end
-                        @select Not(:perm, :ranks)
+                        @select Not(:ranks)
                     end
 
                     return dfout
@@ -1628,14 +1653,16 @@ function analyse_hplandscape(df)
 
                 # Create labels for plotting.
                 @rtransform :fires =
+                # TODO Rename these, they are not measuring whether at the end
+                # but at the end AND Spearman's.
                     if :lboundsentinelfires && :uboundsentinelfires
-                        "Both Range Ends"
+                        "Both"
                     elseif :lboundsentinelfires
-                        "Lower Range End"
+                        "Lower Bound"
                     elseif :uboundsentinelfires
-                        "Upper Range End"
+                        "Upper Bound"
                     else
-                        "Neither Range End"
+                        "Neither"
                     end
                 # TODO Use this to signal possible problems
                 @rtransform :islow_edgescores_mean =
@@ -1695,6 +1722,56 @@ function analyse_hplandscape(df)
                 display(fig)
                 println()
             end
+
+            layers =
+                data(@chain dfhprangecheck begin
+                    # Ugh, hardcoding 4 here is super ugly but whatev.
+                    @rtransform :idx_ranks_top025 = 1:4
+                    flatten([:ranks_top025, :idx_ranks_top025])
+                end) *
+                mapping(
+                    :rank_edgescores_mean,
+                    :ranks_top025;
+                    color=:idx_ranks_top025,
+                    layout=:param => (
+                        x -> LaTeXString(
+                            Plots.pretty(
+                                Symbol(replace(x, r"^params.alg." => "")),
+                            ),
+                        )
+                    ),
+                ) *
+                visual(Scatter) +
+                (mapping(1 => "Min Rank") + mapping(16 => "Max Rank")) *
+                visual(HLines; color=:grey)
+            fig = draw(
+                layers;
+                axis=(;
+                    xticklabelrotation=pi / 4,
+                    xticksvisible=false,
+                    xticklabelsvisible=false,
+                    ylabel="Config Rank",
+                    xlabel="DGP (sorted by Mean Edge Score)",
+                ),
+                figure=(; size=(450, 600)),
+                # legend=(; show=false),
+                legend=(
+                    position=:top,
+                    titleposition=:left,
+                    framevisible=true,
+                    padding=5,
+                ),
+            )
+            display(fig)
+            println()
+
+            fpath = savename(
+                dname_plots * "/ScatterPlotTopConfigParamRanks",
+                (; alg, variant),
+                "pdf",
+            )
+            safesave(fpath, fig)
+            @info "Stored $alg $variant top config param ranks in $fpath ."
 
             layers =
                 data(dfhprangecheck) * (
@@ -1792,11 +1869,11 @@ function analyse_hplandscape(df)
                         dodge_x=:rank_edgescores_mean => nonnumeric,
                         color=:fires =>
                             sorter([
-                                "Neither Range End",
-                                "Lower Range End",
-                                "Upper Range End",
-                                "Both Range Ends",
-                            ]) => "Top Performers at",
+                                "Neither",
+                                "Lower Bound",
+                                "Upper Bound",
+                                "Both",
+                            ]) => "Which sentinels fire?",
                     ) *
                     visual(BarPlot) *
                     mapping(;)
