@@ -116,6 +116,10 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
 
     # Analyses.
 
+    if confirm("Analyse HP ranges for being reasonable?")
+        analyse_hplandscape(df)
+    end
+
     if confirm("Analyse HPO stability if different dataset/another restart?")
         # Investigate how important restarts are for HPO. See [[Do I need to restart
         # for same dataset?]] and the docstrings of these steps.
@@ -1423,6 +1427,411 @@ function table_plot_best_config_stability(df, changedbywhat)
     println("dfrates:")
     println(dfrates)
     println()
+
+    return nothing
+end
+
+function hpvarynames(alg, variant)
+    return collect(
+        propertynames(hpsvary(modeltype(alg), variant, (;), 1, 1).hps_vary),
+    )
+end
+
+"""
+Compute for a rank the distance (in ranks) to the closest minimum/maximum ranks
+and then normalize to [0, 1] where 1 means “rank is exactly in the centre” (only
+achievable for odd `n`) and 0 means “rank is at an edge”.
+
+If top performers were unrelated to the parameter, the expected value of this is
+about 0.47:
+```
+julia> mean([edgescore(r, 16) for r in sample(1:16, 100000)])
+0.4650026666666668
+````
+"""
+@inline function edgescore(rank, n)
+    Δedge = min(rank - 1, n - rank)
+    # Normalize to [0, 1]. 1 means dead centre, 0 means at an edge.
+    return Δedge * 2 / (n - 1)
+end
+
+"""
+Return start and end of the central `k` indices of a collection of length `n`.
+
+For some combinations of `k` and `n` odd or even, then is one more index on the
+upper side of the central `k` ones. (Does not matter in the present code because
+where this is used, there is symmetry.)
+"""
+@inline function centralidxs(n, k)
+    # There are `n - k` indices on either side of the center.
+    lo = floor(Int, (n - k) / 2) + 1
+    hi = lo + k - 1
+    return lo, hi
+end
+
+function analyse_hplandscape(df)
+    set_mytheme!()
+
+    for alg in unique(df.var"params.algorithm")
+        df_ = @rsubset df $"params.algorithm" == alg
+        for variant in unique(df_.var"params.variant")
+            @show alg variant
+
+            hps = hpvarynames(alg, variant)
+            hps = "params.alg." .* string.(hps)
+            hps_ = intersect(string.(propertynames(df)), hps)
+            if union(hps, hps_) != hps_
+                @warn "Some hyperparameters, $(setdiff(hps, hps_)), are " *
+                      "not in MLflow but in hpvarynames!"
+            end
+            hps = hps_
+
+            dfhps = @chain df begin
+                @rsubset $"params.algorithm" == alg
+                @rsubset $"params.variant" == variant
+                @aside @warn "Since prelim data looks like that's OK, " *
+                             "only considering the first dataset here!"
+                @rsubset $"params.run.seedtrain" == 100
+                # Summarize objective values across reps by *not* grouping by
+                # `"params.run.idx_rep"`.
+                @groupby Cols([
+                    "params.dgp.DX",
+                    "params.dgp.K",
+                    "params.dgp.rate_coverage_min",
+                    "params.dgp.sha_condset",
+                    "params.dgp.seeddgp",
+                    "idx_dgp",
+                    "params.idxconfig",
+                    hps...,
+                ])
+                @combine begin
+                    :objective_mean = mean(:objective)
+                    :objective_median = median(:objective)
+                end
+            end
+
+            dfhprangecheck = @chain dfhps begin
+                @groupby [
+                    "params.dgp.DX",
+                    "params.dgp.K",
+                    "params.dgp.rate_coverage_min",
+                    "params.dgp.sha_condset",
+                    "params.dgp.seeddgp",
+                    "idx_dgp",
+                ]
+                # Get the top 25% of configs.
+                combine(_) do sdf
+                    nconfs = length(sdf.objective_mean)
+                    nbest = ceil(Int, 0.25 * nconfs)
+
+                    # Compute a rank for each config.
+                    # perm = sortperm(sdf.objective_mean; rev=true)
+                    # ranks = (1:nconfs)[perm]
+
+                    # Compute indices of the top configs.
+                    idxs_top025 = sortperm(
+                        sdf.objective_mean;
+                        alg=PartialQuickSort(1:nbest),
+                    )[1:nbest]
+
+                    # For reference, some best and worst cases.
+                    if isodd(nbest)
+                        error(
+                            "not 100% sure whether this code works for odd nbest",
+                        )
+                    end
+                    # First worst case is if the top configs are kinda equally split at
+                    # the lower and upper bounds.
+                    worstcase1 = [
+                        (1:(nbest / 2))...,
+                        ((nconfs - (nbest / 2) + 1):nconfs)...,
+                    ]
+                    # Second worst case is if the top configs are all at the lower (or
+                    # upper, this is symmetric) bound.
+                    worstcase2 = 1:nbest
+                    edgescores_mean_min_theo1 =
+                        mean(edgescore.(worstcase1, nconfs))
+                    edgescores_mean_min_theo2 =
+                        mean(edgescore.(worstcase2, nconfs))
+                    edgescores_median_min_theo1 =
+                        median(edgescore.(worstcase1, nconfs))
+                    edgescores_median_min_theo2 =
+                        median(edgescore.(worstcase2, nconfs))
+
+                    # Best case is if the top configs are as central as they get.
+                    bestcase =
+                        let (lopt, uopt) = centralidxs(nconfs, nbest)
+                            lopt:uopt
+                        end
+                    edgescores_mean_max_theo =
+                        mean(edgescore.(bestcase, nconfs))
+                    edgescores_median_max_theo =
+                        median(edgescore.(bestcase, nconfs))
+
+                    # Compute a simple correlation and edge rank sentinel for each parameter
+                    ncheck = 2
+                    rankslow, rankshigh =
+                        1:ncheck, ((nconfs - ncheck + 1):nconfs)
+                    thresh_spearman = 0.4
+
+                    dfout = @chain DataFrame(; param=hps) begin
+                        @rtransform @astable begin
+                            :edgescores_mean_min_theo1 =
+                                edgescores_mean_min_theo1
+                            :edgescores_mean_min_theo2 =
+                                edgescores_mean_min_theo2
+                            :edgescores_mean_max_theo =
+                                edgescores_mean_max_theo
+
+                            :edgescores_median_min_theo1 =
+                                edgescores_median_min_theo1
+                            :edgescores_median_min_theo2 =
+                                edgescores_median_min_theo2
+                            :edgescores_median_max_theo =
+                                edgescores_median_max_theo
+
+                            # Compute ranks for all configs wrt to the current param.
+                            :perm = sortperm(sdf[:, :param])
+                            :ranks = (1:nconfs)[:perm]
+
+                            # Compute edge scores of those ranks.
+                            :ranks_top025 = :ranks[idxs_top025]
+                            :edgescores_all =
+                                edgescore.(:ranks_top025, nconfs)
+
+                            # Summarize edge scores.
+                            :edgescores_mean = mean(:edgescores_all)
+                            :edgescores_median = median(:edgescores_all)
+                            :edgescores_min = minimum(:edgescores_all)
+
+                            # Compute Spearman correlation/edge rank sentinel.
+                            :corspearmans =
+                                corspearman(:ranks, sdf.objective_mean)
+
+                            :lboundsentinelfires =
+                                :corspearmans <= -thresh_spearman &&
+                                any(rankslow .∈ Ref(:ranks_top025))
+                            :uboundsentinelfires =
+                                :corspearmans >= thresh_spearman &&
+                                any(rankshigh .∈ Ref(:ranks_top025))
+                        end
+                        @select Not(:perm, :ranks)
+                    end
+
+                    return dfout
+                end
+
+                # This allows to order below barplots by edge scores.
+                @groupby [:param]
+                @transform :rank_edgescores_mean =
+                    ordinalrank(:edgescores_mean)
+
+                # Create labels for plotting.
+                @rtransform :fires =
+                    if :lboundsentinelfires && :uboundsentinelfires
+                        "Both Range Ends"
+                    elseif :lboundsentinelfires
+                        "Lower Range End"
+                    elseif :uboundsentinelfires
+                        "Upper Range End"
+                    else
+                        "Neither Range End"
+                    end
+                # TODO Use this to signal possible problems
+                @rtransform :islow_edgescores_mean =
+                    :edgescores_mean <= 0.3
+            end
+
+            if confirm("Plot mean edge scores per grid point?")
+                layers =
+                    mapping(;
+                        row=(
+                            "params.dgp.DX",
+                            "params.dgp.K",
+                            "params.dgp.rate_coverage_min",
+                        ) => (
+                            (DX, K, rcm) -> LaTeXString(
+                                "$(prettyval(:DX)(DX)), $(prettyval(:K)(K)), " *
+                                "$(prettyval(:rate_coverage_min)(rcm))",
+                            )
+                        ),
+                        # col="params.dgp.DX" => AOG.nonnumeric,
+                        # row="params.dgp.K" => AOG.nonnumeric,
+                    ) *
+                    data(@chain dfhprangecheck begin
+                        # @rsubset $"params.dgp.rate_coverage_min" == 0.8
+                    end) *
+                    (
+                        (
+                            mapping(
+                                "param" =>
+                                    presorted ∘
+                                    (x -> replace(x, r"^params.alg." => "")),
+                            ) *
+                            mapping(
+                                "edgescores_mean";
+                                color=:idx_dgp => nonnumeric,
+                            ) *
+                            visual(BarPlot) *
+                            mapping(; dodge_x=:idx_dgp => nonnumeric)
+                        ) + (
+                            mapping("edgescores_mean_min_theo1") *
+                            visual(HLines; color=:grey) +
+                            mapping("edgescores_mean_min_theo2") *
+                            visual(HLines; color=:grey) +
+                            mapping("edgescores_mean_max_theo") *
+                            visual(HLines; color=:grey)
+                        )
+                    )
+                fig = draw(
+                    layers;
+                    axis=(;
+                        xticklabelrotation=pi / 4,
+                        ylabel="Edge Score (Mean over …)",
+                    ),
+                    figure=(; size=(450, 600)),
+                    legend=(; show=false),
+                )
+                display(fig)
+                println()
+            end
+
+            layers =
+                data(dfhprangecheck) * (
+                    mapping(
+                        :rank_edgescores_mean => "DGP (sorted by Mean Edge Score)",
+                        :edgescores_mean => "Edge Score (Mean over Top Configs)";
+                        layout=:param => (
+                            x -> LaTeXString(
+                                Plots.pretty(
+                                    Symbol(replace(x, r"^params.alg." => "")),
+                                ),
+                            )
+                        ),
+                        dodge_x=:rank_edgescores_mean => nonnumeric,
+                    ) *
+                    visual(BarPlot) *
+                    mapping(;)
+                ) +
+                data(
+                    @chain dfhprangecheck begin
+                        @by [:param] begin
+                            :edgescores_mean_min_theo1 =
+                                (only ∘ unique)(:edgescores_mean_min_theo1)
+                            :edgescores_mean_min_theo2 =
+                                (only ∘ unique)(:edgescores_mean_min_theo2)
+                            :edgescores_mean_max_theo =
+                                (only ∘ unique)(:edgescores_mean_max_theo)
+                        end
+                    end
+                ) *
+                visual(HLines) *
+                (
+                    mapping(
+                        :edgescores_mean_min_theo1 => "Worst Case: Split";
+                        color=direct("Worst Case: Split"),
+                    ) +
+                    mapping(
+                        :edgescores_mean_min_theo2 => "Worst Case: One Edge";
+                        color=direct("Worst Case: One Edge"),
+                    ) +
+                    mapping(
+                        :edgescores_mean_max_theo => "Best Case: Central";
+                        color=direct("Best Case: Central"),
+                    )
+                )
+            fig = draw(
+                layers;
+                axis=(;
+                    xticklabelrotation=pi / 4,
+                    xticksvisible=false,
+                    xticklabelsvisible=false,
+                    yautolimitmargin=(0, 0.05),
+                    ylabel="Edge Score (Mean over Top Configs)",
+                ),
+                figure=(; size=(450, 600)),
+                # legend=(; show=false),
+                legend=(
+                    position=:top,
+                    titleposition=:left,
+                    framevisible=true,
+                    padding=5,
+                ),
+            )
+            display(fig)
+            println()
+
+            fpath = savename(
+                dname_plots * "/BarPlotMeanEdgeScores",
+                (; alg, variant),
+                "pdf",
+            )
+            safesave(fpath, fig)
+            @info "Stored $alg $variant top config mean edge scores in $fpath ."
+
+            layers =
+                data(
+                    dfhprangecheck,
+                    # @chain dfhprangecheck begin
+                    #     # @rsubset $"params.dgp.rate_coverage_min" == 0.8
+                    #     @groupby [:param]
+                    #     @transform :rank_corspearmans =
+                    #         ordinalrank(:corspearmans)
+                    # end
+                ) * (
+                    mapping(
+                        :rank_edgescores_mean => "DGP (sorted by Mean Edge Score)",
+                        :corspearmans => "Spearman's Rank Correlation Coefficient";
+                        layout=:param => (
+                            x -> LaTeXString(
+                                Plots.pretty(
+                                    Symbol(replace(x, r"^params.alg." => "")),
+                                ),
+                            )
+                        ),
+                        dodge_x=:rank_edgescores_mean => nonnumeric,
+                        color=:fires =>
+                            sorter([
+                                "Neither Range End",
+                                "Lower Range End",
+                                "Upper Range End",
+                                "Both Range Ends",
+                            ]) => "Top Performers at",
+                    ) *
+                    visual(BarPlot) *
+                    mapping(;)
+                )
+            fig = draw(
+                layers;
+                axis=(;
+                    xticklabelrotation=pi / 4,
+                    xticksvisible=false,
+                    xticklabelsvisible=false,
+                    yautolimitmargin=(0.05, 0.05),
+                ),
+                figure=(; size=(450, 600)),
+                # legend=(; show=false),
+                legend=(
+                    nbanks=2,
+                    position=:top,
+                    titleposition=:left,
+                    framevisible=true,
+                    padding=5,
+                ),
+            )
+            display(fig)
+            println()
+
+            fpath = savename(
+                dname_plots * "/BarPlotCorSpearmanAndSentinels",
+                (; alg, variant),
+                "pdf",
+            )
+            safesave(fpath, fig)
+            @info "Stored $alg $variant top config Spearman's correlation " *
+                  "and sentinels in $fpath ."
+        end
+    end
 
     return nothing
 end

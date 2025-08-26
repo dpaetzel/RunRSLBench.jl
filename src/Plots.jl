@@ -27,6 +27,24 @@ prettydict = Dict(
     :volume_mean => raw"\overline{V}",
     :rate_coverage => raw"r_{\text{cov}}",
     :spread_d => raw"\sigma_{d}",
+    # XCSF parameters.
+    :nu => raw"\nu",
+    :e0 => raw"\epsilon_0",
+    :beta => raw"\beta",
+    :factor_theta_sub => raw"c_{\theta_\text{sub}}",
+    :condition_spread_min => raw"s_{0}",
+    :fastprune_threshold_factor => raw"c_{\text{prune}}",
+    # DT parameters.
+    :min_samples_leaf => raw"n_\text{min samples leaf}",
+    :min_samples_split => raw"n_\text{min samples split}",
+    :max_leaf_nodes => raw"n_\text{max leaves}",
+    :ext_rate_ccp_alpha => raw"r_\text{ccp \alpha}",
+    :ext_logq_min_impurity_decrease => raw"q_\text{min impurity decrease}",
+    # MGA parameters.
+    :init_rate_coverage_min => raw"r_\text{min cov}",
+    :mutate_rate_mut => raw"p_\mu",
+    :mutate_rate_std => raw"\sigma_\mu",
+    :recomb_rate => raw"p_\text{X}",
 )
 pretty(var) = L"%$(prettydict[var])"
 prettyval(var, val) = L"%$(prettydict[var]) = %$val"
