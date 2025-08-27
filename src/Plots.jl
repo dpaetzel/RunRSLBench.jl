@@ -4,8 +4,14 @@ using CairoMakie
 
 using RunRSLBench.Experiments
 
-export args_poly_condset,
-    pretty, prettydict, prettyval, gridindices, set_mytheme!, plotvsdgp
+export add_dgpidx!,
+    args_poly_condset,
+    pretty,
+    prettydict,
+    prettyval,
+    gridindices,
+    set_mytheme!,
+    plotvsdgp
 
 args_poly_condset = (;
     color=:transparent,
@@ -371,6 +377,66 @@ function gridit(
             padding=(-10, 0, 0, 0),
         )
     end
+end
+
+"""
+Add indices for the DGPs per `K` to be able to grid the plots properly (i.e. for
+each combination of `DX`, `K` and `rate_coverage_min`, add an index that counts
+DGPs from 1 to some number).
+"""
+function add_dgpidx!(df)
+    seedmaps = @chain df begin
+        @groupby ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"]
+        combine(_) do sdf
+            # `unique` keeps the order so that the result is still sorted wrt
+            # `rate_overlap`.
+            uiae = unique(
+                sort(sdf, "params.dgp.rate_overlap")[
+                    :,
+                    "params.dgp.sha_condset",
+                ],
+            )
+            return (; seedmap=Dict(uiae .=> 1:length(uiae)))
+        end
+    end
+    seedmaps = Dict(
+        (
+            seedmaps.var"params.dgp.DX" .=>
+                seedmaps.var"params.dgp.rate_coverage_min" .=>
+                    seedmaps.var"params.dgp.K"
+        ) .=> seedmaps.seedmap,
+    )
+    @rtransform! df :idx_dgp =
+        seedmaps[($"params.dgp.DX" => $"params.dgp.rate_coverage_min" => $"params.dgp.K")][$"params.dgp.sha_condset"]
+    # Sanity check: For each `sha_condset`, the `idx_dgp` should always be the
+    # same. Note that this does not check whether `idx_dgp` differs between
+    # different `sha_condset` for the same `K`. This is checked by the below
+    # more extensive sanity check which is rather expensive to compute.
+    @chain df begin
+        @groupby ["params.dgp.sha_condset", "idx_dgp"]
+        combine(_) do sdf
+            @assert length(unique(sdf.idx_dgp)) == 1
+        end
+    end
+    if false
+        # More extensive sanity check but it takes too long to run each time
+        # since `sdf` is tens of thousands long.
+        @chain df begin
+            @groupby ["params.dgp.K"]
+            combine(_) do sdf
+                println(nrow(sdf))
+                for (row1, row2) in combinations(eachrow(sdf), 2)
+                    if row1.var"params.dgp.sha_condset" !=
+                       row2.var"params.dgp.sha_condset"
+                        @assert row1.var"idx_dgp" != row2.var"idx_dgp"
+                    else
+                        @assert row1.var"idx_dgp" == row2.var"idx_dgp"
+                    end
+                end
+            end
+        end
+    end
+    return df
 end
 
 end # module Plots
