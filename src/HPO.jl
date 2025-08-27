@@ -4,7 +4,7 @@ using StatsBase
 
 using ..Experiments
 
-export objbox
+export addhpoobj!, objbox
 
 struct ObjBox{T<:Real}
     lmae::T
@@ -122,6 +122,82 @@ function objective(dgpmeta, seedtrain)
         return (obj, mae_scaled, Kp1_scaled)
     end
     return _objective, obj_max
+end
+
+function addhpoobj!(df)
+    # Add a column for the mean over the holdouts and check whether that mean is
+    # always over 2 values (1 train, 2 holdouts in the prestudy).
+    #
+    # Check whether the metrics.absolute_error.mean.* field for the seed used in
+    # training is missing as expected.
+    for row in eachrow(df)
+        seedtrain = row.var"params.run.seedtrain"
+        @assert ismissing(row["metrics.absolute_error.mean.$seedtrain"])
+    end
+    # Since the metrics.absolute_error.mean.* is missing (previous check), we
+    # can simply (ab-)use skipmissing to get the sum over the holdout datasets.
+    @rtransform! df $"metrics.absolute_error.mean.holdout_mean" = mean(
+        skipmissing((values(
+            AsTable(Cols(r"^metrics\.absolute_error\.mean\..*$")),
+        ))),
+    )
+
+    # Add HPO objectives.
+    df = @chain df begin
+        @groupby Cols(r"^params\.dgp\..*", "params.run.seedtrain")
+        combine(_) do sdf
+            seedtrain = only(unique(sdf.var"params.run.seedtrain"))
+            return _addhpoobj!(sdf; seedtrain)
+        end
+
+        # Not sure where the missing in the type comes from (probably from doing
+        # stuff with SubDataFrames).
+        @transform! begin
+            $"objective" = disallowmissing($"objective")
+            $"metrics.absolute_error.mean.holdout_mean.scaled" =
+                disallowmissing(
+                    $"metrics.absolute_error.mean.holdout_mean.scaled",
+                )
+            $"metrics.nrules_incldefault.scaled" =
+                disallowmissing($"metrics.nrules_incldefault.scaled")
+        end
+    end
+end
+
+function _addhpoobj!(sdf; seedtrain)
+    dgpmeta = @chain sdf begin
+        @select Cols(r"^params\.dgp\..*")
+        rename(_) do x
+            return x[12:end]
+        end
+        # Check whether the DataFrame really only contains data about a single
+        # DGP (and whether it's thus really OK to only take the first row).
+        @aside @assert all(length.(unique.(eachcol(_))) .== 1)
+        first
+    end
+
+    _fobj, obj_max = HPO.objective(dgpmeta, seedtrain)
+
+    # Rename the fields returned by _fobj to follow the convention.
+    function fobj(mae, Kp1)
+        (obj, mae_scaled, Kp1_scaled) = _fobj(mae, Kp1)
+        return (;
+            objective=obj,
+            var"metrics.absolute_error.mean.holdout_mean.scaled"=mae_scaled,
+            var"metrics.nrules_incldefault.scaled"=Kp1_scaled,
+        )
+    end
+
+    # May be helpful to have this available (e.g. for plotting).
+    @rtransform! sdf :objective_max = obj_max
+    @transform! sdf $AsTable = DataFrame(
+        fobj.(
+            $"metrics.absolute_error.mean.holdout_mean",
+            $"metrics.nrules_incldefault",
+        ),
+    )
+
+    return sdf
 end
 
 end # module
