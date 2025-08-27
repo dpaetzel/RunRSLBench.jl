@@ -111,6 +111,10 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     df = add_dgpidx(df)
     _df = deepcopy(df)
 
+    if confirm("Plot durations?")
+        plotduration(df)
+    end
+
     # Add a column for the mean over the holdouts and check whether that mean is
     # always over 2 values (1 train, 2 holdouts in the prestudy).
     #
@@ -218,8 +222,6 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
         end
 
         printprogress(df)
-
-        plotduration(df)
     end
 
     return nothing
@@ -379,40 +381,26 @@ end
 function plotduration(df)
     set_mytheme!()
 
+    @warn "Note that some duration data is probably still mangled from " *
+          "manual updates to runs early on"
+
     # Plot duration distribution.
-    fig = draw(
+    layers =
         data(df) *
-        mapping("duration" => (x -> Dates.value(x) / 1000 / 60)) *
-        mapping(; layout="params.algorithm") *
-        AOG.histogram(; bins=30);
-        axis=(;),
-    )
+        mapping(
+            ("params.algorithm", "params.variant") => ((a, v) -> "$a.$v"),
+            "duration" => (x -> Dates.value(x) / 1000 / 60) => "Runtime [min]",
+        ) *
+        mapping(; row="params.dgp.DX" => nonnumeric) *
+        visual(BoxPlot)
+    fig = draw(layers; axis=(; xticklabelrotation=pi / 4))
     display(fig)
     safesave(
-        plotsdir("analyse_rundton", savename("HistDuration", (;), "pdf")),
+        plotsdir("analyse_rundton", savename("BoxPlotDuration", (;), "pdf")),
         fig,
     )
     println()
 
-    display(
-        draw(
-            data(df) *
-            visual(BoxPlot) *
-            mapping(; layout="params.algorithm") *
-            mapping(
-                "params.dgp.DX",
-                "duration" =>
-                    (x -> Dates.value(x) ./ 1000 / 60) => "Duration [min]";
-                # color="params.dgp.K" => nonnumeric,
-            );
-            axis=(;
-                xticks=unique(df.var"params.dgp.DX"),
-                yscale=log10,
-                yticks=[10, 20, 40, 80, 160, 320],
-            ),
-        ),
-    )
-    println()
     return nothing
 end
 
