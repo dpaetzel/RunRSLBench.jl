@@ -44,6 +44,7 @@ export AOG,
     loadrundgp,
     loadorfetchdata,
     loadorfetchusable,
+    loadorfetchfilter,
     fetchhistories,
     path_gencondsets
 
@@ -669,6 +670,49 @@ function loadorfetchusable(mlf, expname; reload=false)
             mlfexp;
             filter="attributes.status = \"FINISHED\" AND tags.status = \"usable\"",
         )
+        @info "Loaded $(length(mlfruns)) runs from experiment $expname."
+        df = runs2df(mlfruns)
+        nt = (; mlfruns, df)
+        safesave(fpath, nt)
+        nt
+    end
+    return (; mlfruns, df)
+end
+
+"""
+Abstract version of loadorfetchusable but maybe not as robust wrt file names and
+stuff (I'll keep both around for now)?
+"""
+function loadorfetchfilter(mlf, expname, filter; reload=false)
+    # MLflow filter strings treat single and double quotes equally (and single
+    # quotes are less problematic in file names).
+    filter = replace(filter, "\"" => "'")
+    # Be slightly more safe wrt file names (looking at you, Windows).
+    for symb in ['<', '>', ':', '"', '/', '\\', '|', '?', '*']
+        if contains(filter, symb)
+            error(
+                "loadorfetchfilter won't work with `filter`s that contain $symb",
+            )
+        end
+    end
+
+    @info "Loading \"$filter\" for experiment $expname  …"
+    fpath = datadir(
+        "20-algorithms",
+        "loadorfetchusable",
+        savename("mlfrunsdf", (; expname, filter), "jls"),
+    )
+    (; mlfruns, df) = if !reload && isfile(fpath)
+        @info "Deserializing existing DataFrame from $fpath …"
+        deserialize(fpath)
+    else
+        if reload
+            @info "Reload requested, loading afresh from MLflow …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from MLflow …"
+        end
+        mlfexp = getexperiment(mlf, expname)
+        mlfruns = searchruns(mlf, mlfexp; filter=filter)
         @info "Loaded $(length(mlfruns)) runs from experiment $expname."
         df = runs2df(mlfruns)
         nt = (; mlfruns, df)
