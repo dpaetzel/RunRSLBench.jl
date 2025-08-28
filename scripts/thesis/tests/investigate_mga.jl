@@ -44,7 +44,11 @@ function doit(; reload=false)
     # DGP. Each triple of connected, same color, same marker dots are three
     # repetitions performed on the same training dataset.
     for variant in unique(df.var"params.variant")
-        let df = @rsubset df $"params.variant" == variant
+        let df = @chain df begin
+                @rsubset $"params.variant" == variant
+                @rsubset $"params.study.nreps" == 3
+                @orderby $"metrics.alg.internal.n_iter"
+            end
             layers =
                 AOG.data(df) *
                 AOG.mapping(
@@ -69,7 +73,7 @@ function doit(; reload=false)
             fig = AOG.draw(
                 layers;
                 facet=(; linkyaxes=:none),
-                axis=(; width=100, height=100),
+                axis=(; width=150, height=150),
                 figure=(; title="$variant"),
                 legend=(; show=false),
             )
@@ -77,11 +81,6 @@ function doit(; reload=false)
             println()
         end
     end
-
-    # Somehow go over all triples of 3 reps and look at objective values
-    # and other metrics.
-
-    # I need to look at the 16 confs and their objs.
 
     Main.@infiltrate
     error("Infiltrated")
