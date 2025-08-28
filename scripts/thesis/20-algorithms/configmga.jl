@@ -46,7 +46,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         x_min=0.0,
         x_max=1.0,
         nmatch_min=2,
-        n_iter_earlystop=50,
+        n_iter_earlystop=500,
         # init=:rejection means we only have to configure:
         # `size_pop, rate_max_per_k, length_min, length_max, rate_coverage_min,
         # x_min, x_max, mean_beta_min, mean_beta_max, rate_var_beta_min,
