@@ -23,30 +23,33 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         throw(ArgumentError("no known crossover configured"))
     end
 
-    if "sl" ∈ vardecoded
-        select = :lengthniching
-    elseif "st" ∈ vardecoded
+    # Length niching takes a longer time and preliminary experiments say that it
+    # interacts not-so-great with the improved fitness scheme.
+    # if "sl" ∈ vardecoded
+    #     select = :lengthniching
+    if "st" ∈ vardecoded
         select = :tournament
     else
         throw(ArgumentError("no known selection method configured"))
     end
 
-    if "ml" ∈ vardecoded
-        mutate_p_addrm = 1 / size_pop
-    elseif "mh" ∈ vardecoded
-        mutate_p_addrm = 8 / size_pop
-    else
-        throw(ArgumentError("no known rm/add mutation strength configured"))
-    end
+    # if "ml" ∈ vardecoded
+    #     mutate_p_addrm = 1 / size_pop
+    # elseif "mh" ∈ vardecoded
+    #     mutate_p_addrm = 8 / size_pop
+    # else
+    #     throw(ArgumentError("no known rm/add mutation strength configured"))
+    # end
+
+    init_rate_coverage_min = 0.8
 
     return (;
-        n_iter=testonly ? 100 : 2000,
+        n_iter=testonly ? 100 : 30000,
         size_pop,
-        fiteval=:NegAIC,
+        fiteval=:WeightedSumRelative,
         x_min=0.0,
         x_max=1.0,
         nmatch_min=2,
-        n_iter_earlystop=500,
         # init=:rejection means we only have to configure:
         # `size_pop, rate_max_per_k, length_min, length_max, rate_coverage_min,
         # x_min, x_max, mean_beta_min, mean_beta_max, rate_var_beta_min,
@@ -55,15 +58,21 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_rate_max_per_k=0.1,
         init_length_min=1,
         init_length_max=32,
+        init_rate_coverage_min,
         # These seem to me to be sensible defaults but they should probably
         # count as informed (albeit that informedness may not help much).
-        init_mean_beta_min=0.01,
+        # init_mean_beta_min=0.01,
+        # Rough, simple rule from visual inspection.
+        init_mean_beta_min=max(
+            0.01,
+            1 - 1 / DX * (1 / init_rate_coverage_min * 1.5),
+        ),
         init_mean_beta_max=0.99,
         init_rate_var_beta_min=0.0,
         init_rate_var_beta_max=1.0,
         # Mutation.
-        mutate_p_add=mutate_p_addrm,
-        mutate_p_rm=mutate_p_addrm,
+        # mutate_p_add=mutate_p_addrm,
+        # mutate_p_rm=mutate_p_addrm,
         # Recombination.
         recomb,
         recomb_rate,
@@ -105,15 +114,15 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
         info=(;),
         hps_vary=merge(
             (;
-                init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
-                # 32 is popsize. `rate_mut=1` means on average mutate one bound
-                # per rule (per rule set in the population). 1/32 means one
-                # bound within the entire population of rule sets.
-                mutate_rate_mut=mkscale_minmax(1 / 32, 4.0),
+                mutate_p_add=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
+                mutate_p_rm=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
+                # init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
+                # `rate_mut=1` means on average mutate one float per rule set.
+                mutate_rate_mut=mkscale_log(1 / hps_fixed.size_pop, 2 * DX),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
                 # range.
-                mutate_rate_std=mkscale_minmax(0.01, 0.5),
+                mutate_rate_std=mkscale_log(0.01, 0.5),
             ),
             # Do not vary recomb rate if recomb is disabled.
             "x0" ∈ vardecoded ? (;) :

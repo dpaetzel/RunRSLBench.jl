@@ -510,6 +510,12 @@ git-tree-sha1 = "05ba0d07cd4fd8b7a39541e31a7b0254704ea581"
 uuid = "fb6a15b2-703c-40df-9091-08a04967cfa9"
 version = "0.1.13"
 
+[[deps.Clustering]]
+deps = ["Distances", "LinearAlgebra", "NearestNeighbors", "Printf", "Random", "SparseArrays", "Statistics", "StatsBase"]
+git-tree-sha1 = "3e22db924e2945282e70c33b75d4dde8bfa44c94"
+uuid = "aaaa29a8-35af-508c-8bc3-b662a17a0fe5"
+version = "0.15.8"
+
 [[deps.CodeTracking]]
 deps = ["InteractiveUtils", "UUIDs"]
 git-tree-sha1 = "062c5e1a5bf6ada13db96a4ae4749a4c2234f521"
@@ -1925,7 +1931,7 @@ uuid = "be115224-59cd-429b-ad48-344e309966f0"
 version = "0.3.14"
 
 [[deps.MGARegressors]]
-deps = ["Arrow", "AutoHashEquals", "BenchmarkTools", "ChunkSplitters", "Combinatorics", "Cthulhu", "DataFrames", "DataFramesMeta", "DataStructures", "Distributions", "JSON3", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "PProf", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
+deps = ["Arrow", "AutoHashEquals", "BenchmarkTools", "CairoMakie", "ChunkSplitters", "Clustering", "Combinatorics", "Cthulhu", "DataFrames", "DataFramesMeta", "DataStructures", "Distributions", "JSON3", "KittyTerminalImages", "LandscapeSimple", "LinearAlgebra", "MLJ", "MLJModelInterface", "MLUtils", "PProf", "ProgressMeter", "RSLModels", "Random", "StatsBase"]
 path = "../MGARegressors.jl"
 uuid = "edfec5ac-e826-400c-99d7-3259fad8d424"
 version = "0.1.0"
