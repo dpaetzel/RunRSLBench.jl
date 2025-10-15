@@ -162,7 +162,7 @@
                     flock /tmp/RunRSLBench-just-setup.lock sh -c '\
                         set -e; \
                         echo "Acquired setup lock."; \
-                        julia --project=. --eval "using Pkg; Pkg.instantiate(); Pkg.build(\"PyCall\")"; Pkg.build(\"RCall\") \
+                        julia --project=. --eval "using Pkg; Pkg.instantiate(); Pkg.build(\"PyCall\"); Pkg.build(\"RCall\");" \
                         echo "Setup complete, releasing setup lock."; \
                     '
                   '';
