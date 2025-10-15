@@ -270,27 +270,33 @@ function createplots(df=nothing)
 
     display(combine(groupby(df, [:DX, :rcm, :K]), :nmatch_unique => maximum))
 
-    df_N_choice = @chain df begin
-        @groupby :DX
-        @combine :nmatch_unique_maximum = maximum(:nmatch_unique)
-        @transform :N = nextpow.(2, :nmatch_unique_maximum .* 2)
-        @transform :m = convert.(Int, log2.(:N))
-        # See Zettel on rough SupRB scaling estimate.
-        @transform :runtime_SupRB_h = (10 .+ :N ./ 60) ./ 60
-        @select begin
-            :DX
-            :Nbig = 2 .^ (:DX .+ 7)
-            :nmatch_unique_maximum
-            :N
+    for maxK in [20, 10]
+        df_N_choice = @chain df begin
+            @rsubset :K <= maxK
+            @groupby :DX
+            @combine :nmatch_unique_maximum = maximum(:nmatch_unique)
+            @transform :N = nextpow.(2, :nmatch_unique_maximum .* 2)
+            @transform :m = convert.(Int, log2.(:N))
+            # See Zettel on rough SupRB scaling estimate.
+            @transform :runtime_SupRB_h = (10 .+ :N ./ 60) ./ 60
+            @select begin
+                :DX
+                :Nbig = 2 .^ (:DX .+ 7)
+                :nmatch_unique_maximum
+                :N
+            end
         end
+        display(df_N_choice)
+        println()
+        println(latexify(string.(df_N_choice); env=:table))
+        fpath_table = datadir("10-dgps", "analyse_N", "NbigN_maxK=$maxK.tex")
+        safesave(
+            fpath_table,
+            String(latexify(string.(df_N_choice); env=:table)),
+        )
+        @info "Wrote table to $fpath_table ."
+        println()
     end
-    display(df_N_choice)
-    println()
-    println(latexify(string.(df_N_choice); env=:table))
-    fpath_table = datadir("10-dgps", "analyse_N", "NbigN.tex")
-    safesave(fpath_table, String(latexify(string.(df_N_choice); env=:table)))
-    @info "Wrote table to $fpath ."
-    println()
 
     sha = bytes2hex(SHA.sha256(fpath))
     safesave(fpath_choice_N, (; df_N_choice, sha))
