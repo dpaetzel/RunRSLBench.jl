@@ -109,10 +109,22 @@
                 languages.julia.enable = true;
                 languages.julia.package = pkgs.myjulia;
 
+                languages.r.enable = true;
+                languages.r.package = pkgs.R;
+
+                # This is required for RCall. Otherwise I get `ERROR: LoadError:
+                # could not load symbol "Rf_allocVector"`.
+                enterShell = ''
+                  LD_LIBRARY_PATH="${pkgs.R}/lib/R/lib:$LD_LIBRARY_PATH"
+                '';
+
                 env = {
                   # Required for Julia's PyCall. Have to Pkg.build("PyCall")
                   # whenever this is changed!
                   "PYTHON" = "${pkgs.mypython}/bin/python";
+                  # This is required for RCall. Otherwise `using RCall` is not
+                  # working.
+                  "R_HOME" = "${pkgs.R}/lib/R";
                 };
 
                 # I somehow can't specify Python dependencies via
@@ -136,6 +148,9 @@
 
                     # Dev stuff.
                     ipython
+                  ]) ++ ( with pkgs.rPackages; [
+                    frbs
+                    XML
                   ]);
 
                 scripts."j.".exec = ''
@@ -147,7 +162,7 @@
                     flock /tmp/RunRSLBench-just-setup.lock sh -c '\
                         set -e; \
                         echo "Acquired setup lock."; \
-                        julia --project=. --eval "using Pkg; Pkg.instantiate(); Pkg.build(\"PyCall\")"; \
+                        julia --project=. --eval "using Pkg; Pkg.instantiate(); Pkg.build(\"PyCall\")"; Pkg.build(\"RCall\") \
                         echo "Setup complete, releasing setup lock."; \
                     '
                   '';
