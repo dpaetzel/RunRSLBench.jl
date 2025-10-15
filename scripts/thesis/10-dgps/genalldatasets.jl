@@ -20,7 +20,7 @@ function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
     return Arrow.write(filename, df)
 end
 
-@main function genalldatasets()
+@main function genalldatasets(; notsmall::Bool=false)
     ntrain = 3
     ntest = 3
     seeddata_start = 100
@@ -28,11 +28,22 @@ end
 
     (; dgps, git_dgps) = getdgps()
 
+    # A bit awkward but Comonicon expects Boolean flags to have a default value
+    # of `false`.
+    postfix = if !notsmall
+        "_small"
+    else
+        ""
+    end
+
     @showprogress for row in shuffle(eachrow(dgps))
         (; dgp, dgpmeta) = loaddgp(row, git_dgps)
 
-        fpaths =
-            Dict("trainingdata" => [], "testdata" => [], "mach_stdz" => [])
+        fpaths = Dict(
+            "trainingdata$postfix" => [],
+            "testdata$postfix" => [],
+            "mach_stdz$postfix" => [],
+        )
         (; datas, datas_test, mach_stdz) = gendatasets(
             dgp,
             ntrain,
@@ -45,22 +56,22 @@ end
             df = DataFrame(X', :auto)
             df[!, :y] = y
             df[!, :y_pred_dgp] = y_pred_dgp
-            fpath = fpath_dataset("trainingdata", dgp, dgpmeta, seed)
+            fpath = fpath_dataset("trainingdata$postfix", dgp, dgpmeta, seed)
             safesave(fpath, df)
-            push!(fpaths["trainingdata"], fpath)
+            push!(fpaths["trainingdata$postfix"], fpath)
         end
         for (seed, (X, y, M, y_pred_dgp)) in datas_test
             # NOTE We silently drop M here, I don't think I ever use it rn.
             df = DataFrame(X', :auto)
             df[!, :y] = y
             df[!, :y_pred_dgp] = y_pred_dgp
-            fpath = fpath_dataset("testdata", dgp, dgpmeta, seed)
+            fpath = fpath_dataset("testdata$postfix", dgp, dgpmeta, seed)
             safesave(fpath, df)
-            push!(fpaths["testdata"], fpath)
+            push!(fpaths["testdata$postfix"], fpath)
         end
         # Not nice that this is a singleton vector but whatever.
-        push!(fpaths["mach_stdz"], fpath_mach_stdz(dgp, dgpmeta))
-        safesave(only(fpaths["mach_stdz"]), mach_stdz)
+        push!(fpaths["mach_stdz$postfix"], fpath_mach_stdz(dgp, dgpmeta))
+        safesave(only(fpaths["mach_stdz$postfix"]), mach_stdz)
         safesave(fpath_fpaths(dgpmeta), (; dgpmeta, fpaths))
         @info "✅ Wrote dataset to disk"
     end

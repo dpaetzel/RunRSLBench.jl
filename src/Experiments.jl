@@ -448,17 +448,30 @@ function loadrundgp(row)
     return loaddgp(rowdgp, gitdgps)
 end
 
-function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
+"""
+`small` specifies whether to use the small dataset sizes based on K<10.
+"""
+function gendatasets(
+    dgp,
+    ntrain,
+    ntest,
+    seeddata_start,
+    seeddatas_test_offset;
+    small=true,
+)
     @info "⏳ Generating $ntrain training and $ntest test datas sets " *
           "for DGP with DX=$(dimensions(dgp)) …"
     seeddatas = seeddata_start:(seeddata_start + ntrain - 1)
     # Make sure used seeds do not overlap.
     seeddata_test_start = seeddatas[end] + seeddatas_test_offset
     seeddatas_test = seeddata_test_start:(seeddata_test_start + ntest - 1)
-    datas_unstdz =
-        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas]
-    datas_unstdz_test =
-        [(s, Models.drawdata(Random.Xoshiro(s), dgp)) for s in seeddatas_test]
+    datas_unstdz = [
+        (s, Models.drawdata(Random.Xoshiro(s), dgp; small)) for s in seeddatas
+    ]
+    datas_unstdz_test = [
+        (s, Models.drawdata(Random.Xoshiro(s), dgp; small)) for
+        s in seeddatas_test
+    ]
     N = size(datas_unstdz[1][2][1], 2)
 
     # We standardize everything with the pooled training data.
@@ -512,7 +525,8 @@ function gendatasets(dgp, ntrain, ntest, seeddata_start, seeddatas_test_offset)
 end
 
 """
-`name` should probably always be one of `"trainingdata"` or `"testdata"`.
+`name` should probably always be one of `"trainingdata{,_small}"` or
+`"testdata{,_small}"`.
 """
 function loaddatapaths(name, dgp, dgpmeta)
     return loaddatapaths(name, dgpmeta)
@@ -537,8 +551,13 @@ function loadtrainingdata(dgp, dgpmeta)
     return loadtrainingdata(dgpmeta)
 end
 
-function loadtrainingdata(dgpmeta)
-    fpaths = loaddatapaths("trainingdata", dgpmeta)
+function loadtrainingdata(dgpmeta; small=true)
+    postfix = if small
+        "_small"
+    else
+        ""
+    end
+    fpaths = loaddatapaths("trainingdata$postfix", dgpmeta)
     # parse_savename does not support more-than-one character connectors.
     # parse_savename(fpaths[1]; connector="__")
     datas = Dict()
@@ -556,8 +575,13 @@ function loadtrainingdata(dgpmeta)
     return datas
 end
 
-function loadtestdata(dgpmeta)
-    fpaths = loaddatapaths("testdata", dgpmeta)
+function loadtestdata(dgpmeta; small=true)
+    postfix = if small
+        "_small"
+    else
+        ""
+    end
+    fpaths = loaddatapaths("testdata$postfix", dgpmeta)
     datas = Dict()
     for fpath in fpaths
         fname, ext = splitext(basename(fpath))
@@ -573,8 +597,13 @@ function loadtestdata(dgpmeta)
     return datas
 end
 
-function loadstdz(dgpmeta)
-    fpath = only(loaddatapaths("mach_stdz", dgpmeta))
+function loadstdz(dgpmeta; small=true)
+    postfix = if small
+        "_small"
+    else
+        ""
+    end
+    fpath = only(loaddatapaths("mach_stdz$postfix", dgpmeta))
     mach_stdz = deserialize(fpath)
     return restore!(serializable(mach_stdz))
 end
