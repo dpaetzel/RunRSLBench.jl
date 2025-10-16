@@ -525,39 +525,73 @@ function gendatasets(
 end
 
 """
-`name` should probably always be one of `"trainingdata{,_small}"` or
-`"testdata{,_small}"`.
+    loaddatapaths(name, dgp, dgpmeta)
+
+Deprecated, legacy access to data paths.
 """
 function loaddatapaths(name, dgp, dgpmeta)
+    @warn "loaddatapaths(name, dgp, dgpmeta) is deprecated, passing through " *
+          "to loaddatapaths(name, dgpmeta)"
     return loaddatapaths(name, dgpmeta)
 end
 
-function loaddatapaths(name, dgpmeta)
-    # This was the commit at which the datasets where created (on 2025-06-04).
-    # git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
-    # This was the commit at which the datasets where created (on 2025-06-11).
-    # git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
-    # This was the commit at which the datasets where created (on 2025-06-26).
-    git = "d2708437332bfbe642e0b47447baa9aa56c2e715"
+"""
+    loaddatapaths(name, dgpmeta; small=true)
+
+`name` should probably always be one of `"trainingdata{,_small}"` or
+`"testdata{,_small}"`.
+
+`small` indicates whether we're loading small dataset or big datasets for that
+DGP. See the manuscript. This distinction is necessary at this point because
+small and big datasets were created at different commits (I could alternatively
+parse the `name` for the `"_small"` suffix but let's keep it simple).
+"""
+function loaddatapaths(name, dgpmeta; small=true)
+    git = if !small
+        # This was the commit at which the latest big datasets where created (on
+        # 2025-06-04).
+        # git = "be949ed4eaf4b0550595cf6d84647ff48da62fe9-dirty"
+        # This was the commit at which the latest big datasets where created (on
+        # 2025-06-11).
+        # git = "e64bcf33d83f57be3b6ba4b62a731f3cb5ee689a"
+        # This was the commit at which the latest big datasets where created (on
+        # 2025-06-26).
+        "d2708437332bfbe642e0b47447baa9aa56c2e715"
+    else
+        # This was the commit at which the latest small datasets where created (on
+        # 2025-10-16).
+        "87fd74f68436642de271351fa5a4ebad6a021f16"
+    end
 
     (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgpmeta; git))
     return replace.(fpaths[name], r"^.*/RunRSLBench.jl/" => "")
 end
 
 """
-julia> loadtrainingdata(loaddgp(1).dgpmeta)
+    loadtrainingdata(dgp, dgpmeta)
+
+Deprecated, legacy access to training datasets.
 """
 function loadtrainingdata(dgp, dgpmeta)
+    @warn "loadtrainingdata(dgp, dgpmeta) is deprecated, passing through " *
+          "to loadtrainingdata(dgpmeta)"
     return loadtrainingdata(dgpmeta)
 end
 
+"""
+    loadtrainingdata(dgpmeta; small=true)
+
+```
+julia> loadtrainingdata(loaddgp(1).dgpmeta)
+```
+"""
 function loadtrainingdata(dgpmeta; small=true)
-    postfix = if small
+    suffix = if small
         "_small"
     else
         ""
     end
-    fpaths = loaddatapaths("trainingdata$postfix", dgpmeta)
+    fpaths = loaddatapaths("trainingdata$suffix", dgpmeta; small)
     # parse_savename does not support more-than-one character connectors.
     # parse_savename(fpaths[1]; connector="__")
     datas = Dict()
@@ -576,12 +610,12 @@ function loadtrainingdata(dgpmeta; small=true)
 end
 
 function loadtestdata(dgpmeta; small=true)
-    postfix = if small
+    suffix = if small
         "_small"
     else
         ""
     end
-    fpaths = loaddatapaths("testdata$postfix", dgpmeta)
+    fpaths = loaddatapaths("testdata$suffix", dgpmeta; small)
     datas = Dict()
     for fpath in fpaths
         fname, ext = splitext(basename(fpath))
@@ -598,12 +632,12 @@ function loadtestdata(dgpmeta; small=true)
 end
 
 function loadstdz(dgpmeta; small=true)
-    postfix = if small
+    suffix = if small
         "_small"
     else
         ""
     end
-    fpath = only(loaddatapaths("mach_stdz$postfix", dgpmeta))
+    fpath = only(loaddatapaths("mach_stdz$suffix", dgpmeta; small))
     mach_stdz = deserialize(fpath)
     return restore!(serializable(mach_stdz))
 end
