@@ -589,6 +589,8 @@ function fit_mle_t(data::AbstractVector{<:Real})
 end
 
 function check_excess_kurtosis(rcm; small)
+    set_mytheme!()
+
     dfdgps, gitdgps = getdgps(;)
 
     kurts = []
@@ -623,6 +625,15 @@ function check_excess_kurtosis(rcm; small)
     display(fig)
     println()
 
+    # Add empirical kurtosis of samples from normal at these sample sizes.
+    nk = Dict(
+        DX => normkurtosis(Models.Ns_precomputed_small[DX]) for
+        DX in unique(dfdgps.DX)
+    )
+    @rtransform! dfdgps :N = Models.Ns_precomputed_small[:DX]
+    @rtransform! dfdgps :normkurtosisl = nk[:DX][1]
+    @rtransform! dfdgps :normkurtosisu = nk[:DX][2]
+
     let dfdgps = @chain dfdgps begin
             @rsubset :rate_coverage_min == rcm
             @orderby :kurtosis
@@ -634,15 +645,25 @@ function check_excess_kurtosis(rcm; small)
             AOG.data(dfdgps) *
             AOG.mapping(; col=:DX => prettyval(:DX), row=:K => prettyval(:K)) *
             # AOG.mapping(:sha => AOG.nonnumeric, :kurtosis) *
-            AOG.mapping(
-                :idx => AOG.nonnumeric => "DGP",
-                :kurtosis => "Median Kurtosis of DGP Error on 3 Datasets";
-                color=:kurtosis => <(0) => "Kurtosis is positive?",
-            ) *
-            AOG.visual(BarPlot);
+            (
+                AOG.mapping(:normkurtosisl, :normkurtosisu) * AOG.visual(
+                    HSpan;
+                    alpha=0.2,
+                    color=:grey,
+                    # strokecolor=:grey,
+                    # linestyle=:dash,
+                    # overdraw=false,
+                ) +
+                AOG.mapping(
+                    :idx => AOG.nonnumeric => "DGP",
+                    :kurtosis => "Median Kurtosis of DGP Error on 3 Datasets";
+                    color=:kurtosis => <(0) => "Kurtosis is positive?",
+                ) * AOG.visual(BarPlot; overdraw=true)
+            );
             facet=(; linkxaxes=:none, linkyaxes=:minimal),
             legend=(; show=false),
             axis=(;
+                ylabel="Median Kurtosis of DGP Error on 3 Datasets",
                 xticklabelsvisible=false,
                 xticksvisible=false,
                 ygridvisible=true,
@@ -662,4 +683,9 @@ function check_excess_kurtosis(rcm; small)
     @show count(<(0), dfdgps.kurtosis)
 
     return nothing
+end
+
+function normkurtosis(N)
+    kurts = [kurtosis(randn(N)) for _ in 1:100000]
+    return quantile.(Ref(kurts), [0.005, 0.995])
 end
