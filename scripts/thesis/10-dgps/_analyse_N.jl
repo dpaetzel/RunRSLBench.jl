@@ -304,11 +304,11 @@ function createplots(df=nothing)
         )
         @info "Wrote table to $fpath_table ."
         println()
-    end
 
-    sha = bytes2hex(SHA.sha256(fpath))
-    safesave(fpath_choice_N, (; df_N_choice, sha))
-    @info "Wrote DataFrame to $fpath_choice_N ."
+        sha = bytes2hex(SHA.sha256(fpath))
+        safesave(fpath_choice_N, (; df_N_choice, sha))
+        @info "Wrote DataFrame to $fpath_choice_N ."
+    end
 
     fig = Figure()
     ax = Axis(fig[1, 1]; yscale=log10)
