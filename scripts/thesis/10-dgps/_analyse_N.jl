@@ -4,6 +4,7 @@ using CairoMakie
 using KittyTerminalImages
 using LaTeXStrings
 
+using Arrow
 using DataFrames
 using DataFramesMeta
 using DrWatson
@@ -35,14 +36,21 @@ function DrWatson._wsave(filename, nt::NamedTuple, args...; kwargs...)
     return serialize(filename, nt)
 end
 
+function DrWatson._wsave(filename, df::DataFrame, args...; kwargs...)
+    return Arrow.write(filename, df)
+end
+
 const fpath =
     datadir("10-dgps", "analyse_N", savename("analyse_N", (;), "jls"))
 
 const fpath_choice_N =
     datadir("10-dgps", "analyse_N", savename("choice_N", (;), "jls"))
 
-const fpath_pattern_quotas =
-    datadir("10-dgps", "analyse_N", savename("pattern_quotas", (;), "jls"))
+fpath_nsamples_per_pattern(factor) = datadir(
+    "10-dgps",
+    "analyse_N",
+    savename("nsamples_per_pattern", (; factor), "arrow"),
+)
 
 function simulate(; testonly=false)
     dgps, gitdgps = getdgps()
@@ -487,16 +495,19 @@ function allindexmap(v)
     return d
 end
 
-function analysehowmanypatternsihitwhensampling(;
+"""
+Simulate drawing inputs for each DGP once for a couple of dataset size factors
+and log how often each unique matching pattern is sampled and
+"""
+function count_nsamples_per_pattern(;
     seeddata=100,
     rng=Random.Xoshiro(seeddata),
-    rerun=true,
     verbose=false,
 )
     (; dgps, git_dgps) = getdgps()
-    dgps[!, "patternquota"] .= -Inf
 
-    if rerun || !isfile(fpath_pattern_quotas)
+    for factor in [1.0, 2.0, 3.0, 4.0]
+        df = DataFrame()
         @showprogress for (idx, row) in
                           shuffle(collect(enumerate(eachrow(dgps))))
             (; dgp, dgpmeta) = loaddgp(row, git_dgps)
@@ -504,36 +515,28 @@ function analysehowmanypatternsihitwhensampling(;
             DX = dimensions(dgp)
             K = nrules_ndef(dgp)
             rcm = dgpmeta.rate_coverage_min
-            verbose || @info "Loaded DGP with stats:" DX rcm K
+            @info "Loaded DGP with stats:" DX rcm K
 
-            (; Xbig, M, nsamples_pattern, X) = Models._drawinputs(rng, dgp)
+            N = round(Int, Models.Ns_precomputed_small[DX] * factor)
+            (; Xbig, M, nsamples_pattern, X) = Models._drawinputs(rng, dgp, N)
 
-            dgps[idx, "patternquota"] =
-                count(nsamples_pattern .> 0) / length(nsamples_pattern)
+            push!(
+                df,
+                (;
+                    DX,
+                    K,
+                    rcm,
+                    dgpmeta.sha_condset,
+                    dgpmeta.seeddgp,
+                    factor,
+                    nsamples_per_pattern=nsamples_pattern,
+                ),
+            )
         end
 
-        safesave(fpath_pattern_quotas, (; gitdgps=git_dgps, seeddata, dgps))
-        @info "Wrote DataFrame to $fpath_pattern_quotas ."
-    else
-        @info "Deserializing existing DataFrame …"
-        nt = deserialize(fpath_pattern_quotas)
-        @assert nt.gitdgps == git_dgps
-        dgps = nt.dgps
+        fpath = safesave(fpath_nsamples_per_pattern(factor), df)
+        @info "Wrote Arrow file $fpath ."
     end
-
-    table = @chain dgps begin
-        @by [:DX, :rate_coverage_min, :K] begin
-            :minpq = round(Int, minimum(:patternquota) * 100)
-            :medianpq = round(Int, median(:patternquota) * 100)
-            :maxpq = round(Int, maximum(:patternquota) * 100)
-        end
-        @orderby :rate_coverage_min :DX :K
-        @subset :K .== 20 .|| :minpq .< 1.0
-    end
-    println(latexify(string.(table); env=:table))
-    fpath_table = datadir("10-dgps", "analyse_N", "PatternRate.tex")
-    safesave(fpath_table, String(latexify(string.(table); env=:table)))
-    @info "Wrote table to $fpath_table ."
 
     return nothing
 end
