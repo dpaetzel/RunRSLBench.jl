@@ -520,6 +520,8 @@ function count_nsamples_per_pattern(;
             N = round(Int, Models.Ns_precomputed_small[DX] * factor)
             (; Xbig, M, nsamples_pattern, X) = Models._drawinputs(rng, dgp, N)
 
+            nsamples_per_pattern_big = collect(values(countmap(eachrow(M))))
+
             push!(
                 df,
                 (;
@@ -530,6 +532,7 @@ function count_nsamples_per_pattern(;
                     dgpmeta.seeddgp,
                     factor,
                     nsamples_per_pattern=nsamples_pattern,
+                    nsamples_per_pattern_big,
                 ),
             )
         end
