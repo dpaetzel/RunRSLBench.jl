@@ -130,7 +130,11 @@ function nmatchingpatterns(; small)
                 width=100,
                 height=100,
                 xticks=WilkinsonTicks(2; k_max=3),
-                # yticks=WilkinsonTicks(2; k_max=3),
+                yticks=(
+                    [10^0, 10^1, 10^2, 10^3],
+                    [L"10^0", L"10^1", L"10^2", L"10^3"],
+                ),
+                limits=(nothing, (1, nothing)),
             ),
         )
 
