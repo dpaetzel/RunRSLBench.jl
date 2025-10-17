@@ -53,7 +53,7 @@ fpath_nsamples_per_pattern(factor) = datadir(
 )
 
 function simulate(; testonly=false)
-    dgps, gitdgps = getdgps()
+    dgps, gitdgps = getdgps(; inclK20=true)
     Nfactorbig = 128
     seedoffset = 100
     seedtestoffset = 1000

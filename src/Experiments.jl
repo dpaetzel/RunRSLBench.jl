@@ -391,11 +391,16 @@ const gitdgps = "032a46a878e22a27dc38926e9ad77c2f75bf8262-dirty"
 # 730115 was run on 2025-06-25.
 const jobiddgps = "730115"
 
-function getdgps(; shuffle=false, jobid=jobiddgps, git=gitdgps)
+function getdgps(; shuffle=false, jobid=jobiddgps, git=gitdgps, inclK20=false)
     seedcs = 1
     seeddgp = 2
     dgps, git_dgps =
         Experiments.dgps(jobid; seedcs=seedcs, seed=seeddgp, git=git)
+
+    if !inclK20
+        @rsubset! dgps :K != 20
+    end
+
     if shuffle
         dgps = dgps[shuffle(1:nrow(dgps)), :]
     else
@@ -404,9 +409,9 @@ function getdgps(; shuffle=false, jobid=jobiddgps, git=gitdgps)
     return (; dgps, git_dgps)
 end
 
-function loaddgp(idx_dgp; shuffledgps=false)
+function loaddgp(idx_dgp; shuffledgps=false, inclK20=false)
     # Load the DGP.
-    (; dgps, git_dgps) = getdgps(; shuffle=shuffledgps)
+    (; dgps, git_dgps) = getdgps(; shuffle=shuffledgps, inclK20)
     row_dgp = dgps[idx_dgp, :]
     @info "Loading DGP with index $idx_dgp …"
     return loaddgp(row_dgp, git_dgps)
