@@ -41,7 +41,7 @@ function pointwise_se(N::Int, probs, dist::UnivariateDistribution)
     return 1.0 ./ (sqrt(N) .* pdfs)
 end
 
-function doit()
+function doit(; small)
     set_mytheme!()
 
     # @warn "Using old DGPs for now!"
@@ -83,29 +83,29 @@ function doit()
 
         fpath_save = plotsdir(
             "analyse_dgps",
-            savename("RateOverlapRateCoverage", (;), "pdf"),
+            savename("RateOverlapRateCoverage", (; small), "pdf"),
         )
         safesave(fpath_save, fig)
     end
 
     # This may take a few minutes.
-    nmatchingpatterns()
+    nmatchingpatterns(; small)
 
     for rcm in [0.5, 0.8]
-        errordistqq(rcm)
-        check_excess_kurtosis(rcm)
+        errordistqq(rcm; small)
+        check_excess_kurtosis(rcm; small)
     end
 
     return nothing
 end
 
-function nmatchingpatterns()
+function nmatchingpatterns(; small)
     @warn "This is all with datas[102], i.e. a single dataset per DGP"
     dfdgps, gitdgps = getdgps()
 
     function npatterns(row)
         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        datas = loadtrainingdata(dgp, dgpmeta)
+        datas = loadtrainingdata(dgpmeta; small)
         data = datas[102]
         X = Matrix(data.X)'
         M = Models.match(dgp, X)
@@ -147,7 +147,7 @@ function nmatchingpatterns()
 
         fpath_save = plotsdir(
             "analyse_dgps",
-            savename("RateOverlapNPatterns", (;), "pdf"),
+            savename("RateOverlapNPatterns", (; small), "pdf"),
         )
         safesave(fpath_save, fig)
     end
@@ -155,7 +155,7 @@ function nmatchingpatterns()
     return nothing
 end
 
-function errordistqq(rcm; dist=Normal())
+function errordistqq(rcm; dist=Normal(), small)
     dfdgps, gitdgps = getdgps()
 
     # Extract the distribution type name without the eltype.
@@ -195,7 +195,8 @@ function errordistqq(rcm; dist=Normal())
                         first(
                             values(
                                 loadtrainingdata(
-                                    loaddgp(dfdgps[1, :], gitdgps).dgpmeta,
+                                    loaddgp(dfdgps[1, :], gitdgps).dgpmeta;
+                                    small,
                                 ),
                             ),
                         ).y,
@@ -223,7 +224,7 @@ function errordistqq(rcm; dist=Normal())
                     colors = Makie.wong_colors()
                     for (idxrow, row) in enumerate(eachrow(dfdgps))
                         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-                        datas = loadtrainingdata(dgp, dgpmeta)
+                        datas = loadtrainingdata(dgpmeta; small)
                         for (key, data_test) in datas
                             Δ = data_test.y .- data_test.y_pred_dgp
 
@@ -328,7 +329,7 @@ function errordistqq(rcm; dist=Normal())
 
     fpath_save = plotsdir(
         "analyse_dgps",
-        savename("QQPlotDGPError", (; rcm, dist=strdist), "pdf"),
+        savename("QQPlotDGPError", (; rcm, dist=strdist, small), "pdf"),
     )
     safesave(fpath_save, fig)
 
@@ -366,10 +367,12 @@ function subsample(n; maxpoints=1000)
         # centred like `(idx - 0.5)/n`).
         probs = LinRange(0.5 / maxpoints, 1 - 0.5 / maxpoints, maxpoints)
 
-        # Convert probabilities to ranks, use `floor` to ensure within [1, n],
-        # remove duplicates (note that this may result in slightly less than
-        # `maxpoints` points in the end).
-        idx = unique(floor.(Int, probs .* n))
+        # Convert probabilities to ranks. The lowest `probs .* n` is still >0.5
+        # because n > maxpoints in this `else` branch. Therefore `round` is the
+        # correct thing to do to get valid indices.  Also, remove duplicates
+        # (note that this may result in slightly less than `maxpoints` points in
+        # the end).
+        idx = unique(round.(Int, probs .* n))
     end
     return (idx, probs)
 end
@@ -436,7 +439,7 @@ end
 #
 # I've visually inspected a handful and confirmed for myself that DGP error
 # is not normal and likely multimodal.
-function checkerrordistmanyaxes()
+function checkerrordistmanyaxes(; small)
     # @warn "Using old DGPs for now!"
     # dfdgps, gitdgps = getdgps(;
     #     jobid="673560",
@@ -456,7 +459,7 @@ function checkerrordistmanyaxes()
         ax = Axis(fig[figrow, figcol]; height=100, width=100)
 
         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        datas = loadtrainingdata(dgp, dgpmeta)
+        datas = loadtrainingdata(dgpmeta; small)
         data_test = datas[1102]
         Δ = data_test.y .- data_test.y_pred_dgp
 
@@ -581,13 +584,13 @@ function fit_mle_t(data::AbstractVector{<:Real})
     return LocationScale(μ̂, σ̂, TDist(ν̂))
 end
 
-function check_excess_kurtosis(rcm)
+function check_excess_kurtosis(rcm; small)
     dfdgps, gitdgps = getdgps(;)
 
     kurts = []
     for (idxrow, row) in enumerate(eachrow(dfdgps))
         (; dgp, dgpmeta) = loaddgp(row, gitdgps)
-        datas = loadtrainingdata(dgp, dgpmeta)
+        datas = loadtrainingdata(dgpmeta; small)
 
         # Note that `kurtosis` by default returns excess kurtosis.
         push!(
@@ -644,8 +647,10 @@ function check_excess_kurtosis(rcm)
         display(fig)
         println()
 
-        fpath_save =
-            plotsdir("analyse_dgps", savename("Kurtosis", (; rcm), "pdf"))
+        fpath_save = plotsdir(
+            "analyse_dgps",
+            savename("Kurtosis", (; rcm, small), "pdf"),
+        )
         safesave(fpath_save, fig)
     end
 
