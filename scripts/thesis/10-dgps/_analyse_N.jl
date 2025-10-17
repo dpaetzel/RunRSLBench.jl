@@ -543,3 +543,84 @@ function count_nsamples_per_pattern(;
 
     return nothing
 end
+
+function analyse_nsamples_per_pattern()
+    set_mytheme!()
+
+    df = DataFrame()
+    for fac in [1.0, 2.0, 3.0, 4.0]
+        append!(
+            df,
+            copy(DataFrame(Arrow.Table(fpath_nsamples_per_pattern(fac)))),
+        )
+    end
+
+    for rcm in [0.5, 0.8]
+        let df = @chain df begin
+                @rsubset :rcm == rcm
+                @rtransform :nsamples_per_pattern_big_lt_20 =
+                    count(<(20), values(:nsamples_per_pattern_big)) /
+                    length(:nsamples_per_pattern_big)
+                # @rtransform! :percentage_UMPsize_lt_20_final =
+                #     count(<(20), :total) / length(:total)
+                # @rsubset :K < 20
+                # # Add an index over DGPs per grid point for plotting.
+                sort([:sha_condset, :seeddgp])
+                @groupby [:DX, :K, :rcm, :factor]
+                @transform :idx = 1:length(:K)
+                @rsubset :K != 20
+            end
+            function plot_lt(howmany)
+                layers =
+                    AOG.data(
+                        @chain df begin
+                            @rtransform :nsamples_per_pattern_lt =
+                                count(
+                                    <(howmany),
+                                    values(:nsamples_per_pattern),
+                                ) / length(:nsamples_per_pattern)
+                        end
+                    ) *
+                    AOG.mapping(
+                        :idx => L"\textbf{DGPs with} $r_\text{cov min}$=%$rcm",
+                        :nsamples_per_pattern_lt => "Percentage of UMPs Sampled Less Than $howmany×";
+                        color=:factor =>
+                            AOG.nonnumeric => "Dataset Size\nFactor",
+                        row=:DX => AOG.nonnumeric,
+                        col=:K => AOG.nonnumeric,
+                        dodge=:factor => AOG.nonnumeric,
+                    ) *
+                    AOG.visual(BarPlot)
+                return AOG.draw(layers; facet=(; linkyaxes=:minimal))
+            end
+
+            for howmany in [20, 10, 5]
+                fig = plot_lt(howmany)
+                safesave(
+                    plotsdir(
+                        "analyse_N",
+                        savename(
+                            "less_samples_per_pattern_than",
+                            (; howmany, rcm),
+                            "pdf",
+                        ),
+                    ),
+                    fig,
+                )
+                display(fig)
+                println()
+            end
+        end
+    end
+
+    @chain df begin
+        @rtransform! :rate_sampled_patterns =
+            length(:nsamples_per_pattern) / length(:nsamples_per_pattern_big)
+    end
+
+    # All patterns are sampled at least once!
+    @assert !any(df.rate_sampled_patterns .< 1)
+    @info "All discovered patterns are sampled at least once :-)"
+
+    return nothing
+end
