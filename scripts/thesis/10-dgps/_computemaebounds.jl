@@ -170,10 +170,10 @@ function _computemaebounds(
     mach_stdz = loadstdz(dgpmeta)
 
     # Final results will be stored in this file.
-    fpath = fpath_maelbounds(dgp, dgpmeta)
+    fpath = fpath_maelbounds(dgpmeta)
 
     if !isnothing(reusegit)
-        fpath_reuse = fpath_maelbounds(dgp, dgpmeta; git=reusegit)
+        fpath_reuse = fpath_maelbounds(dgpmeta; git=reusegit)
         if isfile(fpath_reuse)
             @info "Skipping $idxdgp, copying existing $fpath_reuse to $fpath …"
             cp(fpath_reuse, fpath)
