@@ -36,18 +36,18 @@ function hpsvary(::Type{DT}, variant, hps_fixed, DX, N)
             max_depth=mkscale_discrete(max_depth_min:max_depth_max),
             # min_samples_leaf::Int = 5::(_ ≥ 0)
             min_samples_leaf=Int ∘ round ∘
-                             mkscale_geo(2, round(Int, 0.05 * N)),
+                             mkscale_log(2, round(Int, 0.05 * N)),
             # min_samples_split::Int = 2::(_ ≥ 2)
             min_samples_split=Int ∘ round ∘
-                              mkscale_geo(2, round(Int, 0.05 * N)),
+                              mkscale_log(2, round(Int, 0.05 * N)),
             # The minimum amount of impurity a node has to have to possibly split
             # it?
             # min_purity_increase::Float64 = 0.0::(_ ≥ 0)
-            min_purity_increase=mkscale_geo(0.0f0, 2.0f0),
+            min_purity_increase=mkscale_log(0.0f0, 2.0f0),
             # Used as 2nd argument to `prune_tree`. Merge leaves having combined
             # purity `>= merge_purity_threshold`.
             # merge_purity_threshold::Float64 = 1.0::(0 ≤ _ ≤ 1)
-            merge_purity_threshold=mkscale_geo(0.0f0, 1.0f0),
+            merge_purity_threshold=mkscale_log(0.0f0, 1.0f0),
             # feature_importance::Symbol = :impurity::(_ ∈ (:impurity, :split))
             # feature_importance => :impurity,
         ),

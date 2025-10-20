@@ -50,6 +50,12 @@ mutable struct DTRegressor <: MMI.Deterministic
     # that log(min_impurity_decrease) will be linear for linear
     # ext_logq_min_impurity_decrease.
     ext_logq_min_impurity_decrease::Union{Nothing,Real}
+    # Since it should always be that `min_samples_split ≥ 2 min_samples_leaf`,
+    # this reparametrizes that and sets
+    #
+    # `min_samples_split = 2 min_samples_leaf +
+    # ext_min_samples_split_above_minimum`.
+    ext_min_samples_split_above_minimum::Union{Nothing,Int}
 end
 
 DTRegressor(;
@@ -67,6 +73,7 @@ DTRegressor(;
     ext_postprocess_medianize=false,
     ext_rate_ccp_alpha=nothing,
     ext_logq_min_impurity_decrease=nothing,
+    ext_min_samples_split_above_minimum=nothing,
 ) = DTRegressor(
     rng,
     criterion,
@@ -82,6 +89,7 @@ DTRegressor(;
     ext_postprocess_medianize,
     ext_rate_ccp_alpha,
     ext_logq_min_impurity_decrease,
+    ext_min_samples_split_above_minimum,
 )
 
 function clean!(model::DTRegressor)
@@ -117,7 +125,8 @@ function clean!(model::DTRegressor)
         model.min_samples_leaf = 1
     end
 
-    if model.min_samples_split < 2 * model.min_samples_leaf
+    if isnothing(model.ext_min_samples_split_above_minimum) &&
+       model.min_samples_split < 2 * model.min_samples_leaf
         warning *=
             "Need min_samples_split ≥ 2 * min_samples_leaf. " *
             "Resetting min_samples_split=2 * min_samples_leaf. "
@@ -183,6 +192,14 @@ function clean!(model::DTRegressor)
         model.ext_logq_min_impurity_decrease = nothing
     end
 
+    if !isnothing(model.ext_min_samples_split_above_minimum) &&
+       !(model.ext_min_samples_split_above_minimum >= 0)
+        warning *=
+            "Need ext_min_samples_split_above_minimum ≥ 0 or nothing. " *
+            "Resetting ext_min_samples_split_above_minimum=0."
+        ext_min_samples_split_above_minimum = 0
+    end
+
     return warning
 end
 
@@ -214,6 +231,17 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
     # `ext_logq_min_impurity_decrease`.
     params = @delete params.min_impurity_decrease
     min_impurity_decrease = model.min_impurity_decrease
+
+    # `min_samples_split` is handled differently due to
+    # `ext_min_samples_split_above_minimum`.
+    params = @delete params.min_samples_split
+    min_samples_split = model.min_samples_split
+
+    if !isnothing(model.ext_min_samples_split_above_minimum)
+        min_samples_split =
+            2params.min_samples_leaf +
+            model.ext_min_samples_split_above_minimum
+    end
 
     if !isnothing(model.ext_rate_ccp_alpha) || (
         !isnothing(model.ext_logq_min_impurity_decrease) &&
@@ -390,6 +418,10 @@ function MMI.fit(model::DTRegressor, verbosity, X, y)
         # `ext_logq_min_impurity_decrease` reparametrization), it is not part of
         # `params`.
         min_impurity_decrease,
+        # Since `min_samples_split` was handled manually (to allow for
+        # `ext_min_samples_split_above_minimum` reparametrization), it is not
+        # part of `params`.
+        min_samples_split,
     )
 
     pymodel_unpruned.fit(Xmat, y)

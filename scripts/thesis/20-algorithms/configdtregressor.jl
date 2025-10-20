@@ -35,21 +35,19 @@ function hpsfixed(::Type{DTRegressor}, variant, N; testonly=false)
 end
 
 function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
-    # Range of allowed number of rules. Since scikit-learn's DT requires
-    # `max_leaf_nodes` to be at least 2. I think (I actually know for a fact)
-    # there will never be a decent tree with less than this many non-overlapping
-    # rules.
-    K_min = 5
+    # Range of allowed number of rules. scikit-learn's DT requires
+    # `max_leaf_nodes` to be at least 2.
+    K_min = 2
     # Earlier, I had this comment and used K_max=128: DTs are typically grown
     # and then pruned, thus give a little bit more leeway wrt to rule count.
     #
     # However, I know that some of the learning tasks have many unique matching
-    # patterns and thus I push this further up. I also increase the upper bound
-    # on ccp_alpha to allow for more aggressive pruning.
+    # patterns (~500) and thus I push this further up. I also increase the upper
+    # bound on ccp_alpha to allow for more aggressive pruning.
     #
     # Note that the scikit-learn docs say “the tree construction algorithm
     # attempts to generate balanced trees, they will not always be balanced.”
-    K_max = min(N, 8192)
+    K_max = min(N, 1024)
 
     return (;
         # Additional stuff that may be helpful to keep track of but isn't
@@ -57,15 +55,20 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
         info=(; K_min, K_max),
         # The actual hyperparameters.
         hps_vary=(;
-            # Note that the value of `min_samples_split` is post-hoc fixed to be
-            # at least `2 * min_samples_leaf`.
-            # min_samples_split::Int = 2::(_ ≥ 0)
-            min_samples_split=Int ∘ round ∘
-                              mkscale_geo(2, min(round(Int, 0.05 * N), 50)),
             # min_samples_leaf::Int = 1::(_ ≥ 0)
-            min_samples_leaf=Int ∘ round ∘
-                             mkscale_geo(1, min(round(Int, 0.05 * N), 50)),
-            max_leaf_nodes=Int ∘ round ∘ mkscale_geo(K_min, K_max),
+            min_samples_leaf=Int ∘ round ∘ mkscale_log(1.0, min(0.05N, 50)),
+            # Note that the value of `min_samples_split` is post-hoc fixed to be
+            # at least `2 * min_samples_leaf` but this wastes samples. Ergo I
+            # wrote an extension.
+            # min_samples_split::Int = 2::(_ ≥ 0)
+            # min_samples_split=Int ∘ round ∘
+            #                   mkscale_log(2, min(round(Int, 0.05 * N), 50)),
+            ext_min_samples_split_above_minimum=mkscale_mix([
+                0.25 => mkscale_const(0),
+                0.75 => Int ∘ round ∘ mkscale_log(1.0, min(0.1N, 100)),
+            ]),
+            max_leaf_nodes=Int ∘ round ∘
+                           mkscale_log(float(K_min), float(K_max)),
             # Pruning parameter on a sane scale: Some configs should not be
             # post-hoc pruned and others should not pruned too agreessively.
             #

@@ -1698,9 +1698,9 @@ version = "1.4.0"
 
 [[deps.LandscapeSimple]]
 deps = ["QuasiMonteCarlo", "Random", "Sobol"]
-git-tree-sha1 = "9ec24e6cb918c06da9a96a1c1956513697a0530e"
+git-tree-sha1 = "13509b8614b82473bd57fa27d64ac9f41a94b6b5"
 repo-rev = "main"
-repo-url = "https://github.com/dpaetzel/LandscapeSimple.jl#main"
+repo-url = "https://github.com/dpaetzel/LandscapeSimple.jl"
 uuid = "365723e2-627e-404a-a7ea-d71d766e41ab"
 version = "0.1.0"
 
@@ -3698,7 +3698,7 @@ uuid = "8e850ede-7688-5339-a07c-302acd2aaf8d"
 version = "1.52.0+1"
 
 [[deps.oneTBB_jll]]
-deps = ["Artifacts", "JLLWrappers", "Libdl"]
+deps = ["Artifacts", "JLLWrappers", "LazyArtifacts", "Libdl"]
 git-tree-sha1 = "d5a767a3bb77135a99e433afe0eb14cd7f6914c3"
 uuid = "1317d2d5-d96f-522e-a858-c73665f53c3e"
 version = "2022.0.0+0"
