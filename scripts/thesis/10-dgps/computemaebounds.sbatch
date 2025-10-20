@@ -28,5 +28,5 @@ export XDG_RUNTIME_DIR=~/XDG_RUNTIME_DIR
 # Note: The Git commit refers to results from a set of runs some of which failed
 # due to timeouts. We reuse all results that had already been written.
 srun nix develop --impure --command bash -c "
-    just computemaebounds ${idxdgp} 65e07d617c9ce461bd194e7516c7ac33cb1b2eb3
+    just computemaebounds ${idxdgp} nothing
 "
