@@ -68,9 +68,9 @@ function prestudy_dgps()
     # The main configs to use for the prestudy.
     DX_K_rcm = DataFrame([
         (; DX=5, K=1, rate_coverage_min=0.8),
-        (; DX=5, K=20, rate_coverage_min=0.8),
+        (; DX=5, K=9, rate_coverage_min=0.8),
+        (; DX=8, K=4, rate_coverage_min=0.8),
         (; DX=8, K=9, rate_coverage_min=0.8),
-        (; DX=8, K=20, rate_coverage_min=0.8),
     ])
     dgps_sel = rightjoin(dgps, DX_K_rcm; on=names(DX_K_rcm))
 
