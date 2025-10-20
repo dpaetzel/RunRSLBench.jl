@@ -119,7 +119,7 @@ function prestudy_dgp(idx_dgp)
     return loaddgp(row, git_dgps)
 end
 
-const m_prestudy = convert(Int, log2(16))
+const m_prestudy = convert(Int, log2(32))
 
 # Seed for the scrambled Sobol' sequence–based config set. Got this from
 # rand(Int).
