@@ -81,7 +81,7 @@ function hpsvary(::Type{XCSF}, variant, hps_fixed, DX, N)
         info=(;),
         # The actual hyperparameters.
         hps_vary=(;
-            e0=mkscale_log(0.001f0, 0.1f0),
+            e0=mkscale_log(0.001, 0.1),
             # Smaller beta values mean more updates are necessary until lomos
             # are sensible (i.e. until bias has decayed). Higher beta values
             # means lomos jump around more (i.e. higher variance).
