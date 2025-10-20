@@ -24,7 +24,9 @@ function orderstat(v; α)
     return v[k_safe]
 end
 
-# Past David used different names in the data files. ;_;
+# Past David used different names in the data files. ;_; For historical reasons,
+# I'm sticking with those and thus have to do this name-based routing to get the
+# actual sets.
 function get_X_y_pred_dgp(data, datacategory)
     X = getproperty(data, if datacategory == "testdata"
         :X_test
