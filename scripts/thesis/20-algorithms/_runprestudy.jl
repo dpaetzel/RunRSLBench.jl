@@ -364,12 +364,14 @@ function runreps(
                     @info "Logged convscore=$convscore."
 
                     for name in propertynames(rprt)
-                        logmetric(
-                            mlf,
-                            mlfrun,
-                            "internal.$(string(name))",
-                            getproperty(rprt, name),
-                        )
+                        if getproperty(rprt, name) isa Real
+                            logmetric(
+                                mlf,
+                                mlfrun,
+                                "internal.$(string(name))",
+                                getproperty(rprt, name),
+                            )
+                        end
                     end
 
                     if loghistory
