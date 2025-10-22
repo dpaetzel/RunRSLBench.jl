@@ -33,13 +33,16 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         throw(ArgumentError("no known selection method configured"))
     end
 
-    # if "ml" ∈ vardecoded
-    #     mutate_p_addrm = 1 / size_pop
-    # elseif "mh" ∈ vardecoded
-    #     mutate_p_addrm = 8 / size_pop
-    # else
-    #     throw(ArgumentError("no known rm/add mutation strength configured"))
-    # end
+    # mg: Gaussian wiggle only
+    # mc: Gaussian wiggle and copy
+    if "mw" ∈ vardecoded
+        mutate_rate_standard = 1.0
+    elseif "mc" ∈ vardecoded
+        # TODO Consider to tune this maybe?
+        mutate_rate_standard = 0.9
+    else
+        throw(ArgumentError("no known rm/add mutation strength configured"))
+    end
 
     init_rate_coverage_min = 0.8
 
@@ -71,8 +74,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_rate_var_beta_min=0.0,
         init_rate_var_beta_max=1.0,
         # Mutation.
-        # mutate_p_add=mutate_p_addrm,
-        # mutate_p_rm=mutate_p_addrm,
+        mutate_rate_standard,
         # Recombination.
         recomb,
         recomb_rate,
@@ -117,8 +119,11 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
                 mutate_p_add=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
                 mutate_p_rm=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
                 # init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
-                # `rate_mut=1` means on average mutate one float per rule set.
-                mutate_rate_mut=mkscale_log(1 / hps_fixed.size_pop, 2 * DX),
+                # `rate_wiggles=1` means on average mutate one float per rule set.
+                mutate_rate_wiggles=mkscale_log(
+                    1 / hps_fixed.size_pop,
+                    2 * DX,
+                ),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
                 # range.
@@ -127,6 +132,10 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
             # Do not vary recomb rate if recomb is disabled.
             "x0" ∈ vardecoded ? (;) :
             (; recomb_rate=mkscale_minmax(0.5, 1.0),),
+            # Do not vary copying mutation rate if copying mutation is disabled.
+            # This is a rate of `2 * DX * K` bounds to copy.
+            "mw" ∈ vardecoded ? (;) :
+            (; mutate_rate_copies=mkscale_log(0.05, 0.3),),
         ),
     )
 end
