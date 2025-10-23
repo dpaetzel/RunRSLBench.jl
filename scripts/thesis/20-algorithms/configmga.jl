@@ -33,8 +33,8 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         throw(ArgumentError("no known selection method configured"))
     end
 
-    # mg: Gaussian wiggle only
-    # mc: Gaussian wiggle and copy
+    # mg: Gaussian wiggle enabled
+    # mc: Gaussian wiggle and copy enabled
     if "mw" ∈ vardecoded
         mutate_rate_standard = 1.0
     elseif "mc" ∈ vardecoded
@@ -44,12 +44,20 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         throw(ArgumentError("no known rm/add mutation strength configured"))
     end
 
-    init_rate_coverage_min = 0.8
+    # fs: WeightedSumRelative fitness
+    # fa: AICc fitness
+    if "fs" ∈ vardecoded
+        fiteval = :WeightedSumRelative
+    elseif "fa" ∈ vardecoded
+        fiteval = :NegAIC
+    else
+        throw(ArgumentError("no known fitness function configured"))
+    end
 
     return (;
         n_iter=testonly ? 100 : 30000,
         size_pop,
-        fiteval=:WeightedSumRelative,
+        fiteval,
         x_min=0.0,
         x_max=1.0,
         nmatch_min=2,
@@ -61,7 +69,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_rate_max_per_k=0.1,
         init_length_min=1,
         init_length_max=32,
-        init_rate_coverage_min,
+        init_rate_coverage_min=0.8,
         # These seem to me to be sensible defaults but they should probably
         # count as informed (albeit that informedness may not help much).
         # init_mean_beta_min=0.01,
@@ -74,7 +82,13 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_rate_var_beta_min=0.0,
         init_rate_var_beta_max=1.0,
         # Mutation.
-        mutate_rate_standard,
+        # `mutate_rate_wiggles::Float64`: Rate of Gaussian wiggle condition
+        # parameter mutation in units of `1.0 / (2 * DX * length(genotype))`.
+        # `mutate_rate_wiggles==1.0` corresponds to on average mutating a single
+        # dimension of a single condition (i.e. a single float).
+        mutate_rate_wiggles=1.0,
+        mutate_ncopies=1,
+        mutate_p_add=0.5,
         # Recombination.
         recomb,
         recomb_rate,
@@ -97,6 +111,8 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         # position).
         select_lambda_window=0.006,
         select_size_tournament=4,
+        # Early stopping parameters.
+        width_window_convergence_check=3000,
     )
 end
 
@@ -116,18 +132,12 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
         info=(;),
         hps_vary=merge(
             (;
-                mutate_p_add=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
-                mutate_p_rm=mkscale_log(1 / (hps_fixed.size_pop * 2), 1.0),
-                # init_rate_coverage_min=mkscale_discrete([0.5, 0.8]),
-                # `rate_wiggles=1` means on average mutate one float per rule set.
-                mutate_rate_wiggles=mkscale_log(
-                    1 / hps_fixed.size_pop,
-                    2 * DX,
-                ),
+                mutate_p_struct=mkscale_minmax(0.05, 0.3),
+                mutate_p_copy=mkscale_minmax(0.01, 0.3),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
                 # range.
-                mutate_rate_std=mkscale_log(0.01, 0.5),
+                mutate_rate_std_wiggles=mkscale_log(0.01, 0.5),
             ),
             # Do not vary recomb rate if recomb is disabled.
             "x0" ∈ vardecoded ? (;) :
