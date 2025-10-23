@@ -89,7 +89,6 @@ function hpsfixed(::Type{MGARegressor}, variant, N, DX; testonly=false)
         # `mutate_rate_wiggles==1.0` corresponds to on average mutating a single
         # dimension of a single condition (i.e. a single float).
         mutate_rate_wiggles=1.0,
-        mutate_ncopies=1,
         mutate_p_add=0.5,
         # Recombination.
         recomb,
@@ -135,7 +134,6 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
         hps_vary=merge(
             (;
                 mutate_p_struct=mkscale_minmax(0.05, 0.3),
-                mutate_p_copy=mkscale_minmax(0.01, 0.3),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
                 # range.
@@ -147,7 +145,10 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
             # Do not vary copying mutation rate if copying mutation is disabled.
             # This is a rate of `2 * DX * K` bounds to copy.
             "mw" ∈ vardecoded ? (;) :
-            (; mutate_rate_copies=mkscale_log(0.05, 0.3),),
+            (;
+                mutate_p_copy=mkscale_log(0.01, 0.3),
+                mutate_ncopies=mkscale_discrete([1, 2, 3]),
+            ),
         ),
     )
 end
