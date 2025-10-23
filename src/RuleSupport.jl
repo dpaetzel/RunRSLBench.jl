@@ -838,8 +838,6 @@ rsmodel(fitresult::GAResult{T}; xmin=nothing, xmax=nothing) where {T<:Real} =
     fitresult.best
 
 function history(fitresult::GAResult, report, X, y, dgp)
-    Main.@infiltrate
-    error("Infiltrated")
     models = Dict([k => v.phenotype for (k, v) in pairs(report.history_best)])
     hstry = history(models, X, y, dgp)
 
