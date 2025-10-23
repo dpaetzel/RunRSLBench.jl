@@ -53,8 +53,16 @@ end
 
 convergencescore(fitresult, report; rate=nothing) = 1.0
 
-convergencescore(fitresult::GAResult, report; rate::Real=0.2) =
-    convergencescore(report.log_fitness_best; rate=rate)
+function convergencescore(fitresult::GAResult, report; rate::Real=0.2)
+    # Note that this score is obviously broken if fiteval=:WeightedSumRelative
+    return convergencescore(
+        [
+            entry.value for
+            entry in report.logs if entry.metric == :fitness_best
+        ];
+        rate=rate,
+    )
+end
 
 """
 The rate of overall progress that has been made during the last `rate_iters *
@@ -824,12 +832,14 @@ rsmodel(
     fitresult::GAResult{T};
     xmin=nothing,
     xmax=nothing,
-) where {T<:Real} = fitresult.best.phenotype
+) where {T<:Real} = fitresult.best
 
 rsmodel(fitresult::GAResult{T}; xmin=nothing, xmax=nothing) where {T<:Real} =
-    fitresult.best.phenotype
+    fitresult.best
 
 function history(fitresult::GAResult, report, X, y, dgp)
+    Main.@infiltrate
+    error("Infiltrated")
     models = Dict([k => v.phenotype for (k, v) in pairs(report.history_best)])
     hstry = history(models, X, y, dgp)
 

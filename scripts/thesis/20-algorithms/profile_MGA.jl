@@ -18,7 +18,7 @@ function setup()
     alg = "MGA"
     variant = "sl-xs-ml"
     type_model = modeltype(alg)
-    hps_fixed = hpsfixed(type_model, variant, N; testonly=false)
+    hps_fixed = hpsfixed(type_model, variant, N; DX; testonly=false)
     hps_fixed = merge(hps_fixed, (; n_iter=500))
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, DX, N)
     m = m_prestudy

@@ -1,4 +1,4 @@
-function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
+function hpsfixed(::Type{MGARegressor}, variant, N, DX; testonly=false)
     size_pop = 32
 
     # xs: crossover spatial
@@ -54,6 +54,8 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         throw(ArgumentError("no known fitness function configured"))
     end
 
+    init_rate_coverage_min = 0.8
+
     return (;
         n_iter=testonly ? 100 : 30000,
         size_pop,
@@ -69,7 +71,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N; testonly=false)
         init_rate_max_per_k=0.1,
         init_length_min=1,
         init_length_max=32,
-        init_rate_coverage_min=0.8,
+        init_rate_coverage_min,
         # These seem to me to be sensible defaults but they should probably
         # count as informed (albeit that informedness may not help much).
         # init_mean_beta_min=0.01,

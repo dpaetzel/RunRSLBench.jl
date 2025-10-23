@@ -1,7 +1,7 @@
 using RunRSLBench.SupRB: SupRBRegressor, SupRBResult
 SupRB = SupRBRegressor
 
-hpsfixed(::Type{SupRB}, variant, N; testonly=false) = (;
+hpsfixed(::Type{SupRB}, variant, N, DX; testonly=false) = (;
     n_iter=testonly ? 2 : 40,
     n_initial_rules=0,
     n_rules=4,

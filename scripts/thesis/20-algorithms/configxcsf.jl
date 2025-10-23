@@ -1,7 +1,7 @@
 import RunRSLBench.XCSF: XCSFRegressor, XCSFResult
 XCSF = XCSFRegressor
 
-hpsfixed(::Type{XCSF}, variant, N; testonly=false) = NamedTuple(
+hpsfixed(::Type{XCSF}, variant, N, DX; testonly=false) = NamedTuple(
     # Note that this is still a `Dict` because earlier code used `Dict`s.
     Dict(
         # Whether to seed the population with random rules.

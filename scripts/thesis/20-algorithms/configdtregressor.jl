@@ -1,6 +1,6 @@
 using RunRSLBench.SklearnDT
 
-function hpsfixed(::Type{DTRegressor}, variant, N; testonly=false)
+function hpsfixed(::Type{DTRegressor}, variant, N, DX; testonly=false)
     criterion = if occursin("ae", variant)
         "absolute_error"
     elseif occursin("se", variant)

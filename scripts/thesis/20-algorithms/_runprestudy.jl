@@ -146,7 +146,7 @@ function _runprestudy(
     # datasets (which could be queried for `N` obviously) at a lower level (in
     # `runreps`) and not here for parallelism's sake.
     N = Models.Ns_precomputed[DX]
-    hps_fixed = hpsfixed(type_model, variant, N; testonly=testonly)
+    hps_fixed = hpsfixed(type_model, variant, N, DX; testonly=testonly)
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, DX, N)
 
     # Generate `2^m` configurations deterministically.
@@ -232,7 +232,7 @@ function runreps(
         mlf = NullMLF()
     end
 
-    datas = loadtrainingdata(dgp, dgpmeta)
+    datas = loadtrainingdata(dgpmeta)
     seeddata_start = startseed(datas)
     ntrain = length(datas)
 
