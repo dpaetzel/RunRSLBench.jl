@@ -718,14 +718,20 @@ end
 
 function loadorfetchusable(mlf, expname; reload=false)
     @info "Loading usable data for experiment $expname  …"
-    fpath = datadir(
+    fpath_mlfruns = datadir(
         "20-algorithms",
         "loadorfetchusable",
-        savename("mlfrunsdf", (; expname), "jls"),
+        savename("mlfruns", (; expname), "jls"),
     )
-    (; mlfruns, df) = if !reload && isfile(fpath)
-        @info "Deserializing existing DataFrame from $fpath …"
-        deserialize(fpath)
+    # Write DataFrame to Arrow for future proof-ness.
+    fpath_df = datadir(
+        "20-algorithms",
+        "loadorfetchusable",
+        savename("df", (; expname), "arrow"),
+    )
+    df = if !reload && isfile(fpath_df)
+        @info "Deserializing existing DataFrame from $fpath_df …"
+        DataFrame(Arrow.Table(fpath_df))
     else
         if reload
             @info "Reload requested, loading afresh from MLflow …"
@@ -738,13 +744,15 @@ function loadorfetchusable(mlf, expname; reload=false)
             mlfexp;
             filter="attributes.status = \"FINISHED\" AND tags.status = \"usable\"",
         )
+        safesave(fpath_mlfruns, (; mlfruns))
         @info "Loaded $(length(mlfruns)) runs from experiment $expname."
+        @info "Wrote mlfruns objects to $fpath_mlfruns."
         df = runs2df(mlfruns)
-        nt = (; mlfruns, df)
-        safesave(fpath, nt)
-        nt
+        Arrow.write(fpath_df, df)
+        @info "Wrote DataFrame to $fpath_df."
+        df
     end
-    return (; mlfruns, df)
+    return df
 end
 
 """

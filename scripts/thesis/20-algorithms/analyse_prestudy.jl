@@ -95,7 +95,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
 
     # Fix types. Unlikely to yield strange things but always check, e.g. by
     # `show(stdout, "text/plain", describe(df))`!

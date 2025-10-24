@@ -22,10 +22,21 @@ function doit(; reload=false)
 end
 
 function checkMGAdurations(jid=733826)
+    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+
+    mlfexp = getexperiment(mlf, "prestudy")
     df = Utils.searchrunsdf(
         mlf,
-        41;
-        filter="tags.status = \"pending\" AND params.algorithm = \"MGA\" AND attributes.run_name LIKE \"$jid\\_%\"",
+        mlfexp;
+        filter="tags.status = \"pending\" " *
+               "AND params.algorithm = \"MGA\" " *
+               "AND attributes.run_name LIKE \"$jid\\_%\" " *
+               "AND attributes.status = \"FINISHED\"",
     )
 
     display(
@@ -61,7 +72,7 @@ function check_run_count(mlf; reload=false)
     dfdgps, git_dgps = prestudy_dgps()
     @select! dfdgps Cols(["sha", "seeddgp", "ndatasets", "nreps"])
 
-    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
 
     dfvariants =
         DataFrame(CSV.File("scripts/thesis/20-algorithms/prestudy.csv"))
@@ -106,10 +117,11 @@ function check_run_count(mlf; reload=false)
                 continue
             end
 
-            # Check whether, acc. to `idxconfig`, enough configs were considered for
-            # this algorithm on each DGP (this trusts that if `idxconfig` differs,
-            # the configs truly differ which is true since the code iterating over
-            # configs uses `for (idxconfig, config) in enumerate(configs)`).
+            # Check whether, acc. to `idxconfig`, the correct number of configs
+            # was considered for this algorithm on each DGP (this trusts that
+            # if `idxconfig` differs, the configs truly differ which is true
+            # since the code iterating over configs uses `for (idxconfig,
+            # config) in enumerate(configs)`).
             dfcounts = @by df ["params.dgp.sha_condset", "params.dgp.seeddgp"] begin
                 :nconfigs = length(unique($"params.idxconfig"))
             end
@@ -138,7 +150,7 @@ function check_run_count(mlf; reload=false)
             )
             if !all(dfjoin.ndatasets .* dfjoin.nreps .== dfjoin.nruns)
                 @error "Some configs of $algorithm.$variant were not run often " *
-                       "enough:"
+                       "enough or too often:"
                 display(
                     dfjoin[
                         dfjoin.ndatasets .* dfjoin.nreps .!= dfjoin.nruns,
@@ -154,10 +166,10 @@ end
 
 function estimate_eta(mlf; reload=false)
     dfdgps, git_dgps = prestudy_dgps()
-    @transform! dfdgps :N = get.(Ref(Models.Ns_precomputed), :DX, 0)
+    @transform! dfdgps :N = get.(Ref(Models.Ns_precomputed_small), :DX, 0)
     @select! dfdgps Cols(["sha", "seeddgp", "N", "ndatasets", "nreps"])
 
-    (; mlfruns, df) = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
 
     dfvariants =
         DataFrame(CSV.File("scripts/thesis/20-algorithms/prestudy.csv"))
@@ -314,4 +326,8 @@ function estimate_mean_concurrency(df)
     end
 
     return weighted_sum / total_time
+end
+
+if !isinteractive()
+    doit(; reload=true)
 end
