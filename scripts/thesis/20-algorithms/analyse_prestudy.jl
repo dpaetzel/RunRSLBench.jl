@@ -47,10 +47,17 @@ function DrWatson._wsave(filename, tab::LaTeXTable, args...; kwargs...)
 end
 
 function compare_DT_runtimes()
-    runs1 =
-        searchruns(mlf, 41; filter="attributes.run_name LIKE \"734569\\_%\"")
-    runs2 =
-        searchruns(mlf, 41; filter="attributes.run_name LIKE \"734568\\_%\"")
+    mlfexp = getexperiment(mlf, "prestudy")
+    runs1 = searchruns(
+        mlf,
+        mlfexp;
+        filter="attributes.run_name LIKE \"734569\\_%\"",
+    )
+    runs2 = searchruns(
+        mlf,
+        mlfexp;
+        filter="attributes.run_name LIKE \"734568\\_%\"",
+    )
 
     mlfruns = vcat(runs1, runs2)
     df = runs2df(mlfruns)
