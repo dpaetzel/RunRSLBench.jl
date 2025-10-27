@@ -46,12 +46,6 @@ function DrWatson._wsave(filename, tab::LaTeXTable, args...; kwargs...)
     end
 end
 
-macro showall(arg)
-    return quote
-        show(stdout, "text/plain", $(esc(arg)))
-    end
-end
-
 function compare_DT_runtimes()
     runs1 =
         searchruns(mlf, 41; filter="attributes.run_name LIKE \"734569\\_%\"")
