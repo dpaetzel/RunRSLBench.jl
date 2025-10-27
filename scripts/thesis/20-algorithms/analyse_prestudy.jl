@@ -109,7 +109,7 @@ function analyse(; plots=true, reload=false, secondaryplots=false)
     end
 
     # For more straightforward grids in AOG plots. Don't need it rn.
-    df = add_dgpidx(df)
+    add_dgpidx!(df)
     _df = deepcopy(df)
 
     addhpoobj!(df)
