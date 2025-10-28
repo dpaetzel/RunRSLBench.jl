@@ -283,8 +283,7 @@ function createplots(df=nothing)
             @rsubset :K <= maxK
             @groupby :DX
             @combine :nmatch_unique_maximum = maximum(:nmatch_unique)
-            @transform :N = nextpow.(2, :nmatch_unique_maximum .* 2)
-            @transform :m = convert.(Int, log2.(:N))
+            @rtransform :N = ceil(Int, :nmatch_unique_maximum * 5)
             # See Zettel on rough SupRB scaling estimate.
             @transform :runtime_SupRB_h = (10 .+ :N ./ 60) ./ 60
             @select begin
