@@ -505,7 +505,7 @@ function count_nsamples_per_pattern(;
 )
     (; dgps, git_dgps) = getdgps()
 
-    for factor in [1.0, 2.0, 3.0, 4.0]
+    for factor in [1.0, 2.0]
         df = DataFrame()
         @showprogress for (idx, row) in
                           shuffle(collect(enumerate(eachrow(dgps))))
@@ -517,6 +517,9 @@ function count_nsamples_per_pattern(;
             @info "Loaded DGP with stats:" DX rcm K
 
             N = round(Int, Models.Ns_precomputed_small[DX] * factor)
+            # Note that if this call fails with something like cannot sample
+            # more without replacement, it may be due to factor being so large
+            # that `factor * N > Nbig`.
             (; Xbig, M, nsamples_pattern, X) = Models._drawinputs(rng, dgp, N)
 
             nsamples_per_pattern_big = collect(values(countmap(eachrow(M))))
@@ -547,7 +550,7 @@ function analyse_nsamples_per_pattern()
     set_mytheme!()
 
     df = DataFrame()
-    for fac in [1.0, 2.0, 3.0, 4.0]
+    for fac in [1.0, 2.0]
         append!(
             df,
             copy(DataFrame(Arrow.Table(fpath_nsamples_per_pattern(fac)))),
