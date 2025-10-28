@@ -46,6 +46,9 @@ function DrWatson._wsave(filename, tab::LaTeXTable, args...; kwargs...)
     end
 end
 
+_prettyparam(param) =
+    (Plots.pretty ∘ Symbol)(replace(param, r"^params.alg." => ""))
+
 function compare_DT_runtimes()
     mlfexp = getexperiment(mlf, "prestudy")
     runs1 = searchruns(
@@ -88,7 +91,7 @@ function compare_DT_runtimes()
     return nothing
 end
 
-function analyse(; plots=true, reload=false, secondaryplots=false)
+function analyse(; plots=true, reload=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
@@ -286,9 +289,6 @@ end
 function plotduration(df)
     set_mytheme!()
 
-    @warn "Note that some duration data is probably still mangled from " *
-          "manual updates to runs early on"
-
     # Plot duration distribution.
     layers =
         data(df) *
@@ -368,7 +368,7 @@ function foreach_ae_ecdf(f, df)
         dfdgp = DataFrame()
 
         # The inner loop goes over DGPs. per DGP taking part in the prestudy,
-        # per algorithm and variant, 16 configs were run either once or repeated
+        # per algorithm and variant, 32 configs were run either once or repeated
         # 3 times on 3 different training datasets. Each row in each group
         # corresponds to one run.
         groups_dgp = groupby(group, Regex("params.dgp"))
@@ -385,6 +385,7 @@ function foreach_ae_ecdf(f, df)
             (; dgp, dgpmeta) = loadrundgp(group_dgp[1, :])
             datas = loadtrainingdata(dgp, dgpmeta)
 
+            @warn "Is df_train_pred.arrow the correct file here?"
             @showprogress for row in eachrow(group_dgp)
                 df_train_pred = if gethostname() != "oc-compute03"
                     readarrowartifact(
@@ -855,7 +856,7 @@ function analyse_nrules_impact_on_objective(df)
                         "params.run.seedtrain",
                     ]
                     # <= instead of == because some runs may be still running.
-                    @aside @assert all(combine(_, nrow).nrow .<= 16)
+                    @aside @assert all(combine(_, nrow).nrow .<= 32)
                     @aside @assert all(combine(_, nrow).nrow .> 0)
                     @combine begin
                         $"ρ_nrules_mae" = cor(
@@ -863,16 +864,24 @@ function analyse_nrules_impact_on_objective(df)
                             $"metrics.absolute_error.mean.holdout_mean.scaled",
                         )
                         $"τ_nrules_mae" = corkendall(
-                            $"metrics.nrules_incldefault.scaled",
-                            $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            disallowmissing(
+                                $"metrics.nrules_incldefault.scaled",
+                            ),
+                            disallowmissing(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            ),
                         )
                         $"τ_objective_mae" = corkendall(
-                            $"objective",
-                            $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            disallowmissing($"objective"),
+                            disallowmissing(
+                                $"metrics.absolute_error.mean.holdout_mean.scaled",
+                            ),
                         )
                         $"τ_objective_nrules" = corkendall(
-                            $"objective",
-                            $"metrics.nrules_incldefault.scaled",
+                            disallowmissing($"objective"),
+                            disallowmissing(
+                                $"metrics.nrules_incldefault.scaled",
+                            ),
                         )
                         $"metrics.nrules_incldefault.scaled.min" =
                             minimum($"metrics.nrules_incldefault.scaled")
@@ -1337,7 +1346,7 @@ achievable for odd `n`) and 0 means “rank is at an edge”.
 If top performers were unrelated to the parameter, the expected value of this is
 about 0.47:
 ```
-julia> mean([edgescore(r, 16) for r in sample(1:16, 100000)])
+julia> mean([edgescore(r, 32) for r in sample(1:32, 100000)])
 0.4650026666666668
 ````
 """
@@ -1369,10 +1378,17 @@ function analyse_hplandscape(df)
         for variant in unique(df_.var"params.variant")
             @show alg variant
 
+            @info "Building DataFrame …"
+
+            # Get the hyperparameters that are configured to vary in the
+            # prestudy.
             hps = hpvarynames(alg, variant)
+            # Add MLFlow's prefix to the params.
             hps = "params.alg." .* string.(hps)
+            # Check whether the params varying acc. to MLFlow match the ones
+            # configured in the prestudy.
             hps_ = intersect(string.(propertynames(df)), hps)
-            if union(hps, hps_) != hps_
+            if sort(union(hps, hps_)) != sort(hps_)
                 @warn "Some hyperparameters, $(setdiff(hps, hps_)), are " *
                       "not in MLflow but in hpvarynames!"
             end
@@ -1382,8 +1398,12 @@ function analyse_hplandscape(df)
                 @rsubset $"params.algorithm" == alg
                 @rsubset $"params.variant" == variant
                 @aside @warn "Since prelim data looks like that's OK, " *
-                             "only considering the first dataset here!"
+                             "only considering a single (the first) dataset " *
+                             "per DGP here!"
                 @rsubset $"params.run.seedtrain" == 100
+                # Compute mean and median objective value (over reps) per
+                # configuration.
+                #
                 # Summarize objective values across reps by *not* grouping by
                 # `"params.run.idx_rep"`.
                 @groupby Cols([
@@ -1397,10 +1417,19 @@ function analyse_hplandscape(df)
                     hps...,
                 ])
                 @combine begin
+                    # Per configuration mean and median objective value,
+                    # summarized over reps.
                     :objective_mean = mean(:objective)
                     :objective_median = median(:objective)
                 end
             end
+
+            mapcols!(dfhps; cols=r"params\.alg\..*") do v
+                return disallowmissing(parse.(Float64, v))
+            end
+
+            # Analyse the top 5 configs acc. to objective.
+            nbest = 5
 
             dfhprangecheck = @chain dfhps begin
                 @groupby [
@@ -1414,60 +1443,69 @@ function analyse_hplandscape(df)
                 # Get the top 25% of configs.
                 combine(_) do sdf
                     nconfs = length(sdf.objective_mean)
-                    nbest = ceil(Int, 0.25 * nconfs)
 
                     # Compute a rank for each config.
                     # perm = sortperm(sdf.objective_mean; rev=true)
                     # ranks = (1:nconfs)[perm]
 
-                    # Compute indices of the top configs.
-                    idxs_top025 = sortperm(
+                    # Compute indices of the top configs. `idxs_top[i]` is the
+                    # index of the i'th best config.
+                    idxs_top = sortperm(
                         sdf.objective_mean;
                         alg=PartialQuickSort(1:nbest),
                     )[1:nbest]
 
-                    # For reference, some best and worst cases.
-                    if isodd(nbest)
-                        error(
-                            "not 100% sure whether this code works for odd nbest",
-                        )
-                    end
-                    # First worst case is if the top configs are kinda equally split at
-                    # the lower and upper bounds.
+                    # For reference (later added as helper lines in plots),
+                    # compute edgescores for some best and worst cases.
+                    #
+                    # First worst case is if for some parameter the top configs
+                    # are kinda equally split at the lower and upper ends of the
+                    # param range. Since edgescore is symmetric wrt lower and
+                    # upper bound, we can assign (if nbest is odd) one more to
+                    # the lower bound without problems.
                     worstcase1 = [
-                        (1:(nbest / 2))...,
-                        ((nconfs - (nbest / 2) + 1):nconfs)...,
+                        (1:ceil(nbest / 2))...,
+                        ((nconfs - floor(nbest / 2) + 1):nconfs)...,
                     ]
                     # Second worst case is if the top configs are all at the lower (or
                     # upper, this is symmetric) bound.
                     worstcase2 = 1:nbest
+                    # Now compute edgescores for these to later draw reference lines.
                     edgescores_mean_min_theo1 =
                         mean(edgescore.(worstcase1, nconfs))
                     edgescores_mean_min_theo2 =
                         mean(edgescore.(worstcase2, nconfs))
+                    # Best case for a parameter range is if the top configs are
+                    # as central as they get in that range. Arguably, wrt
+                    # efficiency, this is not a best case because we probably
+                    # could have used a more narrow range. But this is
+                    # nevertheless illustrative as it should be the maximally
+                    # achievable edgescore.
+                    bestcase = range(centralidxs(nconfs, nbest)...)
+                    edgescores_mean_max_theo =
+                        mean(edgescore.(bestcase, nconfs))
+                    # Let's keep medians around as well.
                     edgescores_median_min_theo1 =
                         median(edgescore.(worstcase1, nconfs))
                     edgescores_median_min_theo2 =
                         median(edgescore.(worstcase2, nconfs))
-
-                    # Best case is if the top configs are as central as they get.
-                    bestcase =
-                        let (lopt, uopt) = centralidxs(nconfs, nbest)
-                            lopt:uopt
-                        end
-                    edgescores_mean_max_theo =
-                        mean(edgescore.(bestcase, nconfs))
                     edgescores_median_max_theo =
                         median(edgescore.(bestcase, nconfs))
 
-                    # Compute a simple correlation and edge rank sentinel for each parameter
-                    ncheck = 2
-                    rankslow, rankshigh =
+                    # Compute a simple correlation and edge rank sentinel for
+                    # each parameter.
+                    ncheck = 5
+                    λrankslow, λrankshigh =
                         1:ncheck, ((nconfs - ncheck + 1):nconfs)
                     thresh_spearman = 0.4
 
                     dfout = @chain DataFrame(; param=hps) begin
                         @rtransform @astable begin
+                            # Also store the local `nbest` for later. Note that
+                            # `nbest=8` in all cases but you never know (what if
+                            # not all runs are finished yet).
+                            :nbest = nbest
+
                             :edgescores_mean_min_theo1 =
                                 edgescores_mean_min_theo1
                             :edgescores_mean_min_theo2 =
@@ -1482,37 +1520,42 @@ function analyse_hplandscape(df)
                             :edgescores_median_max_theo =
                                 edgescores_median_max_theo
 
-                            # Compute ranks for all configs wrt to the current
-                            # param (`:param` is macro-ed to the param value in
-                            # the current row in `dfout`).
-                            :ranks = ordinalrank(sdf[:, :param])
+                            # For each hyperparameter λ, compute λ-ranks for all
+                            # configs (`:param` is macro-ed to the param value
+                            # in the current row in `dfout`). Ranks by mean
+                            # objective are just called ranks whereas ranks by
+                            # hyperparameter λ are called λ-ranks.
+                            :λranks = ordinalrank(sdf[:, :param])
 
-                            # Compute edge scores of the ranks (of the current
+                            # Compute edge scores of the λ-ranks (of the current
                             # param) of the top configs (top wrt objective).
-                            :ranks_top025 = :ranks[idxs_top025]
+                            :λranks_topconfs = :λranks[idxs_top]
                             :edgescores_all =
-                                edgescore.(:ranks_top025, nconfs)
+                                edgescore.(:λranks_topconfs, nconfs)
 
                             # Summarize edge scores.
                             :edgescores_mean = mean(:edgescores_all)
                             :edgescores_median = median(:edgescores_all)
                             :edgescores_min = minimum(:edgescores_all)
 
-                            # Compute Spearman's correlation between the current param
-                            # (`:param` is macro-ed to the param value in the
-                            # current row in `dfout`) and the objective.
+                            # Compute Spearman's correlation between the current
+                            # param (`:param` is macro-ed to the param value in
+                            # the current row in `dfout`) and the objective.
                             :corspearmans = corspearman(
-                                parse.(
-                                    Float64,
-                                    disallowmissing(sdf[:, :param]),
-                                ),
+                                # parse.(
+                                #     Float64,
+                                #     disallowmissing(sdf[:, :param]),
+                                # ),
+                                sdf[:, :param],
                                 sdf.objective_mean,
                             )
 
+                            # Check whether more than 3 low (high) λ-ranks
+                            # are part of the top (by mean objective) ranks.
                             :lboundhugged =
-                                any(rankslow .∈ Ref(:ranks_top025))
+                                count(λrankslow .∈ Ref(:λranks_topconfs)) > 2
                             :uboundhugged =
-                                any(rankshigh .∈ Ref(:ranks_top025))
+                                count(λrankshigh .∈ Ref(:λranks_topconfs)) > 2
 
                             # Lowest rank is given to the lowest value:
                             # `ordinalrank(1:10) == 1:10`.
@@ -1532,7 +1575,7 @@ function analyse_hplandscape(df)
                                 :corspearmans <= -thresh_spearman &&
                                 :uboundhugged
                         end
-                        @select Not(:ranks)
+                        @select Not(:λranks)
                     end
 
                     return dfout
@@ -1583,12 +1626,12 @@ function analyse_hplandscape(df)
                     (
                         (
                             mapping(
-                                "param" =>
-                                    presorted ∘
+                                :param =>
+                                    Plots.pretty ∘ Symbol ∘
                                     (x -> replace(x, r"^params.alg." => "")),
                             ) *
                             mapping(
-                                "edgescores_mean";
+                                :edgescores_mean;
                                 color=:idx_dgp => nonnumeric,
                             ) *
                             visual(BarPlot) *
@@ -1607,6 +1650,8 @@ function analyse_hplandscape(df)
                     axis=(;
                         xticklabelrotation=pi / 4,
                         ylabel="Edge Score (Mean over …)",
+                        yticks=[0.0, 0.5, 1.0],
+                        xlabel="",
                     ),
                     figure=(; size=(450, 600)),
                     legend=(; show=false),
@@ -1617,14 +1662,19 @@ function analyse_hplandscape(df)
 
             layers =
                 data(@chain dfhprangecheck begin
-                    # Ugh, hardcoding 4 here is super ugly but whatev.
-                    @rtransform :idx_ranks_top025 = 1:4
-                    flatten([:ranks_top025, :idx_ranks_top025])
+                    # This pairs them correctly because
+                    #
+                    # :λranks_topconfs = :λranks[idxs_top]
+                    #
+                    # and idxs_top is sorted correctly.
+                    @rtransform :idx_ranks_top = 1:(:nbest)
+                    flatten([:λranks_topconfs, :idx_ranks_top])
                 end) *
                 mapping(
+                    # Sort DGPs by edgescores_mean.
                     :rank_edgescores_mean,
-                    :ranks_top025;
-                    color=:idx_ranks_top025,
+                    :λranks_topconfs;
+                    color=:idx_ranks_top => "Config Rank (lower is better)",
                     layout=:param => (
                         x -> LaTeXString(
                             Plots.pretty(
@@ -1634,15 +1684,16 @@ function analyse_hplandscape(df)
                     ),
                 ) *
                 visual(Scatter) +
-                (mapping(1 => "Min Rank") + mapping(16 => "Max Rank")) *
+                (mapping(1 => "Min Rank") + mapping(32 => "Max Rank")) *
                 visual(HLines; color=:grey)
             fig = draw(
                 layers;
+                facet=(; linkxaxes=:none),
                 axis=(;
                     xticklabelrotation=pi / 4,
                     xticksvisible=false,
                     xticklabelsvisible=false,
-                    ylabel="Config Rank",
+                    ylabel="Parameter Value Rank",
                     xlabel="DGP (sorted by Mean Edge Score)",
                 ),
                 figure=(; size=(450, 600)),
@@ -1656,7 +1707,6 @@ function analyse_hplandscape(df)
             )
             display(fig)
             println()
-
             fpath = savename(
                 dname_plots * "/ScatterPlotTopConfigParamRanks",
                 (; alg, variant),
@@ -1668,19 +1718,11 @@ function analyse_hplandscape(df)
             layers =
                 data(dfhprangecheck) * (
                     mapping(
-                        :rank_edgescores_mean => "DGP (sorted by Mean Edge Score)",
-                        :edgescores_mean => "Edge Score (Mean over Top Configs)";
-                        layout=:param => (
-                            x -> LaTeXString(
-                                Plots.pretty(
-                                    Symbol(replace(x, r"^params.alg." => "")),
-                                ),
-                            )
-                        ),
+                        :rank_edgescores_mean,
+                        :edgescores_mean;
+                        layout=:param => _prettyparam,
                         dodge_x=:rank_edgescores_mean => nonnumeric,
-                    ) *
-                    visual(BarPlot) *
-                    mapping(;)
+                    ) * visual(BarPlot)
                 ) +
                 data(
                     @chain dfhprangecheck begin
@@ -1695,18 +1737,19 @@ function analyse_hplandscape(df)
                     end
                 ) *
                 visual(HLines) *
+                mapping(; layout=:param => _prettyparam) *
                 (
                     mapping(
-                        :edgescores_mean_min_theo1 => "Worst Case: Split";
-                        color=direct("Worst Case: Split"),
+                        :edgescores_mean_min_theo1 => "Split";
+                        color=direct("Split"),
                     ) +
                     mapping(
-                        :edgescores_mean_min_theo2 => "Worst Case: One Edge";
-                        color=direct("Worst Case: One Edge"),
+                        :edgescores_mean_min_theo2 => "One Edge";
+                        color=direct("One Edge"),
                     ) +
                     mapping(
-                        :edgescores_mean_max_theo => "Best Case: Central";
-                        color=direct("Best Case: Central"),
+                        :edgescores_mean_max_theo => "Central";
+                        color=direct("Central"),
                     )
                 )
             fig = draw(
@@ -1716,15 +1759,17 @@ function analyse_hplandscape(df)
                     xticksvisible=false,
                     xticklabelsvisible=false,
                     yautolimitmargin=(0, 0.05),
+                    xlabel="DGP (sorted by Mean Edge Score)",
                     ylabel="Edge Score (Mean over Top Configs)",
                 ),
-                figure=(; size=(450, 600)),
+                figure=(; size=(450, 450)),
                 # legend=(; show=false),
                 legend=(
                     position=:top,
                     titleposition=:left,
                     framevisible=true,
                     padding=5,
+                    # nbanks=2,
                 ),
             )
             display(fig)

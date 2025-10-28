@@ -46,6 +46,8 @@ prettydict = Dict(
     :max_leaf_nodes => raw"n_\text{max leaves}",
     :ext_rate_ccp_alpha => raw"r_\text{ccp \alpha}",
     :ext_logq_min_impurity_decrease => raw"q_\text{min impurity decrease}",
+    :ext_min_samples_split_above_minimum =>
+        raw"n_\text{min samples split > min}",
     # MGA parameters.
     :init_rate_coverage_min => raw"r_\text{min cov}",
     :mutate_rate_mut => raw"p_\mu",
