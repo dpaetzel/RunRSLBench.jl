@@ -565,7 +565,10 @@ function loaddatapaths(name, dgpmeta; small=true)
     else
         # This was the commit at which the latest small datasets where created (on
         # 2025-10-16).
-        "87fd74f68436642de271351fa5a4ebad6a021f16"
+        # "87fd74f68436642de271351fa5a4ebad6a021f16"
+        # This was the commit at which the latest small datasets where created (on
+        # 2025-10-28).
+        "66f1024c9e59a69e78f21221b2cfabe97c11c5da"
     end
 
     (; dgpmeta, fpaths) = deserialize(fpath_fpaths(dgpmeta; git))
