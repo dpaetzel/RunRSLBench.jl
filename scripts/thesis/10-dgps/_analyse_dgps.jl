@@ -75,7 +75,7 @@ function doit(; small)
         # K=1).
         leg = content(fig.figure[:, end])
         leg.entrygroups[][1] =
-            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
+            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:(end - 1)])
         notify(leg.entrygroups)
 
         display(fig)
@@ -143,7 +143,7 @@ function nmatchingpatterns(; small)
         # K=1).
         leg = content(fig.figure[:, end])
         leg.entrygroups[][1] =
-            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:end])
+            (leg.entrygroups[][1][1], leg.entrygroups[][1][2][2:(end - 1)])
         notify(leg.entrygroups)
 
         display(fig)

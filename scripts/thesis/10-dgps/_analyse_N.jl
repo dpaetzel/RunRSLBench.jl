@@ -587,13 +587,22 @@ function analyse_nsamples_per_pattern()
                         :idx => L"\textbf{DGPs with} $r_\text{cov min}$=%$rcm",
                         :nsamples_per_pattern_lt => "Percentage of UMPs Sampled Less Than $howmany×";
                         color=:factor =>
-                            AOG.nonnumeric => "Dataset Size\nFactor",
+                            (string ∘ Int) => "Dataset Size\nFactor",
                         row=:DX => AOG.nonnumeric,
                         col=:K => AOG.nonnumeric,
                         dodge=:factor => AOG.nonnumeric,
                     ) *
                     AOG.visual(BarPlot)
-                return AOG.draw(layers; facet=(; linkyaxes=:minimal))
+                return AOG.draw(
+                    layers;
+                    facet=(; linkyaxes=:minimal),
+                    axis=(;
+                        yticks=([0.0, 0.5, 1.0], ["0%", "50%", "100%"]),
+                        yminorticks=[0.25, 0.75],
+                        yminorticksvisible=true,
+                        xticklabelsvisible=false,
+                    ),
+                )
             end
 
             for howmany in [20, 10, 5]
