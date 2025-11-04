@@ -239,9 +239,38 @@ function runreps(
     N = nrow(first(datas)[2].X)
     @info "N=$N" nreps ndatasets
 
+    # Check what has already been run.
+    mlfexp = getexperiment(mlf, "prestudy")
+    dfalreadyrun = Utils.searchrunsdf(
+        mlf,
+        mlfexp;
+        filter="tags.status = \"usable\" " *
+               "AND params.dgp.seeddgp = \"$(dgpmeta.seeddgp)\" " *
+               "AND params.dgp.sha_condset = \"$(dgpmeta.sha_condset)\" " *
+               "AND params.algorithm = \"$alg\" " *
+               "AND params.variant = \"$variant\" ",
+    )
+
     profileif(profile) do profile
         for (seedtrain, (; X, y)) in collect(sort(datas))[1:ndatasets]
             for idx_rep in 1:nreps
+
+                # Skip if this exact config/seedtrain/idx_rep combo was already
+                # run for this algorithm/variant/DGP combo.
+                existing =
+                    @rsubset dfalreadyrun $"params.idxconfig" == idxconfig &&
+                                          $"params.run.seedtrain" ==
+                                          seedtrain &&
+                                          $"params.run.idx_rep" == idx_rep
+                if nrow(existing) == 1
+                    @info "Skipping configuration already marked usable."
+                    continue
+                elseif nrow(existing) > 1
+                    @error "Configuration was marked usable already more " *
+                           "than once, should investigate!"
+                    continue
+                end
+
                 runmlf(
                     mlf,
                     name_exp;
