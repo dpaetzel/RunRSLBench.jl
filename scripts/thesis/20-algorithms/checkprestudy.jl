@@ -3,6 +3,8 @@ include("_runprestudy.jl")
 using CSV
 using Dates
 using Latexify
+using RunRSLBench.HPO
+using RunRSLBench.Utils
 
 function doit(; reload=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
@@ -21,7 +23,9 @@ function doit(; reload=false)
     return nothing
 end
 
-function checkMGAdurations(jid=733826)
+function checkmanyMGAthings(jids=739435:739439)
+    set_mytheme!()
+
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
@@ -30,39 +34,203 @@ function checkMGAdurations(jid=733826)
     mlf = getmlf(; url=urlmlf)
 
     mlfexp = getexperiment(mlf, "prestudy")
-    df = Utils.searchrunsdf(
-        mlf,
-        mlfexp;
-        filter="tags.status = \"pending\" " *
-               "AND params.algorithm = \"MGA\" " *
-               "AND attributes.run_name LIKE \"$jid\\_%\" " *
-               "AND attributes.status = \"FINISHED\"",
-    )
+
+    df = DataFrame()
+    for jid in jids
+        fpath_cache = datadir(savename("checkMGAdurations", (; jid), "arrow"))
+        if !isfile(fpath_cache)
+            @info "Results not cached, loading from MLflow …"
+            df_ = Utils.searchrunsdf(
+                mlf,
+                mlfexp;
+                filter="tags.status = \"pending\" " *
+                       "AND params.algorithm = \"MGA\" " *
+                       "AND attributes.run_name LIKE \"$jid\\_%\" " *
+                       "AND attributes.status = \"FINISHED\"",
+            )
+            @rtransform! df_ :jid = jid
+            @info "Serializing to $fpath_cache …"
+            Arrow.write(fpath_cache, df_)
+        else
+            @info "Loading cached results for JobID=$jid …"
+            df_ = DataFrame(Arrow.Table(fpath_cache))
+        end
+
+        append!(df, df_; cols=:union)
+    end
+
+    # Fix types. Unlikely to yield strange things but always check, e.g. by
+    # `show(stdout, "text/plain", describe(df))`!
+    mapcols!(MLFlowUtils.parseth, df)
+
+    addhpoobj!(df)
+    @transform! df :objective = disallowmissing(:objective)
 
     display(
-        @by df ["params.dgp.DX"] begin
-            :μduration =
-                Dates.canonicalize.(
-                    Millisecond.(round.(Int, mean(Dates.value.($"duration"))))
-                )
-        end
+        unstack(
+            (@by df ["params.dgp.DX", "params.variant"] begin
+                :μduration =
+                    Dates.canonicalize.(
+                        Millisecond.(
+                            round.(Int, mean(Dates.value.($"duration")))
+                        )
+                    )
+            end),
+            "params.variant",
+            :μduration,
+        ),
     )
 
     fig = draw(
         data(df) *
         mapping(
+            "params.variant" => "Algorithm Variant",
             :duration =>
                 (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
-            col="params.dgp.DX" => nonnumeric,
+            row="params.dgp.DX" => Plots.prettyval(:DX),
         ) *
-        AOG.histogram(; bins=30);
+        # AOG.histogram(; bins=30);
+        visual(BoxPlot);
         facet=(; linkxaxes=:none),
     )
     display(fig)
     println()
 
+    μ = Millisecond(round(Int, mean(Dates.value.(df.duration))))
+    total =
+        μ *
+        # Number of DGPs.
+        160 *
+        # Number of datasets.
+        # 3 *
+        1 *
+        # Number of repeats.
+        3 *
+        # Number of variants.
+        5 *
+        # Number of configs to test.
+        64 /
+        # Parallelization factor. (Actually 48 but I gotta leave space for
+        # others.)
+        32
+    @info "Assuming linearity, roughly extrapolated total runtime: " *
+          "$(Dates.canonicalize(total))."
+
+    fig = draw(
+        data(df) *
+        mapping(
+            "params.variant" => "Algorithm Variant",
+            # :objective;
+            # "metrics.absolute_error.mean.holdout_mean";
+            # "metrics.convscore";
+            "metrics.nrules_incldefault";
+            # "metrics.dissimilarity";
+            # col="params.dgp.K" => Plots.prettyval(:K),
+            row="params.dgp.DX" => Plots.prettyval(:DX),
+        ) *
+        # AOG.histogram(; bins=30);
+        visual(BoxPlot);
+        # (visual(Violin) + scatter());
+        facet=(; linkxaxes=:none),
+    )
+    display(fig)
+    println()
+
+    @chain df begin
+        @groupby ["params.dgp.DX"]
+        @combine :cor_finalK_duration = corspearman(
+            $"metrics.nrules_incldefault",
+            Dates.value.($"duration"),
+        )
+    end
+
+    @chain df begin
+        @groupby ["params.dgp.DX"]
+        @combine :cor_dgpK_finalK =
+            corspearman($"params.dgp.K", $"metrics.nrules_incldefault")
+    end
+
+    # For more straightforward grids in AOG plots. Don't need it rn.
+    add_dgpidx!(df)
+
+    # Check correlation between different variants based on config indices.
+    #
+    # Note that this disregards that some config options are not even used by
+    # some of the variants.
+    df_kendallsw = @chain df begin
+        # @rsubset !occursin("x0", $"params.variant")
+        @orderby $"params.idxconfig"
+        @groupby vcat(
+            groupby_dgp,
+            "idx_dgp",
+            "params.algorithm",
+            "params.run.idx_rep",
+            "params.run.seedtrain",
+        )
+        @combine :kendallsW_objective_variant =
+            kendalls_w(AsTable([:objective, Symbol("params.variant")]))
+    end
+
+    layers =
+        AOG.data(df_kendallsw) *
+        AOG.mapping(
+            "idx_dgp",
+            :kendallsW_objective_variant;
+            row="params.dgp.DX" => Plots.prettyval(:DX),
+            col="params.dgp.K" => Plots.prettyval(:K),
+        ) *
+        visual(BarPlot)
+    fig = draw(layers)
+    display(fig)
+    println()
+
+    let _df = df, df = best_config_changed_by_variant(df)
+        layers =
+            AOG.data(df) *
+            AOG.mapping(
+                "idx_dgp",
+                "rate_different_winner";
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                col="params.dgp.K" => Plots.prettyval(:K),
+            ) *
+            visual(BarPlot)
+        fig = draw(layers)
+        display(fig)
+        println()
+
+        layers =
+            AOG.data(df) *
+            AOG.mapping(
+                "idx_dgp",
+                "agreement_best5";
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                col="params.dgp.K" => Plots.prettyval(:K),
+            ) *
+            visual(BarPlot)
+        fig = draw(layers)
+        display(fig)
+        println()
+    end
+
+    Main.@infiltrate
+    error("Infiltrated")
+
     return nothing
 end
+
+groupby_algvar = ["params.algorithm", "params.variant"]
+
+groupby_dgp = [
+    # Keep these.
+    "params.dgp.DX",
+    "params.dgp.K",
+    "params.dgp.rate_coverage_min",
+    "params.study.ndatasets",
+    "params.study.nreps",
+    # Group by these.
+    "params.dgp.sha_condset",
+    "params.dgp.seeddgp",
+]
 
 """
 Check whether all algorithms variants (defined by `prestudy.csv`) were run as
@@ -326,6 +494,85 @@ function estimate_mean_concurrency(df)
     end
 
     return weighted_sum / total_time
+end
+
+# TODO Extract this to analyse_prestudy.jl
+"""
+For each DGP × training dataset seed × restart, look at best config (by index)
+agreement across MGA variants.
+
+There are two things computed: the rate of agreement on the winning config and
+the size of the intersection of the 5 (5 variants) vectors of top-5 config
+indices. If the latter is 0 then no agreement at all and if it's 5 it means that
+all 5 variants have the same top-5 (albeit possibly in different order). This is
+simply divided by 5 then to get something in [0, 1] (1 meaning full agreement).
+"""
+function best_config_changed_by_variant(df)
+    return @chain df begin
+        # Very important as otherwise Kendall's τ etc. don't make sense.
+        @orderby $"params.idxconfig"
+
+        # TODO Consider to compare top 10% or something instead of only best
+
+        # 1st pass: Compute best config per variant.
+        @groupby vcat(
+            groupby_dgp,
+            [
+                "idx_dgp",
+                "params.algorithm",
+                "params.run.idx_rep",
+                "params.run.seedtrain",
+                # DO in the first pass group by "variant" to compute the best
+                # config for this.
+                "params.variant",
+            ],
+        )
+        @aside @assert all(combine(_, nrow).nrow .> 0)
+        @combine begin
+            $"idxconfig.best" = $"params.idxconfig"[argmin($"objective")]
+            $"idxconfig.best5" = Ref(
+                $"params.idxconfig"[partialsortperm($"objective", 1:5)[1:5]],
+            )
+        end
+
+        # 2nd pass: Do NOT group by variant now to be able to combine across
+        # variants.
+        @groupby vcat(
+            groupby_dgp,
+            [
+                "idx_dgp",
+                "params.algorithm",
+                "params.run.idx_rep",
+                "params.run.seedtrain",
+            ],
+        )
+        # DataFrameMeta's @astable makes it possible that
+        # intermediate results can be used within the same begin…end
+        # block.
+        @combine @astable begin
+            # Some runs may still be missing, let's be sure. Note
+            # that this does not do extensive checking (but only
+            # checks cases where at least one run exists), use
+            # checkprestudy.jl for more extensive checking.
+            $"nvariants_actual" = length($"params.variant")
+            # Maximum number of pairwise comparisons for this number of
+            # variants.
+            $"npairs_total" = binomial.($"nvariants_actual", 2)
+            # Count how often each config was the best.
+            $"counts_idxconfig_best" = countmap($"idxconfig.best")
+            $"npairs_same_winner" =
+                sum(binomial.(values($"counts_idxconfig_best"), 2))
+            $"npairs_different_winner" =
+                $"npairs_total" .- $"npairs_same_winner"
+            $"rate_different_winner" =
+                $"npairs_different_winner" ./ $"npairs_total"
+
+            # Number of top-5 configs (by index) shared between variants.
+            $"shared_best5" = Ref(reduce(intersect, $"idxconfig.best5"))
+            $"n_shared_best5" = length(getindex($"shared_best5"))
+            $"agreement_best5" = $"n_shared_best5" ./ 5
+        end
+    end
 end
 
 if !isinteractive()

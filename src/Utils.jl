@@ -133,6 +133,17 @@ function kendalls_w(scores::AbstractMatrix)
     end
 end
 
+"""
+    kendalls_w(scores::NamedTuple) -> Float64
+
+Passes through to `kendalls_w(scores::AbstractMatrix)`. Assumes that each
+property name corresponds to one judge and all values are vectors of the same
+length.
+"""
+function kendalls_w(scores::NamedTuple)
+    return kendalls_w(reduce(hcat, values(scores)))
+end
+
 function confirm(prompt::String="Continue?"; default::Bool=true)
     options = default ? "Y/n" : "y/N"
 
