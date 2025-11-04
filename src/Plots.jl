@@ -49,10 +49,11 @@ prettydict = Dict(
     :ext_min_samples_split_above_minimum =>
         raw"n_\text{min samples split > min}",
     # MGA parameters.
-    :init_rate_coverage_min => raw"r_\text{min cov}",
-    :mutate_rate_mut => raw"p_\mu",
-    :mutate_rate_std => raw"\sigma_\mu",
     :recomb_rate => raw"p_\text{X}",
+    :mutate_p_struct => raw"p_\mu^{(struct)}",
+    :mutate_rate_std_wiggles => raw"r_{\sigma wiggle}",
+    :mutate_p_copy => raw"p_\mu^{(copy)}",
+    :mutate_ncopies => raw"n_\mu^{(copy)}",
 )
 pretty(var) = L"%$(prettydict[var])"
 prettyval(var, val) = L"%$(prettydict[var]) = %$val"
