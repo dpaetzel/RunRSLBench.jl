@@ -181,6 +181,13 @@ def annotate_runs(experiment_name, status, jobid, task=None, reason=None):
         run_id = run.info.run_id
         changed = False
 
+        if status == "usable" and run.info.status != "FINISHED":
+            print(
+                f"Skipping unfinished run {run.info.run_id} "
+                f"named {run.info.run_name}."
+            )
+            continue
+
         # Only write status if it's not already set as requested (writing stuff
         # is expensive).
         if run.data.tags.get("status") != status:
