@@ -719,7 +719,7 @@ function Experiments.loadorfetchdata(
     return (; mlfruns=mlfrunsall, df=dfall)
 end
 
-function loadorfetchusable(mlf, expname; reload=false)
+function loadorfetchusable(mlf, expname; reload=false, max_results=1000)
     @info "Loading usable data for experiment $expname  …"
     fpath_mlfruns = datadir(
         "20-algorithms",
@@ -746,6 +746,7 @@ function loadorfetchusable(mlf, expname; reload=false)
             mlf,
             mlfexp;
             filter="attributes.status = \"FINISHED\" AND tags.status = \"usable\"",
+            max_results,
         )
         safesave(fpath_mlfruns, (; mlfruns))
         @info "Loaded $(length(mlfruns)) runs from experiment $expname."

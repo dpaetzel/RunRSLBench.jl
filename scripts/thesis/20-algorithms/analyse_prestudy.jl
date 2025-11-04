@@ -99,7 +99,13 @@ function analyse(; plots=true, reload=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    # df = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    df = loadorfetchusable(
+        mlf,
+        "prestudy-DT-XCSF-MGA-but-too-small-datasets-pre-2025-10-28";
+        reload=reload,
+        max_results=1000,
+    )
 
     # Fix types. Unlikely to yield strange things but always check, e.g. by
     # `show(stdout, "text/plain", describe(df))`!
