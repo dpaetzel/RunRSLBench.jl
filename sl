@@ -58,7 +58,7 @@ function watch -a jobid
 end
 
 function study
-    cat $argv[1] | awk -F , '{ print $3 }' | xargs -d , sacct --format=JobID,state,elapsed -j
+    cat $argv[1] | awk -F , '{ print "-j", $3 }' | xargs sacct --format=JobID,state,elapsed,node
 end
 
 if set -q argv[1]
