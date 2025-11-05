@@ -240,7 +240,7 @@ function runreps(
     @info "N=$N" nreps ndatasets
 
     # Check what has already been run.
-    mlfexp = getexperiment(mlf, "prestudy")
+    mlfexp = getexperiment(mlf, name_exp)
     dfalreadyrun = Utils.searchrunsdf(
         mlf,
         mlfexp;
@@ -251,24 +251,55 @@ function runreps(
                "AND params.variant = \"$variant\" ",
     )
 
+    # Validate.
+    allsettings = Dict(
+        p => getproperty(type_model(), p) for p in propertynames(type_model())
+    )
+    configuredsettings = Dict(pairs(merge(configfixed, config)))
+    unconfiguredsettings = Dict(
+        k => allsettings[k] for
+        k in setdiff(keys(allsettings), keys(configuredsettings))
+    )
+    if keys(allsettings) != keys(configuredsettings)
+        let prettydict(d) =
+                join(sort(["- $k = $v" for (k, v) in pairs(d)]), "\n")
+            @warn "Not all hyperparameters were configured " *
+                  "explictly.\n" *
+                  "You DID configure these:\n" *
+                  prettydict(configuredsettings) *
+                  "\n" *
+                  "You did NOT configure these " *
+                  "(default values used, note that :rng will be " *
+                  "overwritten):\n" *
+                  prettydict(unconfiguredsettings)
+        end
+    end
+    # RNG will be overwritten below.
+    # delete!(unconfiguredsettings, :rng)
+
     profileif(profile) do profile
         for (seedtrain, (; X, y)) in collect(sort(datas))[1:ndatasets]
             for idx_rep in 1:nreps
 
                 # Skip if this exact config/seedtrain/idx_rep combo was already
                 # run for this algorithm/variant/DGP combo.
-                existing =
-                    @rsubset dfalreadyrun $"params.idxconfig" == idxconfig &&
+                #
+                # If there are no runs then there are no columns and the
+                # @rsubset fails.
+                if !isempty(dfalreadyrun)
+                    existing = @rsubset dfalreadyrun $"params.idxconfig" ==
+                                          idxconfig &&
                                           $"params.run.seedtrain" ==
                                           seedtrain &&
                                           $"params.run.idx_rep" == idx_rep
-                if nrow(existing) == 1
-                    @info "Skipping configuration already marked usable."
-                    continue
-                elseif nrow(existing) > 1
-                    @error "Configuration was marked usable already more " *
-                           "than once, should investigate!"
-                    continue
+                    if nrow(existing) == 1
+                        @info "Skipping configuration already marked usable."
+                        continue
+                    elseif nrow(existing) > 1
+                        @error "Configuration was marked usable already more " *
+                               "than once, should investigate!"
+                        continue
+                    end
                 end
 
                 runmlf(
@@ -289,6 +320,7 @@ function runreps(
                     algorithm=alg,
                     variant,
                     prefixnt(configfixed, "alg.fixed.")...,
+                    prefixnt(unconfiguredsettings, "alg.fixed.")...,
                     prefixnt(config, "alg.")...,
                     prefixnt(info, "info.")...,
                     # Simplify grouping the results by config.
@@ -318,11 +350,9 @@ function runreps(
                     # Configure.
                     @info "Config:\n" * string(config)
                     @info "Info:\n" * string(info)
-                    model = type_model(;
-                        rng=100 + idx_rep,
-                        configfixed...,
-                        config...,
-                    )
+                    rng = 100 + idx_rep
+                    logparam(mlf, mlfrun, "params.rng", rng)
+                    model = type_model(; rng, configfixed..., config...)
 
                     # Fit.
                     @info "Fitting model …"
