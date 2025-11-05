@@ -36,10 +36,10 @@ function hpsfixed(::Type{MGARegressor}, variant, N, DX; testonly=false)
     # mg: Gaussian wiggle enabled
     # mc: Gaussian wiggle and copy enabled
     if "mw" ∈ vardecoded
-        mutate_rate_standard = 1.0
+        mutate_p_copy = 0.0
     elseif "mc" ∈ vardecoded
-        # TODO Consider to tune this maybe?
-        mutate_rate_standard = 0.9
+        # Value unimportant since it gets overwritten.
+        mutate_p_copy = 0.01
     else
         throw(ArgumentError("no known rm/add mutation strength configured"))
     end
@@ -84,11 +84,15 @@ function hpsfixed(::Type{MGARegressor}, variant, N, DX; testonly=false)
         init_rate_var_beta_min=0.0,
         init_rate_var_beta_max=1.0,
         # Mutation.
+        # mutate_p_struct vary
+        mutate_p_copy,
         # `mutate_rate_wiggles::Float64`: Rate of Gaussian wiggle condition
         # parameter mutation in units of `1.0 / (2 * DX * length(genotype))`.
         # `mutate_rate_wiggles==1.0` corresponds to on average mutating a single
         # dimension of a single condition (i.e. a single float).
         mutate_rate_wiggles=1.0,
+        # mutate_rate_std_wiggles vary
+        # mutate_ncopies vary
         mutate_p_add=0.5,
         # Recombination.
         recomb,
