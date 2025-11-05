@@ -47,7 +47,7 @@ function hpsfixed(::Type{MGARegressor}, variant, N, DX; testonly=false)
     # fs: WeightedSumRelative fitness
     # fa: AICc fitness
     if "fs" ∈ vardecoded
-        fiteval = :WeightedSumRelative
+        fiteval = :WeightedSum
     elseif "fa" ∈ vardecoded
         fiteval = :NegAIC
     else
