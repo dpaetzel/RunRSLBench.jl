@@ -2077,3 +2077,327 @@ function table_plot_best_config_stability_dgp(df)
 
     return nothing
 end
+
+function analyse_MGA_fitness_variants(
+    jids=vcat(739435:739439, 739908:739912);
+    reload=false,
+)
+    set_mytheme!()
+
+    @warn "Use usable runs only in analyse_MGA_fitness_variants (i.e. use df)"
+
+    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
+        "http://localhost:5001/api"
+    else
+        "http://localhost:5000/api"
+    end
+    mlf = getmlf(; url=urlmlf)
+
+    mlfexp = getexperiment(mlf, "prestudy")
+
+    df = DataFrame()
+    for jid in jids
+        fpath_cache = datadir(savename("checkMGAdurations", (; jid), "arrow"))
+        if reload || !isfile(fpath_cache)
+            @info "Results not cached (or reload requested), loading from MLflow …"
+            df_ = Utils.searchrunsdf(
+                mlf,
+                mlfexp;
+                filter="tags.status = \"usable\" " *
+                       "AND params.algorithm = \"MGA\" " *
+                       "AND attributes.run_name LIKE \"$jid\\_%\" " *
+                       "AND attributes.status = \"FINISHED\"",
+            )
+            @rtransform! df_ :jid = jid
+            @info "Serializing to $fpath_cache …"
+            Arrow.write(fpath_cache, df_)
+        else
+            @info "Loading cached results for JobID=$jid …"
+            df_ = DataFrame(Arrow.Table(fpath_cache))
+        end
+
+        append!(df, df_; cols=:union)
+    end
+
+    # Fix missings.
+    @rtransform! df $"params.alg.mutate_p_copy" = ifelse(
+        ismissing($"params.alg.mutate_p_copy"),
+        MGARegressor().mutate_p_copy,
+        $"params.alg.mutate_p_copy",
+    )
+
+    # Fix types. Unlikely to yield strange things but always check, e.g. by
+    # `show(stdout, "text/plain", describe(df))`!
+    mapcols!(MLFlowUtils.parseth, df)
+
+    addhpoobj!(df)
+    @transform! df :objective = disallowmissing(:objective)
+
+    @info "Contrasting different runtimes for different fitness variants …"
+    display(
+        unstack(
+            (@by df ["params.dgp.DX", "params.variant"] begin
+                :μduration =
+                    Dates.canonicalize.(
+                        Millisecond.(
+                            round.(Int, mean(Dates.value.($"duration")))
+                        )
+                    )
+            end),
+            "params.variant",
+            :μduration,
+        ),
+    )
+
+    # Strip fitness from variant name, will use dedicated fiteval column to
+    # get it.
+    @rtransform! df $"params.variant" = "*-" * $"params.variant"[4:end]
+
+    label_fiteval = "Fitness Function"
+    fig = Figure()
+    grid = draw!(
+        fig,
+        data(df) *
+        mapping(
+            "params.variant" => "Algorithm Variant",
+            :duration =>
+                (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
+            row="params.dgp.DX" => Plots.prettyval(:DX),
+            dodge="params.alg.fixed.fiteval" =>
+                Plots.pretty_nolatex => label_fiteval,
+            color="params.alg.fixed.fiteval" =>
+                Plots.pretty_nolatex => label_fiteval,
+        ) *
+        # AOG.histogram(; bins=30);
+        visual(BoxPlot);
+        facet=(; linkxaxes=:none),
+    )
+    legend!(
+        fig[1, 1],
+        grid;
+        tellheight=false,
+        tellwidth=false,
+        halign=:left,
+        valign=:top,
+        margin=(10, 10, 10, 0),
+    )
+    display(fig)
+    println()
+
+    @info "Estimating total study runtime …"
+    # Mean runtime of fs fitness.
+    μ = Millisecond(
+        round(
+            Int,
+            mean(
+                Dates.value.(
+                    (@rsubset df $"params.alg.fixed.fiteval" ==
+                                 "WeightedSum").duration
+                ),
+            ),
+        ),
+    )
+    μfa = Millisecond(
+        round(
+            Int,
+            mean(
+                Dates.value.(
+                    (@rsubset df $"params.alg.fixed.fiteval" ==
+                                 "NegAIC").duration
+                ),
+            ),
+        ),
+    )
+    total(μ) =
+        μ *
+        # Number of DGPs.
+        160 *
+        # Number of datasets.
+        # 3 *
+        1 *
+        # Number of repeats.
+        3 *
+        # Number of variants.
+        5 *
+        # Number of configs to test.
+        64 /
+        # Parallelization factor. (Actually 48 but I gotta leave space for
+        # others.)
+        32
+    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fs variant: " *
+          "$(Dates.canonicalize(total(μ)))."
+    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fa variant: " *
+          "$(Dates.canonicalize(total(μfa)))."
+
+    for what in [
+        :objective,
+        "metrics.absolute_error.mean.holdout_mean",
+        "metrics.convscore",
+        "metrics.nrules_incldefault",
+        "metrics.dissimilarity",
+    ]
+        fig = Figure()
+        grid = draw!(
+            fig,
+            data(df) *
+            mapping(
+                "params.variant" => "Algorithm Variant",
+                what;
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                dodge="params.alg.fixed.fiteval" =>
+                    Plots.pretty_nolatex => label_fiteval,
+                color="params.alg.fixed.fiteval" =>
+                    Plots.pretty_nolatex => label_fiteval,
+            ) *
+            # AOG.histogram(; bins=30);
+            visual(BoxPlot);
+            facet=(; linkxaxes=:none),
+        )
+        legend!(
+            fig[1, 1],
+            grid;
+            tellheight=false,
+            tellwidth=false,
+            halign=:left,
+            valign=:top,
+            margin=(10, 10, 10, 0),
+        )
+        display(fig)
+        println()
+    end
+
+    @chain df begin
+        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
+        @combine :cor_finalK_duration = corspearman(
+            $"metrics.nrules_incldefault",
+            Dates.value.($"duration"),
+        )
+    end
+
+    @chain df begin
+        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
+        @combine :cor_dgpK_finalK =
+            corspearman($"params.dgp.K", $"metrics.nrules_incldefault")
+    end
+
+    # For more straightforward grids in AOG plots. Don't need it rn.
+    add_dgpidx!(df)
+
+    let _df = df, df = best_config_changed_by_variant(df)
+        layers =
+            AOG.data(df) *
+            AOG.mapping(
+                "idx_dgp",
+                "rate_different_winner";
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                col="params.dgp.K" => Plots.prettyval(:K),
+            ) *
+            visual(BarPlot)
+        fig = draw(layers)
+        display(fig)
+        println()
+
+        layers =
+            AOG.data(df) *
+            AOG.mapping(
+                "idx_dgp",
+                "agreement_best5";
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                col="params.dgp.K" => Plots.prettyval(:K),
+            ) *
+            visual(BarPlot)
+        fig = draw(layers)
+        display(fig)
+        println()
+    end
+
+    return nothing
+end
+
+groupby_algvar = ["params.algorithm", "params.variant"]
+
+groupby_dgp = [
+@ -537,85 +301,6 @@ function estimate_mean_concurrency(df)
+    return weighted_sum / total_time
+end
+
+# TODO Extract this to analyse_prestudy.jl
+"""
+For each DGP × training dataset seed × restart, look at best config (by index)
+agreement across MGA variants.
+
+There are two things computed: the rate of agreement on the winning config and
+the size of the intersection of the 5 (5 variants) vectors of top-5 config
+indices. If the latter is 0 then no agreement at all and if it's 5 it means that
+all 5 variants have the same top-5 (albeit possibly in different order). This is
+simply divided by 5 then to get something in [0, 1] (1 meaning full agreement).
+"""
+function best_config_changed_by_variant(df)
+    return @chain df begin
+        # Very important as otherwise Kendall's τ etc. don't make sense.
+        @orderby $"params.idxconfig"
+
+        # TODO Consider to compare top 10% or something instead of only best
+
+        # 1st pass: Compute best config per variant.
+        @groupby vcat(
+            groupby_dgp,
+            [
+                "idx_dgp",
+                "params.algorithm",
+                "params.run.idx_rep",
+                "params.run.seedtrain",
+                # DO in the first pass group by "variant" to compute the best
+                # config for this.
+                "params.variant",
+            ],
+        )
+        @aside @assert all(combine(_, nrow).nrow .> 0)
+        @combine begin
+            $"idxconfig.best" = $"params.idxconfig"[argmin($"objective")]
+            $"idxconfig.best5" = Ref(
+                $"params.idxconfig"[partialsortperm($"objective", 1:5)[1:5]],
+            )
+        end
+
+        # 2nd pass: Do NOT group by variant now to be able to combine across
+        # variants.
+        @groupby vcat(
+            groupby_dgp,
+            [
+                "idx_dgp",
+                "params.algorithm",
+                "params.run.idx_rep",
+                "params.run.seedtrain",
+            ],
+        )
+        # DataFrameMeta's @astable makes it possible that
+        # intermediate results can be used within the same begin…end
+        # block.
+        @combine @astable begin
+            # Some runs may still be missing, let's be sure. Note
+            # that this does not do extensive checking (but only
+            # checks cases where at least one run exists), use
+            # checkprestudy.jl for more extensive checking.
+            $"nvariants_actual" = length($"params.variant")
+            # Maximum number of pairwise comparisons for this number of
+            # variants.
+            $"npairs_total" = binomial.($"nvariants_actual", 2)
+            # Count how often each config was the best.
+            $"counts_idxconfig_best" = countmap($"idxconfig.best")
+            $"npairs_same_winner" =
+                sum(binomial.(values($"counts_idxconfig_best"), 2))
+            $"npairs_different_winner" =
+                $"npairs_total" .- $"npairs_same_winner"
+            $"rate_different_winner" =
+                $"npairs_different_winner" ./ $"npairs_total"
+
+            # Number of top-5 configs (by index) shared between variants.
+            $"shared_best5" = Ref(reduce(intersect, $"idxconfig.best5"))
+            $"n_shared_best5" = length(getindex($"shared_best5"))
+            $"agreement_best5" = $"n_shared_best5" ./ 5
+        end
+    end
+end
