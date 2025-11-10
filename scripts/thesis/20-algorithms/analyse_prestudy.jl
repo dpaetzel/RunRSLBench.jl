@@ -91,7 +91,7 @@ function compare_DT_runtimes()
     return nothing
 end
 
-function analyse(; plots=true, reload=false)
+function analyse(; plots=true, reload=false, yall=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
         "http://localhost:5001/api"
     else
@@ -99,13 +99,7 @@ function analyse(; plots=true, reload=false)
     end
     mlf = getmlf(; url=urlmlf)
 
-    # df = loadorfetchusable(mlf, "prestudy"; reload=reload)
-    df = loadorfetchusable(
-        mlf,
-        "prestudy-DT-XCSF-MGA-but-too-small-datasets-pre-2025-10-28";
-        reload=reload,
-        max_results=1000,
-    )
+    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
 
     # Fix types. Unlikely to yield strange things but always check, e.g. by
     # `show(stdout, "text/plain", describe(df))`!
@@ -119,21 +113,22 @@ function analyse(; plots=true, reload=false)
 
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
-    _df = deepcopy(df)
 
     addhpoobj!(df)
 
+    # The MGA fitness variant analysis needs a copy of the DF that includes both
+    # MGA variants.
+    df_incl_MGA_fa = deepcopy(df)
+
+    # Since the NegAIC fitness variant is inferior, we don't use it for the main
+    # bunch of the analysis.
+    df = @rsubset df $"params.algorithm" != "MGA" ||
+                $"params.alg.fixed.fiteval" != "NegAIC"
+
     # Analyses.
 
-    if confirm("Plot durations?")
-        plotduration(df)
-    end
-
-    if confirm("Analyse HP ranges for being reasonable?")
-        analyse_hplandscape(df)
-    end
-
-    if confirm("Analyse HPO stability if different dataset/another restart?")
+    if yall ||
+       confirm("Analyse HPO stability if different dataset/another restart?")
         # Investigate how important restarts are for HPO. See [[Do I need to restart
         # for same dataset?]] and the docstrings of these steps.
         #
@@ -152,7 +147,7 @@ function analyse(; plots=true, reload=false)
         # different datasets for each alg variant.
         table_plot_best_config_stability(df, :dataset)
 
-        if confirm("Show HPO objective landscape overview?")
+        if yall || confirm("Show HPO objective landscape overview?")
             # Show HPO objective landscape overview.
             for (alg, variant) in
                 [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
@@ -173,7 +168,20 @@ function analyse(; plots=true, reload=false)
         end
     end
 
-    if confirm("Analyse best-config stability across DGPs at same grid point?")
+    if yall || confirm("Plot durations?")
+        plotduration(df)
+    end
+
+    if yall || confirm("Compare MGA fitness functions?")
+        analyse_MGA_fitness_variants(df_incl_MGA_fa)
+    end
+
+    if yall || confirm("Analyse HP ranges for being reasonable?")
+        analyse_hplandscape(df)
+    end
+
+    if yall ||
+       confirm("Analyse best-config stability across DGPs at same grid point?")
         table_plot_best_config_stability_dgp(df)
     end
 
@@ -181,7 +189,7 @@ function analyse(; plots=true, reload=false)
         analyse_nrules_impact_on_objective(df)
     end
 
-    if confirm("Analyse absolute error distributions?")
+    if confirm("Analyse absolute error distributions (this takes some time)?")
         foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
             # fixmetrics(mlf, dfeval)
             absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
@@ -1610,7 +1618,7 @@ function analyse_hplandscape(df)
                     :edgescores_mean <= 0.3
             end
 
-            if confirm("Plot mean edge scores per grid point?")
+            if true || confirm("Plot mean edge scores per grid point?")
                 layers =
                     mapping(;
                         row=(
@@ -2078,173 +2086,48 @@ function table_plot_best_config_stability_dgp(df)
     return nothing
 end
 
-function analyse_MGA_fitness_variants(
-    jids=vcat(739435:739439, 739908:739912);
-    reload=false,
-)
+function analyse_MGA_fitness_variants(df)
     set_mytheme!()
 
-    @warn "Use usable runs only in analyse_MGA_fitness_variants (i.e. use df)"
+    let df = @chain df begin
+            @rsubset $"params.algorithm" == "MGA"
 
-    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
-        "http://localhost:5001/api"
-    else
-        "http://localhost:5000/api"
-    end
-    mlf = getmlf(; url=urlmlf)
-
-    mlfexp = getexperiment(mlf, "prestudy")
-
-    df = DataFrame()
-    for jid in jids
-        fpath_cache = datadir(savename("checkMGAdurations", (; jid), "arrow"))
-        if reload || !isfile(fpath_cache)
-            @info "Results not cached (or reload requested), loading from MLflow …"
-            df_ = Utils.searchrunsdf(
-                mlf,
-                mlfexp;
-                filter="tags.status = \"usable\" " *
-                       "AND params.algorithm = \"MGA\" " *
-                       "AND attributes.run_name LIKE \"$jid\\_%\" " *
-                       "AND attributes.status = \"FINISHED\"",
+            # Fix missings with default values.
+            @rtransform $"params.alg.mutate_p_copy" = ifelse(
+                ismissing($"params.alg.mutate_p_copy"),
+                MGARegressor().mutate_p_copy,
+                $"params.alg.mutate_p_copy",
             )
-            @rtransform! df_ :jid = jid
-            @info "Serializing to $fpath_cache …"
-            Arrow.write(fpath_cache, df_)
-        else
-            @info "Loading cached results for JobID=$jid …"
-            df_ = DataFrame(Arrow.Table(fpath_cache))
         end
-
-        append!(df, df_; cols=:union)
-    end
-
-    # Fix missings.
-    @rtransform! df $"params.alg.mutate_p_copy" = ifelse(
-        ismissing($"params.alg.mutate_p_copy"),
-        MGARegressor().mutate_p_copy,
-        $"params.alg.mutate_p_copy",
-    )
-
-    # Fix types. Unlikely to yield strange things but always check, e.g. by
-    # `show(stdout, "text/plain", describe(df))`!
-    mapcols!(MLFlowUtils.parseth, df)
-
-    addhpoobj!(df)
-    @transform! df :objective = disallowmissing(:objective)
-
-    @info "Contrasting different runtimes for different fitness variants …"
-    display(
-        unstack(
-            (@by df ["params.dgp.DX", "params.variant"] begin
-                :μduration =
-                    Dates.canonicalize.(
-                        Millisecond.(
-                            round.(Int, mean(Dates.value.($"duration")))
+        @info "Contrasting different runtimes for different fitness variants …"
+        display(
+            unstack(
+                (@by df ["params.dgp.DX", "params.variant"] begin
+                    :μduration =
+                        Dates.canonicalize.(
+                            Millisecond.(
+                                round.(Int, mean(Dates.value.($"duration")))
+                            )
                         )
-                    )
-            end),
-            "params.variant",
-            :μduration,
-        ),
-    )
-
-    # Strip fitness from variant name, will use dedicated fiteval column to
-    # get it.
-    @rtransform! df $"params.variant" = "*-" * $"params.variant"[4:end]
-
-    label_fiteval = "Fitness Function"
-    fig = Figure()
-    grid = draw!(
-        fig,
-        data(df) *
-        mapping(
-            "params.variant" => "Algorithm Variant",
-            :duration =>
-                (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
-            row="params.dgp.DX" => Plots.prettyval(:DX),
-            dodge="params.alg.fixed.fiteval" =>
-                Plots.pretty_nolatex => label_fiteval,
-            color="params.alg.fixed.fiteval" =>
-                Plots.pretty_nolatex => label_fiteval,
-        ) *
-        # AOG.histogram(; bins=30);
-        visual(BoxPlot);
-        facet=(; linkxaxes=:none),
-    )
-    legend!(
-        fig[1, 1],
-        grid;
-        tellheight=false,
-        tellwidth=false,
-        halign=:left,
-        valign=:top,
-        margin=(10, 10, 10, 0),
-    )
-    display(fig)
-    println()
-
-    @info "Estimating total study runtime …"
-    # Mean runtime of fs fitness.
-    μ = Millisecond(
-        round(
-            Int,
-            mean(
-                Dates.value.(
-                    (@rsubset df $"params.alg.fixed.fiteval" ==
-                                 "WeightedSum").duration
-                ),
+                end),
+                "params.variant",
+                :μduration,
             ),
-        ),
-    )
-    μfa = Millisecond(
-        round(
-            Int,
-            mean(
-                Dates.value.(
-                    (@rsubset df $"params.alg.fixed.fiteval" ==
-                                 "NegAIC").duration
-                ),
-            ),
-        ),
-    )
-    total(μ) =
-        μ *
-        # Number of DGPs.
-        160 *
-        # Number of datasets.
-        # 3 *
-        1 *
-        # Number of repeats.
-        3 *
-        # Number of variants.
-        5 *
-        # Number of configs to test.
-        64 /
-        # Parallelization factor. (Actually 48 but I gotta leave space for
-        # others.)
-        32
-    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
-          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fs variant: " *
-          "$(Dates.canonicalize(total(μ)))."
-    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
-          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fa variant: " *
-          "$(Dates.canonicalize(total(μfa)))."
+        )
 
-    for what in [
-        :objective,
-        "metrics.absolute_error.mean.holdout_mean",
-        "metrics.convscore",
-        "metrics.nrules_incldefault",
-        "metrics.dissimilarity",
-    ]
+        # Strip fitness from variant name, will use dedicated fiteval column to
+        # get it.
+        @rtransform! df $"params.variant" = "*-" * $"params.variant"[4:end]
+
+        label_fiteval = "Fitness Function"
         fig = Figure()
         grid = draw!(
             fig,
             data(df) *
             mapping(
                 "params.variant" => "Algorithm Variant",
-                what;
+                :duration =>
+                    (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
                 row="params.dgp.DX" => Plots.prettyval(:DX),
                 dodge="params.alg.fixed.fiteval" =>
                     Plots.pretty_nolatex => label_fiteval,
@@ -2266,61 +2149,138 @@ function analyse_MGA_fitness_variants(
         )
         display(fig)
         println()
-    end
 
-    @chain df begin
-        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
-        @combine :cor_finalK_duration = corspearman(
-            $"metrics.nrules_incldefault",
-            Dates.value.($"duration"),
+        @info "Estimating total study runtime …"
+        # Mean runtime of fs fitness.
+        μ = Millisecond(
+            round(
+                Int,
+                mean(
+                    Dates.value.(
+                        (@rsubset df $"params.alg.fixed.fiteval" ==
+                                     "WeightedSum").duration
+                    ),
+                ),
+            ),
         )
-    end
+        μfa = Millisecond(
+            round(
+                Int,
+                mean(
+                    Dates.value.(
+                        (@rsubset df $"params.alg.fixed.fiteval" ==
+                                     "NegAIC").duration
+                    ),
+                ),
+            ),
+        )
+        total(μ) =
+            μ *
+            # Number of DGPs.
+            160 *
+            # Number of datasets.
+            # 3 *
+            1 *
+            # Number of repeats.
+            3 *
+            # Number of variants.
+            5 *
+            # Number of configs to test.
+            64 /
+            # Parallelization factor. (Actually 48 but I gotta leave space for
+            # others.)
+            32
+        @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+              "DX∈{2,5,8,11}, roughly extrapolated total runtime of fs variant: " *
+              "$(Dates.canonicalize(total(μ)))."
+        @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+              "DX∈{2,5,8,11}, roughly extrapolated total runtime of fa variant: " *
+              "$(Dates.canonicalize(total(μfa)))."
 
-    @chain df begin
-        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
-        @combine :cor_dgpK_finalK =
-            corspearman($"params.dgp.K", $"metrics.nrules_incldefault")
-    end
+        for what in [
+            :objective,
+            "metrics.absolute_error.mean.holdout_mean",
+            "metrics.convscore",
+            "metrics.nrules_incldefault",
+            "metrics.dissimilarity",
+        ]
+            fig = Figure()
+            grid = draw!(
+                fig,
+                data(df) *
+                mapping(
+                    "params.variant" => "Algorithm Variant",
+                    what;
+                    row="params.dgp.DX" => Plots.prettyval(:DX),
+                    dodge="params.alg.fixed.fiteval" =>
+                        Plots.pretty_nolatex => label_fiteval,
+                    color="params.alg.fixed.fiteval" =>
+                        Plots.pretty_nolatex => label_fiteval,
+                ) *
+                # AOG.histogram(; bins=30);
+                visual(BoxPlot);
+                facet=(; linkxaxes=:none),
+            )
+            legend!(
+                fig[1, 1],
+                grid;
+                tellheight=false,
+                tellwidth=false,
+                halign=:left,
+                valign=:top,
+                margin=(10, 10, 10, 0),
+            )
+            display(fig)
+            println()
+        end
 
-    # For more straightforward grids in AOG plots. Don't need it rn.
-    add_dgpidx!(df)
+        @chain df begin
+            @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
+            @combine :cor_finalK_duration = corspearman(
+                $"metrics.nrules_incldefault",
+                Dates.value.($"duration"),
+            )
+        end
 
-    let _df = df, df = best_config_changed_by_variant(df)
-        layers =
-            AOG.data(df) *
-            AOG.mapping(
-                "idx_dgp",
-                "rate_different_winner";
-                row="params.dgp.DX" => Plots.prettyval(:DX),
-                col="params.dgp.K" => Plots.prettyval(:K),
-            ) *
-            visual(BarPlot)
-        fig = draw(layers)
-        display(fig)
-        println()
+        @chain df begin
+            @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
+            @combine :cor_dgpK_finalK =
+                corspearman($"params.dgp.K", $"metrics.nrules_incldefault")
+        end
 
-        layers =
-            AOG.data(df) *
-            AOG.mapping(
-                "idx_dgp",
-                "agreement_best5";
-                row="params.dgp.DX" => Plots.prettyval(:DX),
-                col="params.dgp.K" => Plots.prettyval(:K),
-            ) *
-            visual(BarPlot)
-        fig = draw(layers)
-        display(fig)
-        println()
+        # For more straightforward grids in AOG plots. Don't need it rn.
+        add_dgpidx!(df)
+
+        let _df = df, df = best_config_changed_by_variant(df)
+            layers =
+                AOG.data(df) *
+                AOG.mapping(
+                    "idx_dgp",
+                    "rate_different_winner";
+                    row="params.dgp.DX" => Plots.prettyval(:DX),
+                    col="params.dgp.K" => Plots.prettyval(:K),
+                ) *
+                visual(BarPlot)
+            fig = draw(layers)
+            display(fig)
+            println()
+
+            layers =
+                AOG.data(df) *
+                AOG.mapping(
+                    "idx_dgp",
+                    "agreement_best5";
+                    row="params.dgp.DX" => Plots.prettyval(:DX),
+                    col="params.dgp.K" => Plots.prettyval(:K),
+                ) *
+                visual(BarPlot)
+            fig = draw(layers)
+            display(fig)
+            println()
+        end
     end
 
     return nothing
-end
-
-groupby_algvar = ["params.algorithm", "params.variant"]
-
-groupby_dgp = [
-@ -537,85 +301,6 @@ function estimate_mean_concurrency(df)
-    return weighted_sum / total_time
 end
 
 # TODO Extract this to analyse_prestudy.jl
