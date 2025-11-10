@@ -95,6 +95,29 @@ def get_pending_runs(experiment_name, nloops_max=100):
     return out
 
 
+def mark_pending_runs_broken(experiment_name, nloops_max=100):
+    runs = get_pending_runs(experiment_name, nloops_max)
+    for run in runs:
+        print(run)
+
+        choice = input("Wanna mark as broken?").strip()
+        if choice == "y":
+            reason = input("Reason? [unfinished]")
+            if not reason:
+                reason = "unfinished"
+                run_id = run.info.run_id
+                mlf.set_tag(run_id, "status", "broken")
+                # Always update the annotated at time.
+                mlf.set_tag(
+                    run_id, "annotated_at", datetime.now().isoformat(timespec="seconds")
+                )
+                mlf.set_tag(run_id, "reason", reason)
+        elif choice == "n":
+            print("Skipping …")
+        else:
+            print("Invalid input")
+
+
 def get_runs(experiment_name, jobid, task=None, nloops_max=100):
     if task is not None:
         searchstring = f"{jobid}\\_{task}"
