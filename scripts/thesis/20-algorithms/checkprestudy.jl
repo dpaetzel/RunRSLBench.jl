@@ -23,7 +23,10 @@ function doit(; reload=false)
     return nothing
 end
 
-function checkmanyMGAthings(jids=739435:739439)
+function analyse_MGA_fitness_variants(
+    jids=vcat(739435:739439, 739908:739912);
+    reload=false,
+)
     set_mytheme!()
 
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
@@ -38,12 +41,12 @@ function checkmanyMGAthings(jids=739435:739439)
     df = DataFrame()
     for jid in jids
         fpath_cache = datadir(savename("checkMGAdurations", (; jid), "arrow"))
-        if !isfile(fpath_cache)
-            @info "Results not cached, loading from MLflow …"
+        if reload || !isfile(fpath_cache)
+            @info "Results not cached (or reload requested), loading from MLflow …"
             df_ = Utils.searchrunsdf(
                 mlf,
                 mlfexp;
-                filter="tags.status = \"pending\" " *
+                filter="tags.status = \"usable\" " *
                        "AND params.algorithm = \"MGA\" " *
                        "AND attributes.run_name LIKE \"$jid\\_%\" " *
                        "AND attributes.status = \"FINISHED\"",
@@ -59,6 +62,13 @@ function checkmanyMGAthings(jids=739435:739439)
         append!(df, df_; cols=:union)
     end
 
+    # Fix missings.
+    @rtransform! df $"params.alg.mutate_p_copy" = ifelse(
+        ismissing($"params.alg.mutate_p_copy"),
+        MGARegressor().mutate_p_copy,
+        $"params.alg.mutate_p_copy",
+    )
+
     # Fix types. Unlikely to yield strange things but always check, e.g. by
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(MLFlowUtils.parseth, df)
@@ -66,6 +76,7 @@ function checkmanyMGAthings(jids=739435:739439)
     addhpoobj!(df)
     @transform! df :objective = disallowmissing(:objective)
 
+    @info "Contrasting different runtimes for different fitness variants …"
     display(
         unstack(
             (@by df ["params.dgp.DX", "params.variant"] begin
@@ -81,23 +92,66 @@ function checkmanyMGAthings(jids=739435:739439)
         ),
     )
 
-    fig = draw(
+    # Strip fitness from variant name, will use dedicated fiteval column to
+    # get it.
+    @rtransform! df $"params.variant" = "*-" * $"params.variant"[4:end]
+
+    label_fiteval = "Fitness Function"
+    fig = Figure()
+    grid = draw!(
+        fig,
         data(df) *
         mapping(
             "params.variant" => "Algorithm Variant",
             :duration =>
                 (x -> Dates.value(x) / 1000 / 60) => "Duration (min)";
             row="params.dgp.DX" => Plots.prettyval(:DX),
+            dodge="params.alg.fixed.fiteval" =>
+                Plots.pretty_nolatex => label_fiteval,
+            color="params.alg.fixed.fiteval" =>
+                Plots.pretty_nolatex => label_fiteval,
         ) *
         # AOG.histogram(; bins=30);
         visual(BoxPlot);
         facet=(; linkxaxes=:none),
     )
+    legend!(
+        fig[1, 1],
+        grid;
+        tellheight=false,
+        tellwidth=false,
+        halign=:left,
+        valign=:top,
+        margin=(10, 10, 10, 0),
+    )
     display(fig)
     println()
 
-    μ = Millisecond(round(Int, mean(Dates.value.(df.duration))))
-    total =
+    @info "Estimating total study runtime …"
+    # Mean runtime of fs fitness.
+    μ = Millisecond(
+        round(
+            Int,
+            mean(
+                Dates.value.(
+                    (@rsubset df $"params.alg.fixed.fiteval" ==
+                                 "WeightedSum").duration
+                ),
+            ),
+        ),
+    )
+    μfa = Millisecond(
+        round(
+            Int,
+            mean(
+                Dates.value.(
+                    (@rsubset df $"params.alg.fixed.fiteval" ==
+                                 "NegAIC").duration
+                ),
+            ),
+        ),
+    )
+    total(μ) =
         μ *
         # Number of DGPs.
         160 *
@@ -113,31 +167,52 @@ function checkmanyMGAthings(jids=739435:739439)
         # Parallelization factor. (Actually 48 but I gotta leave space for
         # others.)
         32
-    @info "Assuming linearity, roughly extrapolated total runtime: " *
-          "$(Dates.canonicalize(total))."
+    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fs variant: " *
+          "$(Dates.canonicalize(total(μ)))."
+    @info "Assuming mean of selected DX∈{5,8} is similar to mean of " *
+          "DX∈{2,5,8,11}, roughly extrapolated total runtime of fa variant: " *
+          "$(Dates.canonicalize(total(μfa)))."
 
-    fig = draw(
-        data(df) *
-        mapping(
-            "params.variant" => "Algorithm Variant",
-            # :objective;
-            # "metrics.absolute_error.mean.holdout_mean";
-            # "metrics.convscore";
-            "metrics.nrules_incldefault";
-            # "metrics.dissimilarity";
-            # col="params.dgp.K" => Plots.prettyval(:K),
-            row="params.dgp.DX" => Plots.prettyval(:DX),
-        ) *
-        # AOG.histogram(; bins=30);
-        visual(BoxPlot);
-        # (visual(Violin) + scatter());
-        facet=(; linkxaxes=:none),
-    )
-    display(fig)
-    println()
+    for what in [
+        :objective,
+        "metrics.absolute_error.mean.holdout_mean",
+        "metrics.convscore",
+        "metrics.nrules_incldefault",
+        "metrics.dissimilarity",
+    ]
+        fig = Figure()
+        grid = draw!(
+            fig,
+            data(df) *
+            mapping(
+                "params.variant" => "Algorithm Variant",
+                what;
+                row="params.dgp.DX" => Plots.prettyval(:DX),
+                dodge="params.alg.fixed.fiteval" =>
+                    Plots.pretty_nolatex => label_fiteval,
+                color="params.alg.fixed.fiteval" =>
+                    Plots.pretty_nolatex => label_fiteval,
+            ) *
+            # AOG.histogram(; bins=30);
+            visual(BoxPlot);
+            facet=(; linkxaxes=:none),
+        )
+        legend!(
+            fig[1, 1],
+            grid;
+            tellheight=false,
+            tellwidth=false,
+            halign=:left,
+            valign=:top,
+            margin=(10, 10, 10, 0),
+        )
+        display(fig)
+        println()
+    end
 
     @chain df begin
-        @groupby ["params.dgp.DX"]
+        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
         @combine :cor_finalK_duration = corspearman(
             $"metrics.nrules_incldefault",
             Dates.value.($"duration"),
@@ -145,44 +220,13 @@ function checkmanyMGAthings(jids=739435:739439)
     end
 
     @chain df begin
-        @groupby ["params.dgp.DX"]
+        @groupby ["params.dgp.DX", "params.alg.fixed.fiteval"]
         @combine :cor_dgpK_finalK =
             corspearman($"params.dgp.K", $"metrics.nrules_incldefault")
     end
 
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
-
-    # Check correlation between different variants based on config indices.
-    #
-    # Note that this disregards that some config options are not even used by
-    # some of the variants.
-    df_kendallsw = @chain df begin
-        # @rsubset !occursin("x0", $"params.variant")
-        @orderby $"params.idxconfig"
-        @groupby vcat(
-            groupby_dgp,
-            "idx_dgp",
-            "params.algorithm",
-            "params.run.idx_rep",
-            "params.run.seedtrain",
-        )
-        @combine :kendallsW_objective_variant =
-            kendalls_w(AsTable([:objective, Symbol("params.variant")]))
-    end
-
-    layers =
-        AOG.data(df_kendallsw) *
-        AOG.mapping(
-            "idx_dgp",
-            :kendallsW_objective_variant;
-            row="params.dgp.DX" => Plots.prettyval(:DX),
-            col="params.dgp.K" => Plots.prettyval(:K),
-        ) *
-        visual(BarPlot)
-    fig = draw(layers)
-    display(fig)
-    println()
 
     let _df = df, df = best_config_changed_by_variant(df)
         layers =
@@ -211,9 +255,6 @@ function checkmanyMGAthings(jids=739435:739439)
         display(fig)
         println()
     end
-
-    Main.@infiltrate
-    error("Infiltrated")
 
     return nothing
 end

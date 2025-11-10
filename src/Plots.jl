@@ -54,7 +54,11 @@ prettydict = Dict(
     :mutate_rate_std_wiggles => raw"r_{\sigma wiggle}",
     :mutate_p_copy => raw"p_\mu^{(copy)}",
     :mutate_ncopies => raw"n_\mu^{(copy)}",
+    :fiteval => "Fitness Function",
+    "NegAIC" => "AICc",
+    "WeightedSum" => "MAE with Soft-capped Rule Penalty",
 )
+pretty_nolatex(var) = prettydict[var]
 pretty(var) = L"%$(prettydict[var])"
 prettyval(var, val) = L"%$(prettydict[var]) = %$val"
 prettyval(var) = val -> L"%$(prettydict[var]) = %$val"
