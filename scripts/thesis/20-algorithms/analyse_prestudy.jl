@@ -2077,28 +2077,3 @@ function table_plot_best_config_stability_dgp(df)
 
     return nothing
 end
-
-function check_mga_earlystopping(; reload=false)
-    urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
-        "http://localhost:5001/api"
-    else
-        "http://localhost:5000/api"
-    end
-    mlf = getmlf(; url=urlmlf)
-
-    (; mlfruns, df) = loadorfetchdata(
-        mlf,
-        ["734102", "734104"];
-        expname="prestudy",
-        reload=reload,
-    )
-
-    display(df.var"params.study.ndatasets")
-
-    @error "WAIT For run results that actually have restarts"
-
-    Main.@infiltrate
-    error("Infiltrated")
-
-    return nothing
-end
