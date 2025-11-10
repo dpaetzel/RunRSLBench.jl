@@ -719,7 +719,11 @@ function Experiments.loadorfetchdata(
     return (; mlfruns=mlfrunsall, df=dfall)
 end
 
-function loadorfetchusable(mlf, expname; reload=false, max_results=1000)
+"""
+`max_results` is a misnomer since we fetch all the results but in batches of
+2000 per POST to the MLflow API.
+"""
+function loadorfetchusable(mlf, expname; reload=false, max_results=2000)
     @info "Loading usable data for experiment $expname  …"
     fpath_mlfruns = datadir(
         "20-algorithms",
