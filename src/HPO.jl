@@ -64,7 +64,7 @@ function objbox(dgpmeta, seedtrain)
     lmae = mean_mae_lbound
 
     # (K+1) upper bound.
-    uKp1 = min(length(y), 8192)
+    uKp1 = min(length(y), 1024)
 
     # (K+1) lower bound.
     lKp1 = 1
