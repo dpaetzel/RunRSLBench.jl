@@ -124,7 +124,42 @@ function objective(dgpmeta, seedtrain)
     return _objective, obj_max
 end
 
-function addhpoobj!(df)
+function addhpoobj!(df; summarize_reps=nothing)
+    # Just for dev'ing, keep the original DF around.
+    df_ = df
+
+    # Summarize across repetitions if that's requested.
+    funcname_summarize_reps = string(summarize_reps)
+    if !isnothing(summarize_reps)
+        meanornot = "_mean"
+        groupby_reps = []
+
+        df = @chain df begin
+            # Can always join df and df_ if I need more columns from the
+            # original df.
+            @groupby Cols(
+                groupby_dgp,
+                groupby_algvar,
+                "params.run.seedtrain",
+                # This trusts that `idxconfig` differs if `params.alg.*`
+                # differs but I think this can be assumed.
+                r"params.idxconfig",
+            )
+            combine(
+                _,
+                names(_, Union{Real,Missing}) .=>
+                    summarize_reps .=>
+                    # In case I don't always use mean, get the name of the
+                    # function. I have not tested this well and will probably
+                    # use mean most of the time anyways.
+                        (n -> "$(n)_$funcname_summarize_reps"),
+            )
+        end
+    else
+        meanornot = ""
+        groupby_reps = "params.run.idx_rep"
+    end
+
     # Add a column for the mean over the holdouts and check whether that mean is
     # always over 2 values (1 train, 2 holdouts in the prestudy).
     #
@@ -132,39 +167,67 @@ function addhpoobj!(df)
     # training is missing as expected.
     for row in eachrow(df)
         seedtrain = row.var"params.run.seedtrain"
-        @assert ismissing(row["metrics.absolute_error.mean.$seedtrain"])
+        @assert ismissing(
+            row["metrics.absolute_error.mean.$seedtrain$meanornot"],
+        )
     end
     # Since the metrics.absolute_error.mean.* is missing (previous check), we
     # can simply (ab-)use skipmissing to get the sum over the holdout datasets.
-    @rtransform! df $"metrics.absolute_error.mean.holdout_mean" = mean(
+    #
+    # This mean is computed left-to-right (ergo no grouping necessary).
+    colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean"
+    @rtransform! df $colholdout = mean(
         skipmissing((values(
             AsTable(Cols(r"^metrics\.absolute_error\.mean\..*$")),
         ))),
     )
 
+    colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean"
+    colnrules = "metrics.nrules_incldefault$meanornot"
+    colholdout_scaled = "$colholdout.scaled"
+    colnrules_scaled = "$colnrules.scaled"
     # Add HPO objectives.
     df = @chain df begin
         @groupby Cols(r"^params\.dgp\..*", "params.run.seedtrain")
         combine(_) do sdf
             seedtrain = only(unique(sdf.var"params.run.seedtrain"))
-            return _addhpoobj!(sdf; seedtrain)
+            return _addhpoobj!(sdf; seedtrain, colholdout, colnrules)
         end
 
         # Not sure where the missing in the type comes from (probably from doing
         # stuff with SubDataFrames).
         @transform! begin
             $"objective" = disallowmissing($"objective")
-            $"metrics.absolute_error.mean.holdout_mean.scaled" =
-                disallowmissing(
-                    $"metrics.absolute_error.mean.holdout_mean.scaled",
-                )
-            $"metrics.nrules_incldefault.scaled" =
-                disallowmissing($"metrics.nrules_incldefault.scaled")
+            $colholdout_scaled = disallowmissing($colholdout_scaled)
+            $colnrules_scaled = disallowmissing($colnrules_scaled)
         end
     end
+
+    # TODO Add the nondomination filter
+    # groupby Cols(groupby_dgp..., groupby_algvar..., "params.run.seedtrain", groupby_reps...)
+    @error "TODO Mark dominated solutions"
 end
 
-function _addhpoobj!(sdf; seedtrain)
+groupby_algvar = ["params.algorithm", "params.variant"]
+
+groupby_dgp = [
+    # Keep these.
+    "params.dgp.DX",
+    "params.dgp.K",
+    "params.dgp.rate_coverage_min",
+    "params.study.ndatasets",
+    "params.study.nreps",
+    # Group by these.
+    "params.dgp.sha_condset",
+    "params.dgp.seeddgp",
+    "params.dgp.git",
+]
+
+"""
+This processes each row in isolation (i.e. keeps repetitions as they are, does
+not summarize them using mean or similar).
+"""
+function _addhpoobj!(sdf; seedtrain, colholdout, colnrules)
     dgpmeta = @chain sdf begin
         @select Cols(r"^params\.dgp\..*")
         rename(_) do x
@@ -181,21 +244,16 @@ function _addhpoobj!(sdf; seedtrain)
     # Rename the fields returned by _fobj to follow the convention.
     function fobj(mae, Kp1)
         (obj, mae_scaled, Kp1_scaled) = _fobj(mae, Kp1)
-        return (;
-            objective=obj,
-            var"metrics.absolute_error.mean.holdout_mean.scaled"=mae_scaled,
-            var"metrics.nrules_incldefault.scaled"=Kp1_scaled,
-        )
+        return NamedTuple([
+            Symbol(objective) => obj,
+            Symbol(colholdout * ".scaled") => mae_scaled,
+            Symbol(colnrules * ".scaled") => Kp1_scaled,
+        ])
     end
 
     # May be helpful to have this available (e.g. for plotting).
     @rtransform! sdf :objective_max = obj_max
-    @transform! sdf $AsTable = DataFrame(
-        fobj.(
-            $"metrics.absolute_error.mean.holdout_mean",
-            $"metrics.nrules_incldefault",
-        ),
-    )
+    @transform! sdf $AsTable = DataFrame(fobj.($colholdout, $colnrules))
 
     return sdf
 end
