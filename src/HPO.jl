@@ -81,7 +81,7 @@ function minmaxscale(box::ObjBox{T}, mae::T, Kp1) where {T<:Real}
 end
 
 function objeuclid(mae::T, Kp1, mae_ideal::T, Kp1_ideal) where {T<:Real}
-    return sqrt(min(0, mae_ideal - mae)^2 + min(0, Kp1_ideal - Kp1)^2)
+    return sqrt((mae_ideal - mae)^2 + (Kp1_ideal - Kp1)^2)
 end
 
 function ideals(dgpmeta, seedtrain)
