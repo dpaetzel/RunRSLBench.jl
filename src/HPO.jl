@@ -4,7 +4,7 @@ using StatsBase
 
 using ..Experiments
 
-export addhpoobj!, objbox
+export addhpoobj!, adddom!, addranks!, objbox
 
 struct ObjBox{T<:Real}
     lmae::T
@@ -121,7 +121,12 @@ function objective(dgpmeta, seedtrain)
 
         return (obj, mae_scaled, Kp1_scaled)
     end
-    return _objective, obj_max
+    return _objective,
+    obj_max,
+    mae_ideal,
+    Kp1_ideal,
+    mae_ideal_scaled,
+    Kp1_ideal_scaled
 end
 
 function addhpoobj!(df; summarize_reps=nothing)
@@ -233,7 +238,8 @@ function _addhpoobj!(sdf; seedtrain, colholdout, colnrules)
         first
     end
 
-    _fobj, obj_max = HPO.objective(dgpmeta, seedtrain)
+    _fobj, obj_max, mae_ideal, Kp1_ideal, mae_ideal_scaled, Kp1_ideal_scaled =
+        HPO.objective(dgpmeta, seedtrain)
 
     # Rename the fields returned by _fobj to follow the convention.
     function fobj(mae, Kp1)
@@ -242,6 +248,10 @@ function _addhpoobj!(sdf; seedtrain, colholdout, colnrules)
             Symbol(objective) => obj,
             Symbol(colholdout * ".scaled") => mae_scaled,
             Symbol(colnrules * ".scaled") => Kp1_scaled,
+            Symbol("params.dgp.mae_ideal") => mae_ideal,
+            Symbol("params.dgp.Kp1_ideal") => Kp1_ideal,
+            Symbol("params.dgp.mae_ideal.scaled") => mae_ideal_scaled,
+            Symbol("params.dgp.Kp1_ideal.scaled") => Kp1_ideal_scaled,
         ])
     end
 
@@ -250,6 +260,109 @@ function _addhpoobj!(sdf; seedtrain, colholdout, colnrules)
     @transform! sdf $AsTable = DataFrame(fobj.($colholdout, $colnrules))
 
     return sdf
+end
+
+# `maxconfigs` is used for some shape checking, use the maximum number of
+# configs you expect per HPO run.
+function adddom!(df, objs; maxconfigs=32)
+    @chain df begin
+        @groupby Cols(
+            groupby_dgp,
+            groupby_algvar,
+            "params.run.seedtrain",
+            # We can always group by rep without issue (if reps are still kept
+            # at this point then I want to do stuff for each rep independently
+            # and if reps are collapsed then this does not matter either
+            # (because idx_rep is then collapsed as well)).
+            "params.run.idx_rep",
+        )
+        # Let's keep things Checky in particular in the nreps/ntrainseeds
+        # jungle. There should not be more than `maxconfig` configs per group
+        # (fewer if some runs haven't finished yet).
+        @aside @assert all(combine(_, nrow).nrow .<= maxconfigs)
+        @transform! $"metrics.isdominated" =
+            dominated(collect(zip(AsTable(objs)...)))
+    end
+end
+
+function dominates(va, vb; mode=:minimize)
+    length(va) == length(vb) ||
+        throw(ArgumentError("Vectors must have the same length"))
+
+    at_least_one_better = false
+    if mode == :minimize
+        for (a, b) in zip(va, vb)
+            if a > b
+                return false
+            end
+            at_least_one_better |= (a < b)
+        end
+    elseif mode == :maximize
+        for (a, b) in zip(va, vb)
+            if a < b
+                return false
+            end
+            at_least_one_better |= (a > b)
+        end
+    else
+        throw(ArgumentError("Unsupported mode $mode"))
+    end
+    return at_least_one_better
+end
+
+"""
+Return a BitVector marking dominated items. I.e. `vs[.!dominated(vs)]` are the
+nondominated items in `vs`.
+"""
+function dominated(vs; mode=:minimize)
+    n = length(vs)
+    domd = falses(n)
+    for i in 1:n
+        if domd[i]
+            continue
+        end
+
+        for j in 1:n
+            if dominates(vs[j], vs[i]; mode)
+                domd[i] = true
+                break
+            end
+        end
+    end
+    return domd
+end
+
+function addranks!(df; maxconfigs=32)
+    @assert "objective" ∈ names(df)
+    @assert "metrics.isdominated" ∈ names(df)
+
+    @chain df begin
+        @groupby Cols(
+            groupby_dgp,
+            groupby_algvar,
+            "params.run.seedtrain",
+            # We can always group by rep without issue (if reps are still kept
+            # at this point then I want to do stuff for each rep independently
+            # and if reps are collapsed then this does not matter either
+            # (because idx_rep is then collapsed as well)).
+            "params.run.idx_rep",
+        )
+        # Let's keep things Checky in particular in the nreps/ntrainseeds
+        # jungle. There should not be more than `maxconfig` configs per group
+        # (fewer if some runs haven't finished yet).
+        @aside @assert all(combine(_, nrow).nrow .<= maxconfigs)
+        @transform! $"rank" = ordinalrank(
+            # collect(zip(AsTable([$"metrics.isdominated", $"objective"])...)),
+            collect(zip(AsTable(["metrics.isdominated", "objective"])...)),
+        )
+        # combine(_) do sdf
+        #     sdf[!, "rank"] = ordinalrank(
+        #         eachrow(sdf[:, ["metrics.isdominated", "objective"]]),
+        #     )
+        #     Main.@infiltrate
+        #     return error("Infiltrated")
+        # end
+    end
 end
 
 end # module

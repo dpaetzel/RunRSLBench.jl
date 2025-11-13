@@ -119,39 +119,16 @@ function analyse(; plots=true, reload=false, yall=false)
 
     addhpoobj!(df)
 
-    # `maxconfigs` is used for some shape checking, use the maximum number of
-    # configs you expect per HPO run.
-    maxconfigs = 32
-    # If using `df`, group by reps obviously. If using `df_summarize_reps` then
-    # don't (b/c already summarized reps).
-    groupby_reps = ["params.run.idx_rep"]
+    # For `df` this is "", for `df_summarize_reps` this is "_mean"
     meanornot = ""
     colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean"
     colnrules = "metrics.nrules_incldefault$meanornot"
     colholdout_scaled = "$colholdout.scaled"
     colnrules_scaled = "$colnrules.scaled"
-    @chain df begin
-        @groupby Cols(
-            groupby_dgp,
-            groupby_algvar,
-            "params.run.seedtrain",
-            groupby_reps...,
-        )
-        # Let's keep things Checky in particular in the nreps/ntrainseeds
-        # jungle.
-        #
-        # There are `maxconfig` configs per group.
-        @aside @assert all(combine(_, nrow).nrow .<= maxconfigs)
-        # combine(_) do sdf
-        #     objs = sdf[:, [colholdout_scaled, colnrules_scaled]]
-        #     domd = Plots.dominated(eachrow(objs))
-        #     Main.@infiltrate
-        #     return error("Infiltrated")
-        # end
-        @transform! $"metrics.isdominated" = Plots.dominated(
-            collect(zip($colholdout_scaled, $colnrules_scaled)),
-        )
-    end
+    # Add domination info using the untransformed scales.
+    adddom!(df, [colholdout, colnrules]; maxconfigs=32)
+
+    addranks!(df; maxconfigs=32)
 
     # The MGA fitness variant analysis needs a copy of the DF that includes both
     # MGA variants.
@@ -165,9 +142,15 @@ function analyse(; plots=true, reload=false, yall=false)
     # Analyses.
 
     if yall ||
-       confirm("Analyse HPO stability if different dataset/another restart?")
+       confirm("Analyse best-config stability across DGPs at same grid point?")
         @error "Must check what I do with the rcm=0.5 sentinels when pooling stuff"
         @error "Must check when I can pool over everything and when I just want to look at the first seedtrain or the first rep"
+
+        table_plot_best_config_stability_dgp(df)
+    end
+
+    if yall ||
+       confirm("Analyse HPO stability if different dataset/another restart?")
 
         # Investigate how important restarts are for HPO. See [[Do I need to restart
         # for same dataset?]] and the docstrings of these steps.
@@ -218,14 +201,6 @@ function analyse(; plots=true, reload=false, yall=false)
 
     if yall || confirm("Analyse HP ranges for being reasonable?")
         analyse_hplandscape(df)
-    end
-
-    if yall ||
-       confirm("Analyse best-config stability across DGPs at same grid point?")
-        @error "Must check what I do with the rcm=0.5 sentinels when pooling stuff"
-        @error "Must check when I can pool over everything and when I just want to look at the first seedtrain or the first rep"
-
-        table_plot_best_config_stability_dgp(df)
     end
 
     if confirm("Analyse impact of #rules vs MAE on objective?")
@@ -776,9 +751,6 @@ function paretofronts(dfgroup, DX, rcm, K, seedtrain)
         fig,
     )
 
-    Main.@infiltrate
-    error("Infiltrated")
-
     return nothing
 end
 
@@ -981,6 +953,8 @@ function analyse_nrules_impact_on_objective(df)
                     "metrics.absolute_error.mean.holdout_mean.scaled.range" => "mmae_range",
                 )
                 println()
+                @warn "analyse_nrules_impact_on_objective analyses objective " *
+                      "and ignores the domination criterion."
             end
         end
     end
@@ -1031,14 +1005,14 @@ function config_order_correlation_over(df, overwhat)
                     @select begin
                         $"params.idxconfig"
                         $coloverwhat
-                        :objective
+                        :rank
                     end
                     disallowmissing
                 end
                 # Transform the DataFrame such that there is one column
                 # per value of `coloverwhat` (and one column for
                 # `"params.idxconfig"`).
-                sdf = unstack(sdf, coloverwhat, :objective)
+                sdf = unstack(sdf, coloverwhat, :rank)
                 # Just to be sure.
                 sdf = disallowmissing(sdf)
                 # Not sure how important this really is here but let's
@@ -1141,7 +1115,7 @@ function best_config_changed_by(df, changedbywhat)
             colchangedby,
         ]
         @aside @assert all(combine(_, nrow).nrow .> 0)
-        @combine $"idxconfig.best" = $"params.idxconfig"[argmin($"objective")]
+        @combine $"idxconfig.best" = $"params.idxconfig"[argmin($"rank")]
         # 2nd pass: Do not group by colchangedby now.
         @groupby [
             "params.algorithm",
@@ -1476,8 +1450,8 @@ function analyse_hplandscape(df)
                 @combine begin
                     # Per configuration mean and median objective value,
                     # summarized over reps.
-                    :objective_mean = mean(:objective)
-                    :objective_median = median(:objective)
+                    :rank_mean = mean(:rank)
+                    :rank_median = median(:rank)
                 end
             end
 
@@ -1499,16 +1473,16 @@ function analyse_hplandscape(df)
                 ]
                 # Get the top 25% of configs.
                 combine(_) do sdf
-                    nconfs = length(sdf.objective_mean)
+                    nconfs = length(sdf.rank_mean)
 
                     # Compute a rank for each config.
-                    # perm = sortperm(sdf.objective_mean; rev=true)
+                    # perm = sortperm(sdf.rank_mean; rev=true)
                     # ranks = (1:nconfs)[perm]
 
                     # Compute indices of the top configs. `idxs_top[i]` is the
                     # index of the i'th best config.
                     idxs_top = sortperm(
-                        sdf.objective_mean;
+                        sdf.rank_mean;
                         alg=PartialQuickSort(1:nbest),
                     )[1:nbest]
 
@@ -1604,7 +1578,7 @@ function analyse_hplandscape(df)
                                 #     disallowmissing(sdf[:, :param]),
                                 # ),
                                 sdf[:, :param],
-                                sdf.objective_mean,
+                                sdf.rank_mean,
                             )
 
                             # Check whether more than 3 low (high) λ-ranks
@@ -1951,8 +1925,9 @@ function best_config_changed_by_dgp(df)
             "params.dgp.seeddgp",
         ]
         @aside @assert all(combine(_, nrow).nrow .> 0)
-        @combine $"idxconfig.best" =
-            $"params.idxconfig"[argmin($"objective")]
+        # The best config is the one with the smallest rank.
+        @combine $"idxconfig.best" = $"params.idxconfig"[argmin($"rank")]
+
         # 2nd pass: Do not group by `sha_condset, seeddgp` now.
         @groupby [
             "params.algorithm",
@@ -2242,6 +2217,7 @@ function analyse_MGA_fitness_variants(df)
 
         for what in [
             :objective,
+            :rank,
             "metrics.absolute_error.mean.holdout_mean",
             "metrics.convscore",
             "metrics.nrules_incldefault",
@@ -2359,10 +2335,9 @@ function best_config_changed_by_variant(df)
         )
         @aside @assert all(combine(_, nrow).nrow .> 0)
         @combine begin
-            $"idxconfig.best" = $"params.idxconfig"[argmin($"objective")]
-            $"idxconfig.best5" = Ref(
-                $"params.idxconfig"[partialsortperm($"objective", 1:5)[1:5]],
-            )
+            $"idxconfig.best" = $"params.idxconfig"[argmin($"rank")]
+            $"idxconfig.best5" =
+                Ref($"params.idxconfig"[partialsortperm($"rank", 1:5)[1:5]])
         end
 
         # 2nd pass: Do NOT group by variant now to be able to combine across
@@ -2418,3 +2393,52 @@ groupby_dgp = [
     "params.dgp.sha_condset",
     "params.dgp.seeddgp",
 ]
+
+# If you want to try whether domination/rank computation works as intended, you
+# can use this.
+function showdom(rng, df; colholdout, colnrules, scaled=false)
+    scaled = scaled ? ".scaled" : ""
+    disallowmissing!(
+        df,
+        [
+            colholdout * scaled,
+            colnrules * scaled,
+            "params.dgp.mae_ideal" * scaled,
+            "params.dgp.Kp1_ideal" * scaled,
+        ],
+    )
+    groups = @groupby df Cols(
+        groupby_dgp,
+        groupby_algvar,
+        "params.run.seedtrain",
+        "params.run.idx_rep",
+    )
+    fig = Figure(; size=(300, 450))
+    scat = nothing
+    for (idx, i) in enumerate(rand(rng, 1:length(groups), 5))
+        grp = groups[i]
+        ax = Axis(fig[idx, 1])
+        scat = scatter!(
+            ax,
+            grp[:, colholdout * scaled],
+            grp[:, colnrules * scaled];
+            # color=grp[:, "metrics.isdominated"],
+            color=grp[:, "rank"],
+        )
+        scatter!(
+            ax,
+            unique(grp[:, "params.dgp.mae_ideal" * scaled]),
+            unique(grp[:, "params.dgp.Kp1_ideal" * scaled]);
+            marker=:star5,
+        )
+        scatter!(
+            ax,
+            (grp[argmin(grp.rank), colholdout * scaled]),
+            (grp[argmin(grp.rank), colnrules * scaled]);
+            marker=:diamond,
+        )
+    end
+    Colorbar(fig[(begin + 1):(end - 1), 2], scat; label="Rank")
+    display(fig)
+    return println()
+end
