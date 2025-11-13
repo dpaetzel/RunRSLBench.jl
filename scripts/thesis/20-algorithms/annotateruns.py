@@ -28,6 +28,31 @@ def get_nonslurm_runs(experiment_name):
     return list(filter(lambda r: not re.fullmatch(regex, r.info.run_name), runs_all))
 
 
+def mark_all_runs_as_prestudy(experiment_name):
+    exp = mlf.get_experiment_by_name(experiment_name)
+    if exp is None:
+        raise ValueError(f"Experiment '{experiment_name}' not found")
+    # This loop is required due to MLflow's pagination.
+    page_token = None
+    while True:
+        print("page_token:", page_token)
+        runs = mlf.search_runs(
+            experiment_ids=[exp.experiment_id],
+            page_token=page_token,
+        )
+        print("run count:", len(runs))
+        for run in runs:
+            if "prestudy" not in run.data.tags:
+                print(f"marking run with name {run.info.run_name} as prestudy …")
+                run_id = run.info.run_id
+                mlf.set_tag(run_id, "prestudy", "true")
+
+        if hasattr(runs, "token") and runs.token:
+            page_token = runs.token
+        else:
+            break
+
+
 def mark_untagged_runs_as_pending(experiment_name):
     """
     Since we cannot search for absence of tags, we mark all runs without the
