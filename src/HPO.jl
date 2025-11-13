@@ -75,7 +75,7 @@ end
 function minmaxscale(box::ObjBox{T}, mae::T, Kp1) where {T<:Real}
     maescaled = (mae - box.lmae) / (box.umae - box.lmae)
 
-    Kp1scaled = (log(Kp1) - log(box.lKp1)) / (log(box.uKp1) - log(box.lKp1))
+    Kp1scaled = (Kp1 - box.lKp1) / (box.uKp1 - box.lKp1)
 
     return (; mae=maescaled, Kp1=Kp1scaled)
 end
