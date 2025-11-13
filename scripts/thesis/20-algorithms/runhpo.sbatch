@@ -4,7 +4,7 @@
 #SBATCH --mem-per-cpu=1250M
 #SBATCH --cpus-per-task=8
 #SBATCH --time=4-00:00:00
-#SBATCH --array=1-24%100
+#SBATCH --array=1-80%100
 #SBATCH --output=output/%x-%A-%a.txt
 
 
