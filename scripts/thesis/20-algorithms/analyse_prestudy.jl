@@ -114,7 +114,44 @@ function analyse(; plots=true, reload=false, yall=false)
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
 
+    df_summarize_reps = deepcopy(df)
+    addhpoobj!(df_summarize_reps; summarize_reps=mean)
+
     addhpoobj!(df)
+
+    # `maxconfigs` is used for some shape checking, use the maximum number of
+    # configs you expect per HPO run.
+    maxconfigs = 32
+    # If using `df`, group by reps obviously. If using `df_summarize_reps` then
+    # don't (b/c already summarized reps).
+    groupby_reps = ["params.run.idx_rep"]
+    meanornot = ""
+    colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean"
+    colnrules = "metrics.nrules_incldefault$meanornot"
+    colholdout_scaled = "$colholdout.scaled"
+    colnrules_scaled = "$colnrules.scaled"
+    @chain df begin
+        @groupby Cols(
+            groupby_dgp,
+            groupby_algvar,
+            "params.run.seedtrain",
+            groupby_reps...,
+        )
+        # Let's keep things Checky in particular in the nreps/ntrainseeds
+        # jungle.
+        #
+        # There are `maxconfig` configs per group.
+        @aside @assert all(combine(_, nrow).nrow .<= maxconfigs)
+        # combine(_) do sdf
+        #     objs = sdf[:, [colholdout_scaled, colnrules_scaled]]
+        #     domd = Plots.dominated(eachrow(objs))
+        #     Main.@infiltrate
+        #     return error("Infiltrated")
+        # end
+        @transform! $"metrics.isdominated" = Plots.dominated(
+            collect(zip($colholdout_scaled, $colnrules_scaled)),
+        )
+    end
 
     # The MGA fitness variant analysis needs a copy of the DF that includes both
     # MGA variants.
@@ -129,6 +166,9 @@ function analyse(; plots=true, reload=false, yall=false)
 
     if yall ||
        confirm("Analyse HPO stability if different dataset/another restart?")
+        @error "Must check what I do with the rcm=0.5 sentinels when pooling stuff"
+        @error "Must check when I can pool over everything and when I just want to look at the first seedtrain or the first rep"
+
         # Investigate how important restarts are for HPO. See [[Do I need to restart
         # for same dataset?]] and the docstrings of these steps.
         #
@@ -182,6 +222,9 @@ function analyse(; plots=true, reload=false, yall=false)
 
     if yall ||
        confirm("Analyse best-config stability across DGPs at same grid point?")
+        @error "Must check what I do with the rcm=0.5 sentinels when pooling stuff"
+        @error "Must check when I can pool over everything and when I just want to look at the first seedtrain or the first rep"
+
         table_plot_best_config_stability_dgp(df)
     end
 
@@ -2361,3 +2404,17 @@ function best_config_changed_by_variant(df)
         end
     end
 end
+
+groupby_algvar = ["params.algorithm", "params.variant"]
+
+groupby_dgp = [
+    # Keep these.
+    "params.dgp.DX",
+    "params.dgp.K",
+    "params.dgp.rate_coverage_min",
+    "params.study.ndatasets",
+    "params.study.nreps",
+    # Group by these.
+    "params.dgp.sha_condset",
+    "params.dgp.seeddgp",
+]

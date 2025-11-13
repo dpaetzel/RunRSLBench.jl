@@ -139,35 +139,47 @@ function plotvsdgp(dgp, condset)
     return fig
 end
 
-function dominates(va, vb; compare=(<))
-    # Ensure the input vectors have the same length.
-    if length(va) != length(vb)
+function dominates(va, vb; mode=:minimize)
+    length(va) == length(vb) ||
         throw(ArgumentError("Vectors must have the same length"))
-    end
 
-    for (a, b) in zip(va, vb)
-        if !compare(a, b)
-            return false
+    at_least_one_better = false
+    if mode == :minimize
+        for (a, b) in zip(va, vb)
+            if a > b
+                return false
+            end
+            at_least_one_better |= (a < b)
         end
+    elseif mode == :maximize
+        for (a, b) in zip(va, vb)
+            if a < b
+                return false
+            end
+            at_least_one_better |= (a > b)
+        end
+    else
+        throw(ArgumentError("Unsupported mode $mode"))
     end
-    return true
+    return at_least_one_better
 end
 
 """
-`vs[.!dominated(vs)]` are the non-dominated items in `vs`. This function returns
-a `BitVector` that indexes into `vs` and that is 1 for each dominated item.
+Return a BitVector marking dominated items. I.e. `vs[.!dominated(vs)]` are the
+nondominated items in `vs`.
 """
-function dominated(vs; compare=(<))
-    # Set of indexes into `vs` that point to non-dominated objects.
-    domd = falses(length(vs))
-    # Go over all indexes.
-    for idxa in 1:length(vs)
-        # Check whether the object at this index is dominated.
-        for idxb in 1:length(vs)
-            if idxa == idxb || domd[idxa]
-                continue
-            elseif dominates(vs[idxb], vs[idxa]; compare=compare)
-                domd[idxa] = true
+function dominated(vs; mode=:minimize)
+    n = length(vs)
+    domd = falses(n)
+    for i in 1:n
+        if domd[i]
+            continue
+        end
+
+        for j in 1:n
+            if dominates(vs[j], vs[i]; mode)
+                domd[i] = true
+                break
             end
         end
     end

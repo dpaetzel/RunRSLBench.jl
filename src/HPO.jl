@@ -132,7 +132,6 @@ function addhpoobj!(df; summarize_reps=nothing)
     funcname_summarize_reps = string(summarize_reps)
     if !isnothing(summarize_reps)
         meanornot = "_mean"
-        groupby_reps = []
 
         df = @chain df begin
             # Can always join df and df_ if I need more columns from the
@@ -157,7 +156,6 @@ function addhpoobj!(df; summarize_reps=nothing)
         end
     else
         meanornot = ""
-        groupby_reps = "params.run.idx_rep"
     end
 
     # Add a column for the mean over the holdouts and check whether that mean is
@@ -202,10 +200,6 @@ function addhpoobj!(df; summarize_reps=nothing)
             $colnrules_scaled = disallowmissing($colnrules_scaled)
         end
     end
-
-    # TODO Add the nondomination filter
-    # groupby Cols(groupby_dgp..., groupby_algvar..., "params.run.seedtrain", groupby_reps...)
-    @error "TODO Mark dominated solutions"
 end
 
 groupby_algvar = ["params.algorithm", "params.variant"]
