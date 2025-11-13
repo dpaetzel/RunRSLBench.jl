@@ -1,9 +1,11 @@
 algorithm,variant
-MGA,fa-st-xc-mw
+MGA,fs-st-xc-mw
+MGA,fs-st-xc-mc
+MGA,fs-st-xs-mw
+MGA,fs-st-xs-mc
+MGA,fs-st-x0-mw
 MGA,fa-st-xc-mc
-MGA,fa-st-xs-mw
 MGA,fa-st-xs-mc
-MGA,fa-st-x0-mw
 DT,ae
 DT,se
 XCSF,N100
