@@ -93,6 +93,7 @@ function _runhpo(
     shuffledgps::Bool=false,
     profile::Bool=false,
     nomlflow::Bool=false,
+    fulllogs::Bool=false,
 )
     (dgp, dgpmeta) = hpo_dgp(idx_dgp)
     type_model = modeltype(alg)
@@ -133,6 +134,7 @@ function _runhpo(
             # (`prestudy_dgps()` writes it to that DataFrame). I think this
             # doesn't matter enough to care right now.
             study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
+            fulllogs,
             loghistory=false,
             profile,
             nomlflow,
@@ -181,6 +183,7 @@ function runreps(
     idxconfig=nothing,
     info=(;),
     study=(;),
+    fulllogs=false,
     loghistory=true,
     profile=false,
     nomlflow=false,
@@ -474,121 +477,153 @@ function runreps(
 
                             # Log absolute error statistics.
                             absolute_error = abs.(y - y_pred)
-                            statistics = Dict(
-                                (prefix * "absolute_error.mean.$seed") =>
-                                    mean(absolute_error),
-                                (prefix * "absolute_error.perc.1.$seed") =>
-                                    percentile(absolute_error, 1),
-                                (prefix * "absolute_error.perc.10.$seed") => percentile(absolute_error, 10),
-                                (prefix * "absolute_error.perc.25.$seed") => percentile(absolute_error, 25),
-                                (prefix * "absolute_error.perc.50.$seed") => percentile(absolute_error, 50),
-                                (prefix * "absolute_error.perc.75.$seed") => percentile(absolute_error, 75),
-                                (prefix * "absolute_error.perc.90.$seed") => percentile(absolute_error, 90),
-                                (prefix * "absolute_error.perc.99.$seed") => percentile(absolute_error, 99),
+                            logmetric(
+                                mlf,
+                                mlfrun,
+                                prefix * "absolute_error.mean.$seed",
+                                mean(absolute_error),
                             )
-                            for (key, val) in pairs(statistics)
-                                logmetric(mlf, mlfrun, string(key), val)
+                            if !fulllogs
+                                @warn "Skipping additional error distribution stat logging!"
+                            else
+                                statistics = Dict(
+                                    (prefix * "absolute_error.perc.1.$seed") => percentile(absolute_error, 1),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.10.$seed"
+                                    ) => percentile(absolute_error, 10),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.25.$seed"
+                                    ) => percentile(absolute_error, 25),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.50.$seed"
+                                    ) => percentile(absolute_error, 50),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.75.$seed"
+                                    ) => percentile(absolute_error, 75),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.90.$seed"
+                                    ) => percentile(absolute_error, 90),
+                                    (
+                                        prefix *
+                                        "absolute_error.perc.99.$seed"
+                                    ) => percentile(absolute_error, 99),
+                                )
+                                for (key, val) in pairs(statistics)
+                                    logmetric(mlf, mlfrun, string(key), val)
+                                end
                             end
                         end
                     end
 
-                    # Compute pairwise dissimilarity, want to store that as well.
-                    dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
-                        dgp.conditions,
-                        condset,
-                        Tables.matrix(X)',
-                    )
-
-                    # Store pairwise dissim and AEs.
-                    if gethostname() != "anaxagoras"
-                        mktempdir() do path
-                            fpath = path * "/df_train_pred.arrow"
-                            Arrow.write(fpath, df_train_pred)
-                            logartifact(mlf, mlfrun, fpath)
-                            fpath = path * "/dissim_pairwise.arrow"
-                            Arrow.write(
-                                fpath,
-                                DataFrame(
-                                    dissim_pairwise,
-                                    "rule" .*
-                                    string.(1:size(dissim_pairwise, 2)),
-                                ),
-                            )
-                            logartifact(mlf, mlfrun, fpath)
-                            return nothing
-                        end
+                    # Skip this to save a little bit of time e.g. when just
+                    # HPO'ing.
+                    if !fulllogs
+                        @warn "Skipping expensive dissim computation and " *
+                              "full MAE logging"
                     else
-                        @warn "Skipping storing predictions and pairwise dissim on anaxagoras …"
-                    end
+                        # Compute pairwise dissimilarity, want to store that as well.
+                        dissim_pairwise = ScoresLiterate.dissim_cond_pairwise(
+                            dgp.conditions,
+                            condset,
+                            Tables.matrix(X)',
+                        )
 
-                    # Log total dissimilarity.
-                    logmetric(
-                        mlf,
-                        mlfrun,
-                        "dissimilarity",
-                        ScoresLiterate.dissim(dissim_pairwise),
-                    )
-
-                    if gethostname() != "anaxagoras"
-                        mktempdir() do path
-                            fpath = path * "/fitresult.jls"
-                            @warn "Reconsider to not serialize (this is not future proof!)"
-                            serialize(fpath, fitresult)
-                            logartifact(mlf, mlfrun, fpath)
-                            fpath = path * "/rsm.jls"
-                            @warn "Reconsider to not serialize (this is not future proof!)"
-                            serialize(fpath, rsm)
-                            logartifact(mlf, mlfrun, fpath)
-                            return nothing
+                        # Store pairwise dissim and AEs.
+                        if gethostname() != "anaxagoras"
+                            mktempdir() do path
+                                fpath = path * "/df_train_pred.arrow"
+                                Arrow.write(fpath, df_train_pred)
+                                logartifact(mlf, mlfrun, fpath)
+                                fpath = path * "/dissim_pairwise.arrow"
+                                Arrow.write(
+                                    fpath,
+                                    DataFrame(
+                                        dissim_pairwise,
+                                        "rule" .*
+                                        string.(1:size(dissim_pairwise, 2)),
+                                    ),
+                                )
+                                logartifact(mlf, mlfrun, fpath)
+                                return nothing
+                            end
+                        else
+                            @warn "Skipping storing predictions and pairwise dissim on anaxagoras …"
                         end
-                    else
-                        @warn "Skipping storing model and condset on anaxagoras …"
-                    end
 
-                    # Now do some visualizations.
-                    if fulllogs && dimensions(dgp) == 2
-                        @info "Visualizing final model DGP comparison …"
-                        fig = Figure(; size=(600, 300))
+                        # Log total dissimilarity.
+                        logmetric(
+                            mlf,
+                            mlfrun,
+                            "dissimilarity",
+                            ScoresLiterate.dissim(dissim_pairwise),
+                        )
 
-                        # Plot DGP.
-                        ax = Axis(fig[1, 1]; title="DGP")
-                        for cond in dgp.conditions
-                            poly!(ax, cond; args_poly_condset...)
+                        if gethostname() != "anaxagoras"
+                            mktempdir() do path
+                                fpath = path * "/fitresult.jls"
+                                @warn "Reconsider to not serialize (this is not future proof!)"
+                                serialize(fpath, fitresult)
+                                logartifact(mlf, mlfrun, fpath)
+                                fpath = path * "/rsm.jls"
+                                @warn "Reconsider to not serialize (this is not future proof!)"
+                                serialize(fpath, rsm)
+                                logartifact(mlf, mlfrun, fpath)
+                                return nothing
+                            end
+                        else
+                            @warn "Skipping storing model and condset on anaxagoras …"
                         end
-                        scatter!(ax, X.x1, X.x2; color=y)
 
-                        # Plot final model.
-                        ax = Axis(fig[1, 2]; title="Final $alg model")
-                        for cond in condset
-                            poly!(ax, cond; args_poly_condset...)
-                        end
-                        scatter!(ax, X.x1, X.x2; color=y)
+                        # Now do some visualizations.
+                        if dimensions(dgp) == 2
+                            @info "Visualizing final model DGP comparison …"
+                            fig = Figure(; size=(600, 300))
 
-                        # Plot unpruned model for DGPs.
-                        if alg == "DT"
-                            ax = Axis(fig[1, 3]; title="Unpruned DT")
-                            for cond in
-                                rsmodel(
-                                fitresult;
-                                unpruned=true,
-                                xmin=dgp.x_min,
-                                xmax=dgp.x_max,
-                            ).conditions
+                            # Plot DGP.
+                            ax = Axis(fig[1, 1]; title="DGP")
+                            for cond in dgp.conditions
                                 poly!(ax, cond; args_poly_condset...)
                             end
                             scatter!(ax, X.x1, X.x2; color=y)
-                        end
 
-                        if gethostname() == "anaxagoras"
-                            display(current_figure())
-                            println()
-                            @warn "Skipping storing condset plot on anaxagoras …"
-                        else
-                            mktempdir() do path
-                                fpath = path * "/condset.pdf"
-                                CairoMakie.save(fpath, fig)
-                                logartifact(mlf, mlfrun, fpath)
-                                return nothing
+                            # Plot final model.
+                            ax = Axis(fig[1, 2]; title="Final $alg model")
+                            for cond in condset
+                                poly!(ax, cond; args_poly_condset...)
+                            end
+                            scatter!(ax, X.x1, X.x2; color=y)
+
+                            # Plot unpruned model for DGPs.
+                            if alg == "DT"
+                                ax = Axis(fig[1, 3]; title="Unpruned DT")
+                                for cond in
+                                    rsmodel(
+                                    fitresult;
+                                    unpruned=true,
+                                    xmin=dgp.x_min,
+                                    xmax=dgp.x_max,
+                                ).conditions
+                                    poly!(ax, cond; args_poly_condset...)
+                                end
+                                scatter!(ax, X.x1, X.x2; color=y)
+                            end
+
+                            if gethostname() == "anaxagoras"
+                                display(current_figure())
+                                println()
+                                @warn "Skipping storing condset plot on anaxagoras …"
+                            else
+                                mktempdir() do path
+                                    fpath = path * "/condset.pdf"
+                                    CairoMakie.save(fpath, fig)
+                                    logartifact(mlf, mlfrun, fpath)
+                                    return nothing
+                                end
                             end
                         end
                     end
