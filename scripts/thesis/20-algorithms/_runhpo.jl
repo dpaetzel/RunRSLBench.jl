@@ -77,7 +77,7 @@ function hpo_dgp(idx_dgp)
     return loaddgp(row, git_dgps)
 end
 
-const m_hpo = convert(Int, log2(32))
+const m_hpo = convert(Int, log2(64))
 
 # Seed for the scrambled Sobol' sequence–based config set. Got this from
 # rand(Int). Keep this synchronized with _runprestudy.jl if you want to avoid
