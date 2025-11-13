@@ -417,7 +417,6 @@ function foreach_ae_ecdf(f, df)
             (; dgp, dgpmeta) = loadrundgp(group_dgp[1, :])
             datas = loadtrainingdata(dgp, dgpmeta)
 
-            @warn "Is df_train_pred.arrow the correct file here?"
             @showprogress for row in eachrow(group_dgp)
                 df_train_pred = if gethostname() != "oc-compute03"
                     readarrowartifact(
