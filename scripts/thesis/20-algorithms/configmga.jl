@@ -140,8 +140,14 @@ function hpsvary(::Type{MGARegressor}, variant, hps_fixed, DX, N)
                 mutate_p_struct=mkscale_minmax(0.05, 0.3),
                 # Std of bound mutation is rate_std * (xmax - xmin). This
                 # probably should depend on dimensionality, thus the large
-                # range.
-                mutate_rate_std_wiggles=mkscale_log(0.01, 0.5),
+                # range and log scale. A std of 0.15 means that 50% of mutation
+                # steps are greater than 0.10 as can be checked by
+                #
+                # median(abs.(rand(Normal(0, 0.15), 100000)))
+                #
+                # A std of 0.0001 means that 50% of mutation steps are smaller
+                # than ~6e-5.
+                mutate_rate_std_wiggles=mkscale_log(0.0001, 0.15),
             ),
             # Do not vary recomb rate if recomb is disabled.
             "x0" ∈ vardecoded ? (;) :
