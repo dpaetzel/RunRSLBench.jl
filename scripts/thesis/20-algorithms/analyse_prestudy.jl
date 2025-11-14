@@ -114,28 +114,44 @@ function analyse(; plots=true, reload=false, yall=false)
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
 
+    # Copy DF at this stage (before adding objectives etc.) to allow summarizing
+    # across reps.
     df_summarize_reps = deepcopy(df)
-    addhpoobj!(df_summarize_reps; summarize_reps=mean)
 
     addhpoobj!(df)
-
     # For `df` this is "", for `df_summarize_reps` this is "_mean"
-    meanornot = ""
-    colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean"
-    colnrules = "metrics.nrules_incldefault$meanornot"
-    colholdout_scaled = "$colholdout.scaled"
-    colnrules_scaled = "$colnrules.scaled"
-    # Add domination info using the untransformed scales.
-    adddom!(df, [colholdout, colnrules]; maxconfigs=32)
+    let meanornot = "",
+        colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean",
+        colnrules = "metrics.nrules_incldefault$meanornot",
+        colholdout_scaled = "$colholdout.scaled",
+        colnrules_scaled = "$colnrules.scaled"
 
-    addranks!(df; maxconfigs=32)
+        # Add domination info using the untransformed scales.
+        adddom!(df, [colholdout, colnrules]; maxconfigs=32)
+        # Add ranks.
+        addranks!(df; maxconfigs=32)
+    end
 
-    # The MGA fitness variant analysis needs a copy of the DF that includes both
-    # MGA variants.
-    df_incl_MGA_fa = deepcopy(df)
+    # Now build another DF that summarizes all configs that have more than one
+    # rep across reps.
+    addhpoobj!(df_summarize_reps; summarize_reps=mean)
+    # For `df` this is "", for `df_summarize_reps` this is "_mean"
+    let meanornot = "_mean",
+        colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean",
+        colnrules = "metrics.nrules_incldefault$meanornot",
+        colholdout_scaled = "$colholdout.scaled",
+        colnrules_scaled = "$colnrules.scaled"
+        # Add domination info using the untransformed scales.
+        adddom!(df_summarize_reps, [colholdout, colnrules]; maxconfigs=32)
+        # Add ranks.
+        addranks!(df_summarize_reps; maxconfigs=32)
+    end
 
     # Since the NegAIC fitness variant is inferior, we don't use it for the main
-    # bunch of the analysis.
+    # bunch of the analysis. The MGA fitness variant analysis needs a copy of
+    # the DF that includes both MGA variants so we keep it around for that as
+    # well.
+    df_incl_MGA_fa = deepcopy(df)
     df = @rsubset df $"params.algorithm" != "MGA" ||
                 $"params.alg.fixed.fiteval" != "NegAIC"
 
@@ -1427,7 +1443,7 @@ function analyse_hplandscape(df)
             dfhps = @chain df begin
                 @rsubset $"params.algorithm" == alg
                 @rsubset $"params.variant" == variant
-                @aside @warn "Since prelim data looks like that's OK, " *
+                @aside @info "Since prelim data looks like that's OK, " *
                              "only considering a single (the first) dataset " *
                              "per DGP here!"
                 @rsubset $"params.run.seedtrain" == 100
