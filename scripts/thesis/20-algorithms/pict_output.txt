@@ -1,7 +1,0 @@
-select	recombine	mutate
-st	xs	mh
-st	xc	ml
-st	x0	mh
-sl	xc	mh
-sl	xs	ml
-sl	x0	mh
