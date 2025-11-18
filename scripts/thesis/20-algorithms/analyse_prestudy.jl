@@ -76,11 +76,6 @@ function analyse(; plots=true, reload=false, yall=false)
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(MLFlowUtils.parseth, df)
 
-    # Add variant column if it's not there (earlier code didn't have it).
-    if "params.variant" ∉ names(df)
-        @warn "Adding empty variant column because it's missing."
-        df[!, "params.variant"] .= "unset"
-    end
 
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
