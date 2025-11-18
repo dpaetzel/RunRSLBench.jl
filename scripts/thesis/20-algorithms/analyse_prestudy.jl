@@ -131,9 +131,6 @@ function analyse(; plots=true, reload=false, yall=false)
     # Add ranks.
     addranks!(df; maxconfigs=32)
 
-    # For more straightforward grids in AOG plots.
-    add_dgpidx!(df)
-
     # Do the crude preliminary MGA comparison analysis.
     if yall || confirm("Compare MGA fitness functions?")
         analyse_MGA_fitness_variants(df)
@@ -727,44 +724,18 @@ function analyse_hplandscape(df)
                 @rsubset $"params.variant" == variant
                 @select Cols(
                     groupby_dgp,
-                    "idx_dgp",
                     "params.idxconfig",
-                    # Keep this algorith variant's parameters.
+                    # Keep this algorithm variant's parameters.
                     hps,
                     # Keep everything else as well (`Cols` by default selects
-                    # the union of its arguments).
-                    !startswith(r"params\."),
+                    # the union of its arguments) but not other algorithm
+                    # parameters.
+                    !startswith(r"params\.alg\."),
                 )
             end
-            #     @aside @info "Since prelim data looks like that's OK, " *
-            #                  "only considering a single (the first) dataset " *
-            #                  "per DGP here!"
-            #     @rsubset $"params.run.seedtrain" == 100
-            #     # Compute mean and median objective value (over reps) per
-            #     # configuration.
-            #     #
-            #     # Summarize objective values across reps by *not* grouping by
-            #     # `"params.run.idx_rep"`.
-            #     @groupby Cols([
-            #         "params.dgp.DX",
-            #         "params.dgp.K",
-            #         "params.dgp.rate_coverage_min",
-            #         "params.dgp.sha_condset",
-            #         "params.dgp.seeddgp",
-            #         "idx_dgp",
-            #         "params.idxconfig",
-            #         hps...,
-            #     ])
-            #     @combine begin
-            #         # Per configuration mean and median objective value,
-            #         # summarized over reps.
-            #         :rank_mean = mean($"hpo.rank")
-            #         :rank_median = median($"hpo.rank")
-            #     end
-            # end
 
-            # @warn "Unclear whether rank_mean and rank_median make sense, rather use df_summarize_reps"
-
+            # The `params.alg.*` columns that were selected do not contain
+            # missings because they all belong to the alg var combo we use.
             mapcols!(dfvariant; cols=r"params\.alg\..*") do v
                 return disallowmissing(parse.(Float64, v))
             end
@@ -773,7 +744,7 @@ function analyse_hplandscape(df)
             nbest = 5
 
             dfhprangecheck = @chain dfvariant begin
-                @groupby [groupby_dgp..., "idx_dgp", "params.run.seedtrain"]
+                @groupby [groupby_dgp..., "params.run.seedtrain"]
                 # Get the top 25% of configs.
                 combine(_) do sdf
                     nconfs = length(sdf.var"hpo.rank")
@@ -791,38 +762,31 @@ function analyse_hplandscape(df)
                     λrankslow, λrankshigh =
                         1:ncheck, ((nconfs - ncheck + 1):nconfs)
                     thresh_spearman = 0.4
-                    # I don't trust the following code yet
-                    Main.@infiltrate
-                    error("Infiltrated")
 
                     dfout = @chain DataFrame(; param=hps) begin
                         @rtransform @astable begin
                             # Also store the `nbest` used for later reference.
                             :nbest = nbest
 
+                            # 1. Compute Spearman's correlation between the
+                            # current param (`:param` is macro-ed to the param
+                            # value in the current row in `dfout`) and the
+                            # objective.
+                            :corspearmans = corspearman(
+                                sdf[:, :param],
+                                sdf[:, "hpo.rank"],
+                            )
+
+                            # 2. Check whether more than 3 low (high) λ-ranks
+                            # are part of the top (by mean objective) ranks.
+                            #
                             # For each hyperparameter λ, compute λ-ranks for all
                             # configs (`:param` is macro-ed to the param value
                             # in the current row in `dfout`). Ranks by mean
                             # objective are just called ranks whereas ranks by
                             # hyperparameter λ are called λ-ranks.
                             :λranks = ordinalrank(sdf[:, :param])
-
                             :λranks_topconfs = :λranks[idxs_top]
-
-                            # Compute Spearman's correlation between the current
-                            # param (`:param` is macro-ed to the param value in
-                            # the current row in `dfout`) and the objective.
-                            :corspearmans = corspearman(
-                                # parse.(
-                                #     Float64,
-                                #     disallowmissing(sdf[:, :param]),
-                                # ),
-                                sdf[:, :param],
-                                sdf[:, "hpo.rank"],
-                            )
-
-                            # Check whether more than 3 low (high) λ-ranks
-                            # are part of the top (by mean objective) ranks.
                             :lboundhugged =
                                 count(λrankslow .∈ Ref(:λranks_topconfs)) > 2
                             :uboundhugged =
@@ -849,13 +813,13 @@ function analyse_hplandscape(df)
                         @select Not(:λranks)
                     end
 
+                    @assert nrow(dfout) == length(hps)
+
                     return dfout
                 end
 
                 # Create labels for plotting.
                 @rtransform :fires =
-                # TODO Rename these, they are not measuring whether at the end
-                # but at the end AND Spearman's.
                     if :lboundsentinelfires && :uboundsentinelfires
                         "Both"
                     elseif :lboundsentinelfires
@@ -867,18 +831,39 @@ function analyse_hplandscape(df)
                     end
             end
 
+            # Sort each :param group by Spearman's and add indices per dataset
+            # for plotting.
+            dfhprangecheck = @chain dfhprangecheck begin
+                @groupby :param
+                combine(_) do sdf
+                    sdf = sort(sdf, :corspearmans)
+                    # Add an index per dataset for plotting.
+                    sdf[!, :idx_dataset] = groupindices(
+                        groupby(
+                            sdf,
+                            [
+                                "params.dgp.sha_condset",
+                                "params.dgp.seeddgp",
+                                "params.run.seedtrain",
+                            ],
+                        ),
+                    )
+                    return sdf
+                end
+            end
+
             layers =
                 data(@chain dfhprangecheck begin
                     # This pairs them correctly because
                     #
-                    # :λranks_topconfs = :λranks[idxs_top]
+                    # :λranks_topconfs = :λranks[idxs_ranks_top]
                     #
-                    # and idxs_top is sorted correctly.
+                    # and idxs_ranks_top is sorted correctly.
                     @rtransform :idx_ranks_top = 1:(:nbest)
                     flatten([:λranks_topconfs, :idx_ranks_top])
                 end) *
                 mapping(
-                    :idx_dgp,
+                    :idx_dataset => presorted,
                     :λranks_topconfs;
                     color=:idx_ranks_top => "Config Rank (lower is better)",
                     layout=:param => (
@@ -900,7 +885,7 @@ function analyse_hplandscape(df)
                     xticksvisible=false,
                     xticklabelsvisible=false,
                     ylabel="Parameter Value Rank",
-                    xlabel="DGP",
+                    xlabel=L"\textbf{Dataset (sorted by Spearman's $\rho$)}",
                 ),
                 figure=(; size=(450, 600)),
                 # legend=(; show=false),
@@ -925,17 +910,11 @@ function analyse_hplandscape(df)
             @info "Stored $alg $variant top config param ranks in $fpath ."
 
             layers =
-                data(
-                    dfhprangecheck,
-                    # @chain dfhprangecheck begin
-                    #     # @rsubset $"params.dgp.rate_coverage_min" == 0.8
-                    #     @groupby [:param]
-                    #     @transform :rank_corspearmans =
-                    #         ordinalrank(:corspearmans)
-                    # end
-                ) * (
+                data(dfhprangecheck) * (
                     mapping(
-                        :idx_dgp => "DGP",
+                        :idx_dataset =>
+                            presorted =>
+                                L"\textbf{Dataset (sorted by Spearman's $\rho$)}",
                         :corspearmans => "Spearman's Rank Correlation Coefficient";
                         layout=:param => (
                             x -> LaTeXString(
@@ -944,20 +923,21 @@ function analyse_hplandscape(df)
                                 ),
                             )
                         ),
-                        dodge_x=:idx_dgp => nonnumeric,
-                        color=:fires =>
-                            sorter([
-                                "Neither",
-                                "Lower Bound",
-                                "Upper Bound",
-                                "Both",
-                            ]) => "Which sentinels fire?",
+                        # color=:fires =>
+                        #     sorter([
+                        #         "Neither",
+                        #         "Lower Bound",
+                        #         "Upper Bound",
+                        #         "Both",
+                        #     ]) => "Which sentinels fire?",
+                        color=:fires => "Which sentinels fire?",
                     ) *
                     visual(BarPlot) *
                     mapping(;)
                 )
             fig = draw(
                 layers;
+                facet=(; linkxaxes=:none),
                 axis=(;
                     xticklabelrotation=pi / 4,
                     xticksvisible=false,
@@ -1171,10 +1151,8 @@ function analyse_MGA_fitness_variants(df)
             )
         end
 
-        # For more straightforward grids in AOG plots. Don't need it rn.
-        add_dgpidx!(df)
-
         let _df = df, df = best_config_changed_by_variant(df)
+            add_dgpidx!(df)
             layers =
                 AOG.data(df) *
                 AOG.mapping(
@@ -1218,69 +1196,72 @@ all 5 variants have the same top-5 (albeit possibly in different order). This is
 simply divided by 5 then to get something in [0, 1] (1 meaning full agreement).
 """
 function best_config_changed_by_variant(df)
-    return @chain df begin
-        # Very important as otherwise Kendall's τ etc. don't make sense.
-        @orderby $"params.idxconfig"
+    return let df = df
+        add_dgpidx!(df)
+        return @chain df begin
+            # Very important as otherwise Kendall's τ etc. don't make sense.
+            @orderby $"params.idxconfig"
 
-        # TODO Consider to compare top 10% or something instead of only best
+            # TODO Consider to compare top 10% or something instead of only best
 
-        # 1st pass: Compute best config per variant.
-        @groupby vcat(
-            groupby_dgp,
-            [
-                "idx_dgp",
-                "params.algorithm",
-                "params.run.idx_rep",
-                "params.run.seedtrain",
-                # DO in the first pass group by "variant" to compute the best
-                # config for this.
-                "params.variant",
-            ],
-        )
-        @aside @assert all(combine(_, nrow).nrow .> 0)
-        @combine begin
-            $"idxconfig.best" = $"params.idxconfig"[argmin($"hpo.rank")]
-            $"idxconfig.best5" = Ref(
-                $"params.idxconfig"[partialsortperm($"hpo.rank", 1:5)[1:5]],
+            # 1st pass: Compute best config per variant.
+            @groupby vcat(
+                groupby_dgp,
+                [
+                    "idx_dgp",
+                    "params.algorithm",
+                    "params.run.idx_rep",
+                    "params.run.seedtrain",
+                    # DO in the first pass group by "variant" to compute the best
+                    # config for this.
+                    "params.variant",
+                ],
             )
-        end
+            @aside @assert all(combine(_, nrow).nrow .> 0)
+            @combine begin
+                $"idxconfig.best" = $"params.idxconfig"[argmin($"hpo.rank")]
+                $"idxconfig.best5" = Ref(
+                    $"params.idxconfig"[partialsortperm($"hpo.rank", 1:5)[1:5]],
+                )
+            end
 
-        # 2nd pass: Do NOT group by variant now to be able to combine across
-        # variants.
-        @groupby vcat(
-            groupby_dgp,
-            [
-                "idx_dgp",
-                "params.algorithm",
-                "params.run.idx_rep",
-                "params.run.seedtrain",
-            ],
-        )
-        # DataFrameMeta's @astable makes it possible that
-        # intermediate results can be used within the same begin…end
-        # block.
-        @combine @astable begin
-            # Some runs may still be missing, let's be sure. Note
-            # that this does not do extensive checking (but only
-            # checks cases where at least one run exists), use
-            # checkprestudy.jl for more extensive checking.
-            $"nvariants_actual" = length($"params.variant")
-            # Maximum number of pairwise comparisons for this number of
+            # 2nd pass: Do NOT group by variant now to be able to combine across
             # variants.
-            $"npairs_total" = binomial.($"nvariants_actual", 2)
-            # Count how often each config was the best.
-            $"counts_idxconfig_best" = countmap($"idxconfig.best")
-            $"npairs_same_winner" =
-                sum(binomial.(values($"counts_idxconfig_best"), 2))
-            $"npairs_different_winner" =
-                $"npairs_total" .- $"npairs_same_winner"
-            $"rate_different_winner" =
-                $"npairs_different_winner" ./ $"npairs_total"
+            @groupby vcat(
+                groupby_dgp,
+                [
+                    "idx_dgp",
+                    "params.algorithm",
+                    "params.run.idx_rep",
+                    "params.run.seedtrain",
+                ],
+            )
+            # DataFrameMeta's @astable makes it possible that
+            # intermediate results can be used within the same begin…end
+            # block.
+            @combine @astable begin
+                # Some runs may still be missing, let's be sure. Note
+                # that this does not do extensive checking (but only
+                # checks cases where at least one run exists), use
+                # checkprestudy.jl for more extensive checking.
+                $"nvariants_actual" = length($"params.variant")
+                # Maximum number of pairwise comparisons for this number of
+                # variants.
+                $"npairs_total" = binomial.($"nvariants_actual", 2)
+                # Count how often each config was the best.
+                $"counts_idxconfig_best" = countmap($"idxconfig.best")
+                $"npairs_same_winner" =
+                    sum(binomial.(values($"counts_idxconfig_best"), 2))
+                $"npairs_different_winner" =
+                    $"npairs_total" .- $"npairs_same_winner"
+                $"rate_different_winner" =
+                    $"npairs_different_winner" ./ $"npairs_total"
 
-            # Number of top-5 configs (by index) shared between variants.
-            $"shared_best5" = Ref(reduce(intersect, $"idxconfig.best5"))
-            $"n_shared_best5" = length(getindex($"shared_best5"))
-            $"agreement_best5" = $"n_shared_best5" ./ 5
+                # Number of top-5 configs (by index) shared between variants.
+                $"shared_best5" = Ref(reduce(intersect, $"idxconfig.best5"))
+                $"n_shared_best5" = length(getindex($"shared_best5"))
+                $"agreement_best5" = $"n_shared_best5" ./ 5
+            end
         end
     end
 end
