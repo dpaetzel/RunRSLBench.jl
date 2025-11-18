@@ -239,13 +239,17 @@ function _summarize_reps(
 
         @groupby colsel
         @aside begin
-            neqexpected =
-                count(unique(combine(_, nrow).nrow) .!= nreps_expected)
+            neqexpected = count(combine(_, nrow).nrow .!= nreps_expected)
             if neqexpected > 0
+                dfuiae = _
                 @warn "Number of configs not run $nreps_expected times: " *
                       "$neqexpected"
                 @warn "May be OK, though (some may not have been " *
-                      "repeated intentionally)"
+                      "repeated intentionally); these are the algorithm " *
+                      "variants:"
+                delinquents =
+                    @rsubset combine(dfuiae, nrow) :nrow != nreps_expected
+                display(delinquents[:, ["params.algorithm", "params.variant"]])
             end
         end
         combine(
