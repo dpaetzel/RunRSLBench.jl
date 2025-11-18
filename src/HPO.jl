@@ -1,5 +1,6 @@
 module HPO
 
+using Memoize
 using StatsBase
 
 using ..Experiments
@@ -100,7 +101,7 @@ end
 """
 Minimum of this objective is 0 (because Euclidean distance).
 """
-function objective(dgpmeta, seedtrain)
+@memoize function objective(dgpmeta, seedtrain)
     box = objbox(dgpmeta, seedtrain)
     mae_ideal, Kp1_ideal = ideals(dgpmeta, seedtrain)
 
@@ -109,7 +110,12 @@ function objective(dgpmeta, seedtrain)
 
     obj_max = HPO.objeuclid(1.0, 1, mae_ideal_scaled, Kp1_ideal_scaled)
 
-    function _objective(mae::T, Kp1) where {T<:Real}
+    function _objective(
+        mae::T,
+        Kp1;
+        colholdout_scaled,
+        colnrules_scaled,
+    ) where {T<:Real}
         mae_scaled, Kp1_scaled = HPO.minmaxscale(box, mae, Kp1)
 
         obj = HPO.objeuclid(
@@ -119,14 +125,20 @@ function objective(dgpmeta, seedtrain)
             Kp1_ideal_scaled,
         )
 
-        return (obj, mae_scaled, Kp1_scaled)
+        return Dict(
+            "hpo.objective" => obj,
+            colholdout_scaled => mae_scaled,
+            colnrules_scaled => Kp1_scaled,
+        )
     end
-    return _objective,
-    obj_max,
-    mae_ideal,
-    Kp1_ideal,
-    mae_ideal_scaled,
-    Kp1_ideal_scaled
+    return Dict(
+        "hpo.fobj" => _objective,
+        "hpo.obj_max" => obj_max,
+        "params.dgp.mae_ideal" => mae_ideal,
+        "params.dgp.Kp1_ideal" => Kp1_ideal,
+        "params.dgp.mae_ideal.scaled" => mae_ideal_scaled,
+        "params.dgp.Kp1_ideal.scaled" => Kp1_ideal_scaled,
+    )
 end
 
 function addhpoobj!(df; summarize_reps=nothing)
