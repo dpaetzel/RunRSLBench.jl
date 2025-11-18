@@ -172,26 +172,6 @@ function analyse(; plots=true, reload=false, yall=false)
     return nothing
 end
 
-"""
-Add missing metrics (only required for prototype runs, later runs log this).
-"""
-function fixmetrics(mlf, dfeval)
-    @chain dfeval begin
-        @groupby [:run_id, :seedval]
-        combine(_) do sdf
-            seedval = only(unique(sdf.seedval))
-            run_id = only(unique(sdf.run_id))
-            return logmetric(
-                mlf,
-                run_id,
-                "absolute_error.perc.50.$seedval",
-                median(sdf.qabserr),
-            )
-        end
-    end
-    return nothing
-end
-
 function plotduration(df)
     set_mytheme!()
 
