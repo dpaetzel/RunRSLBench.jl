@@ -48,47 +48,19 @@ end
 _prettyparam(param) =
     (Plots.pretty ∘ Symbol)(replace(param, r"^params.alg." => ""))
 
-function compare_DT_runtimes()
-    mlfexp = getexperiment(mlf, "prestudy")
-    runs1 = searchruns(
-        mlf,
-        mlfexp;
-        filter="attributes.run_name LIKE \"734569\\_%\"",
-    )
-    runs2 = searchruns(
-        mlf,
-        mlfexp;
-        filter="attributes.run_name LIKE \"734568\\_%\"",
-    )
+groupby_algvar = ["params.algorithm", "params.variant"]
 
-    mlfruns = vcat(runs1, runs2)
-    df = runs2df(mlfruns)
-
-    # Fix types. Unlikely to yield strange things but always check, e.g. by
-    # `show(stdout, "text/plain", describe(df))`!
-    mapcols!(MLFlowUtils.parseth, df)
-
-    layers =
-        data(df) *
-        mapping(
-            "duration" => (d -> Dates.value(d) / 1000);
-            color="params.variant",
-            row="params.variant",
-            # col="params.dgp.K" => AOG.nonnumeric,
-        ) *
-        AOG.histogram(; bins=50)
-    layers2 =
-        data(@by df ["params.variant"] begin
-            :dmean = mean(Dates.value.(:duration)) / 1000
-        end) *
-        mapping(:dmean; color="params.variant") *
-        visual(VLines)
-    fig = draw(layers + layers2)
-    display(fig)
-    println(fig)
-
-    return nothing
-end
+groupby_dgp = [
+    # Keep these.
+    "params.dgp.DX",
+    "params.dgp.K",
+    "params.dgp.rate_coverage_min",
+    "params.study.ndatasets",
+    "params.study.nreps",
+    # Group by these.
+    "params.dgp.sha_condset",
+    "params.dgp.seeddgp",
+]
 
 function analyse(; plots=true, reload=false, yall=false)
     urlmlf = if gethostname() == "anaxagoras" || gethostname() == "sokrates"
