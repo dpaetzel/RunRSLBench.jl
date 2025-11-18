@@ -112,9 +112,7 @@ function analyse(; plots=true, reload=false, yall=false)
 
             # 2. Count how often (across all datasets) the winning config
             # changes due to restarts for each alg variant.
-            table_plot_best_config_stability(
-                best_config_changed_by(df, :restart),
-            )
+            table_plot_best_config_stability(df, :restart)
         end
     end
 
@@ -162,7 +160,7 @@ function analyse(; plots=true, reload=false, yall=false)
         )
         # 2. Count how often (across all datasets) the winning config
         # changes due to different datasets for each alg variant.
-        table_plot_best_config_stability(best_config_changed_by(df, :dataset))
+        table_plot_best_config_stability(df, :dataset)
     end
 
     if yall || confirm("Analyse HP ranges for being reasonable?")
@@ -383,7 +381,7 @@ Note that for 3 runs this can only be 0, 2/3, or 1 (never 1/3).
 - 2/3: one run disagrees (2–1 split).
 - 1: all three runs pick different winners (chaotic).
 """
-function best_config_changed_by_restart(df)
+function best_config_changed_by(df, changedbywhat)
     if changedbywhat ∉ [:dataset, :restart]
         error("changedbywhat=$changedbywhat not supported")
     end
@@ -426,7 +424,7 @@ function best_config_changed_by_restart(df)
         @orderby $"params.idxconfig"
         @groupby [
             groupby_dgp...,
-            groupby_alg...,
+            groupby_algvar...,
             # Always group by the other.
             colnotchangedby,
             # In the first pass DO group by "colchangedby" to
@@ -437,7 +435,7 @@ function best_config_changed_by_restart(df)
         @combine $"idxconfig.best" =
             $"params.idxconfig"[argmin($"hpo.rank")]
         # 2nd pass: Do not group by colchangedby now.
-        @groupby [groupby_dgp..., groupby_alg..., colnotchangedby]
+        @groupby [groupby_dgp..., groupby_algvar..., colnotchangedby]
         # DataFrameMeta's @astable makes it possible that
         # intermediate results can be used within the same begin…end
         # block.
