@@ -264,7 +264,7 @@ function config_order_correlation_over_restarts(df)
                     "params.algorithm",
                     "params.variant",
                     "params.dgp.seeddgp",
-                    "params.run.idx_rep",
+                    "params.run.seedtrain",
                 ],
             ),
         )
