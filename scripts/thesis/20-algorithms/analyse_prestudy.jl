@@ -923,14 +923,14 @@ function analyse_hplandscape(df)
                                 ),
                             )
                         ),
-                        # color=:fires =>
-                        #     sorter([
-                        #         "Neither",
-                        #         "Lower Bound",
-                        #         "Upper Bound",
-                        #         "Both",
-                        #     ]) => "Which sentinels fire?",
-                        color=:fires => "Which sentinels fire?",
+                        color=:fires =>
+                            sorter([
+                                "Neither",
+                                "Lower Bound",
+                                "Upper Bound",
+                                "Both",
+                            ]) => "Which sentinels fire?",
+                        # color=:fires => "Which sentinels fire?",
                     ) *
                     visual(BarPlot) *
                     mapping(;)
