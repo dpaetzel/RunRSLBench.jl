@@ -233,77 +233,6 @@ function fixmetrics(mlf, dfeval)
     return nothing
 end
 
-function plothistories(
-    dfhistories_stats;
-    DX=5,
-    rcm=0.5,
-    metric="alg.nrules",
-    statistic="median",
-    colorby="params.rule_generation__init__fitness__alpha",
-    band=false,
-)
-    Ks = sort(unique(dfhistories_stats.var"params.dgp.K"))
-    idx_dgps = sort(unique(dfhistories_stats.var"idx_dgp"))
-    fig = Figure(; size=(900, 600))
-    colmin = minimum(dfhistories_stats[:, colorby])
-    colmax = maximum(dfhistories_stats[:, colorby])
-    colorrange = (colmin, colmax)
-    for (idxK, K) in enumerate(Ks)
-        for (idx_idx_dgp, idx_dgp) in enumerate(idx_dgps)
-            local ax =
-                Axis(fig[idxK, idx_idx_dgp]; title="K=$K, DGP#$idx_idx_dgp")
-            local dfuiae = @chain dfhistories_stats begin
-                @subset $"params.dgp.DX" .== DX
-                @subset $"params.dgp.rate_coverage_min" .== rcm
-                @subset $"params.dgp.K" .== K
-                @subset $"idx_dgp" .== idx_dgp
-                @subset $"key" .== metric
-                @orderby $"step"
-            end
-            for idxconfig in unique(dfuiae.var"params.idxconfig")
-                local dfuiae_single =
-                    @subset dfuiae $"params.idxconfig" .== idxconfig
-                if !band
-                    lines!(
-                        ax,
-                        dfuiae_single.var"step",
-                        dfuiae_single[:, statistic];
-                        colorrange=colorrange,
-                        color=only(unique(dfuiae_single[:, colorby])),
-                    )
-                else
-                    band!(
-                        ax,
-                        dfuiae_single.var"step",
-                        dfuiae_single.var"perc25",
-                        dfuiae_single.var"perc75";
-                        alpha=0.8,
-                        # colorrange=colorrange,
-                        color=only(
-                            Makie.numbers_to_colors(
-                                unique(dfuiae_single[:, colorby]),
-                                to_colormap(:viridis),
-                                identity,
-                                Vec2(colorrange),
-                                Makie.automatic,
-                                Makie.automatic,
-                                RGBAf(0, 0, 0, 0),
-                            ),
-                        ),
-                    )
-                end
-            end
-        end
-    end
-    Colorbar(fig[begin:end, end + 1]; limits=colorrange, label=colorby)
-    if !band
-        Label(fig[begin - 1, begin:end], "$statistic of $metric")
-    else
-        Label(fig[begin - 1, begin:end], "25% and 75% Quantiles of $metric")
-    end
-    return fig
-end
-
 function plotduration(df)
     set_mytheme!()
 
@@ -325,15 +254,6 @@ function plotduration(df)
     println()
 
     return nothing
-end
-
-function printprogress(df)
-    # Print some progress stats.
-    dgps_sel, git_dgps = prestudy_dgps()
-    nrunsperconf = sum(dgps_sel.ndatasets .* dgps_sel.nreps)
-    nruns = nrunsperconf * 2^m_prestudy
-    @info "Analysing $(nrow(df)) / $nruns completed runs " *
-          "(≈$(round(Int, nrow(df)/nruns*100))%)."
 end
 
 """
