@@ -18,7 +18,6 @@ using RunRSLBench.Utils
 using RunRSLBench.Experiments
 
 # I'm not sure any more why I needed these.
-# include("configsuprb.jl")
 include("_runprestudy.jl")
 
 const dname = datadir("20-algorithms", "prestudy")
@@ -1272,11 +1271,14 @@ function plot_kendalls_w(df, overwhat)
             visual(ECDFPlot)
         fig = draw(layers; axis=(; ylabel))
 
-        fpath = savename(
-            dname_plots * "/ECDFKendallsW",
-            (; overwhat, bygridpoint),
-            "pdf",
-        )
+        fpath =
+            dname_plots *
+            "/" *
+            savename(
+                "ECDFKendallsW",
+                (; overwhat=:restart, bygridpoint),
+                "pdf",
+            )
         safesave(fpath, fig)
         @info "Stored Kendall's W ECDF plot in $fpath ."
 
@@ -1316,11 +1318,14 @@ function table_plot_best_config_stability(df, changedbywhat)
             visual(BarPlot)
         fig = draw(layers; axis=(; xticklabelrotation=pi / 4))
 
-        fpath = savename(
-            dname_plots * "/BarPlotBestConfigAgreementRates",
-            (; changedbywhat),
-            "pdf",
-        )
+        fpath =
+            dname_plots *
+            "/" *
+            savename(
+                "BarPlotBestConfigAgreementRates",
+                (; changedbywhat),
+                "pdf",
+            )
         safesave(fpath, fig)
         @info "Stored agreement rates barplot in $fpath ."
 
@@ -1337,11 +1342,10 @@ function table_plot_best_config_stability(df, changedbywhat)
     @info "Changes to the winning config due to different " *
           "$(string(changedbywhat))"
 
-    fpath = savename(
-        dname_plots * "/BestConfigStabilityLong",
-        (; changedbywhat),
-        "tex",
-    )
+    fpath =
+        dname_plots *
+        "/" *
+        savename("BestConfigStabilityLong", (; changedbywhat), "tex")
     safesave(fpath, LaTeXTable(dfrates))
     @info "Stored verbose stability estimates of best config in $fpath ."
 
@@ -1363,11 +1367,10 @@ function table_plot_best_config_stability(df, changedbywhat)
         end
     end
 
-    fpath = savename(
-        dname_plots * "/BestConfigStability",
-        (; changedbywhat),
-        "tex",
-    )
+    fpath =
+        dname_plots *
+        "/" *
+        savename("BestConfigStability", (; changedbywhat), "tex")
     safesave(fpath, LaTeXTable(dfrates))
     @info "Stored stability estimates of best config in $fpath ."
 
@@ -1753,11 +1756,6 @@ function analyse_hplandscape(df)
             )
             display(fig)
             println()
-            fpath = savename(
-                dname_plots * "/ScatterPlotTopConfigParamRanks",
-                (; alg, variant),
-                "pdf",
-            )
             safesave(fpath, fig)
             @info "Stored $alg $variant top config param ranks in $fpath ."
 
@@ -1797,6 +1795,13 @@ function analyse_hplandscape(df)
                         :edgescores_mean_max_theo => "Central";
                         color=direct("Central"),
                     )
+            fpath =
+                dname_plots *
+                "/" *
+                savename(
+                    "ScatterPlotTopConfigParamRanks",
+                    (; alg, variant),
+                    "pdf",
                 )
             fig = draw(
                 layers;
@@ -1882,11 +1887,14 @@ function analyse_hplandscape(df)
             display(fig)
             println()
 
-            fpath = savename(
-                dname_plots * "/BarPlotCorSpearmanAndSentinels",
-                (; alg, variant),
-                "pdf",
-            )
+            fpath =
+                dname_plots *
+                "/" *
+                savename(
+                    "BarPlotCorSpearmanAndSentinels",
+                    (; alg, variant),
+                    "pdf",
+                )
             safesave(fpath, fig)
             @info "Stored $alg $variant top config Spearman's correlation " *
                   "and sentinels in $fpath ."
