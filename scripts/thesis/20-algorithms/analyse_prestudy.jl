@@ -80,134 +80,93 @@ function analyse(; plots=true, reload=false, yall=false)
     df = @rsubset df $"params.study.nreps" == 3 &&
                 $"params.study.ndatasets" == 3
 
+    # First analysis. Note that this analysis of variance by restarts requires
+    # restarts/repetitions to not yet be summarized (which is done for the
+    # remaining analyses since it's how the config selection is done). Hence the
+    # `deepcopy` and `sumrepsby=nothing` branch.
+    if yall || confirm("Analyse HPO stability wrt restarts?")
+        # Do not change `df`, use a local copy.
+        #
+        # Don't analyse the inferior MGA fitness here.
+        let df = @rsubset deepcopy(df) (
+                $"params.algorithm" != "MGA" ||
+                $"params.alg.fixed.fiteval" != "NegAIC"
+            )
 
-    # For more straightforward grids in AOG plots. Don't need it rn.
+            # Do not summarize across reps for this (obviously).
+            df, (; obj1, obj2) = addhpoobj(df; sumrepsby=nothing)
+            # Add domination info using the untransformed scales.
+            adddom!(df, [obj1, obj2]; maxconfigs=32)
+            # Add ranks.
+            addranks!(df; maxconfigs=32)
+
+            # Investigate how important restarts are for HPO. See [[Do I need to
+            # restart for same dataset?]] and the docstrings of these steps.
+            #
+            # 1. Kendall's W over all configs (i.e. not just the best one).
+            plot_kendalls_w(
+                config_order_correlation_over_restarts(df);
+                xlabel="Kendall's W of Configuration Rankings Across Restarts",
+                ylabel="Fraction of Datasets",
+            )
+
+            # 2. Count how often (across all datasets) the winning config
+            # changes due to restarts for each alg variant.
+            table_plot_best_config_stability(
+                best_config_changed_by(df, :restart),
+            )
+        end
+    end
+
+    # Plot durations as well before summarizing across reps.
+    if yall || confirm("Plot durations?")
+        plotduration(df)
+    end
+
+    @info "Summarizing across restarts, adding HPO objectives …"
+    # For all other analyses, summarize across reps.
+    df, (; obj1, obj2) = addhpoobj(df; sumrepsby=mean)
+    @info "Adding domination info …"
+    # Add domination info.
+    adddom!(df, [obj1, obj2]; maxconfigs=32)
+    @info "Adding config ranks …"
+    # Add ranks.
+    addranks!(df; maxconfigs=32)
+
+    # For more straightforward grids in AOG plots.
     add_dgpidx!(df)
 
-    # Copy DF at this stage (before adding objectives etc.) to allow summarizing
-    # across reps.
-    df_summarize_reps = deepcopy(df)
-
-    addhpoobj!(df)
-    # For `df` this is "", for `df_summarize_reps` this is "_mean"
-    let meanornot = "",
-        colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean",
-        colnrules = "metrics.nrules_incldefault$meanornot",
-        colholdout_scaled = "$colholdout.scaled",
-        colnrules_scaled = "$colnrules.scaled"
-
-        # Add domination info using the untransformed scales.
-        adddom!(df, [colholdout, colnrules]; maxconfigs=32)
-        # Add ranks.
-        addranks!(df; maxconfigs=32)
+    # Do the crude preliminary MGA comparison analysis.
+    if yall || confirm("Compare MGA fitness functions?")
+        analyse_MGA_fitness_variants(df)
     end
 
-    # Now build another DF that summarizes all configs that have more than one
-    # rep across reps.
-    addhpoobj!(df_summarize_reps; summarize_reps=mean)
-    # For `df` this is "", for `df_summarize_reps` this is "_mean"
-    let meanornot = "_mean",
-        colholdout = "metrics.absolute_error.mean$meanornot.holdout_mean",
-        colnrules = "metrics.nrules_incldefault$meanornot",
-        colholdout_scaled = "$colholdout.scaled",
-        colnrules_scaled = "$colnrules.scaled"
-        # Add domination info using the untransformed scales.
-        adddom!(df_summarize_reps, [colholdout, colnrules]; maxconfigs=32)
-        # Add ranks.
-        addranks!(df_summarize_reps; maxconfigs=32)
-    end
-
-    # Since the NegAIC fitness variant is inferior, we don't use it for the main
-    # bunch of the analysis. The MGA fitness variant analysis needs a copy of
-    # the DF that includes both MGA variants so we keep it around for that as
-    # well.
-    df_incl_MGA_fa = deepcopy(df)
+    # Since the NegAIC fitness variant is inferior, we don't use it for the
+    # remaining analysis.
     df = @rsubset df $"params.algorithm" != "MGA" ||
                 $"params.alg.fixed.fiteval" != "NegAIC"
 
-    # Analyses.
+    # Remaining analyses.
 
     if yall ||
-       confirm("Analyse best-config stability across DGPs at same grid point?")
-        @error "Must check what I do with the rcm=0.5 sentinels when pooling stuff"
-        @error "Must check when I can pool over everything and when I just want to look at the first seedtrain or the first rep"
-
-        table_plot_best_config_stability_dgp(df)
-    end
-
-    if yall ||
-       confirm("Analyse HPO stability if different dataset/another restart?")
-
-        # Investigate how important restarts are for HPO. See [[Do I need to restart
-        # for same dataset?]] and the docstrings of these steps.
-        #
-        # 1. Kendall's W over all configs (i.e. not just the best one).
-        plot_kendalls_w(df, :restart)
-        # 2. Count how often (across all datasets) the winning config changes due to
-        # restarts for each alg variant.
-        table_plot_best_config_stability(df, :restart)
+       confirm("Analyse HPO stability if different dataset from same DGP?")
 
         # Investigate how important multiple datasets are for HPO. See [[Do I need
         # to use multiple datasets per DGP?]] and the docstrings of these steps.
         #
         # 1. Kendall's W over all configs (i.e. not just the best one).
-        plot_kendalls_w(df, :dataset)
-        # 2. Count how often (across all datasets) the winning config changes due to
-        # different datasets for each alg variant.
-        table_plot_best_config_stability(df, :dataset)
-
-        if yall || confirm("Show HPO objective landscape overview?")
-            # Show HPO objective landscape overview.
-            for (alg, variant) in
-                [("DT", "ae"), ("XCSF", "N400"), ("XCSF", "N800")]
-                config_objective_overview(df, alg, variant)
-                config_objective_overview(
-                    df,
-                    alg,
-                    variant;
-                    yaxis="metrics.nrules_incldefault",
-                )
-                config_objective_overview(
-                    df,
-                    alg,
-                    variant;
-                    yaxis="metrics.absolute_error.mean.holdout_mean",
-                )
-            end
-        end
-    end
-
-    if yall || confirm("Plot durations?")
-        plotduration(df)
-    end
-
-    if yall || confirm("Compare MGA fitness functions?")
-        analyse_MGA_fitness_variants(df_incl_MGA_fa)
+        plot_kendalls_w(
+            config_order_correlation_over_datasets(df);
+            xlabel="Kendall's W of Configuration Rankings Across Datasets",
+            ylabel="Fraction of Data-Generating Processes",
+        )
+        # 2. Count how often (across all datasets) the winning config
+        # changes due to different datasets for each alg variant.
+        table_plot_best_config_stability(best_config_changed_by(df, :dataset))
     end
 
     if yall || confirm("Analyse HP ranges for being reasonable?")
         analyse_hplandscape(df)
-    end
-
-    if confirm("Analyse impact of #rules vs MAE on objective?")
-        analyse_nrules_impact_on_objective(df)
-    end
-
-    if confirm("Analyse absolute error distributions (this takes some time)?")
-        foreach_ae_ecdf(df) do dfeval, dfdgp, DX, rcm, K
-            # fixmetrics(mlf, dfeval)
-            absolute_error_distributions(dfeval, dfdgp, DX, rcm, K)
-            return nothing
-        end
-    end
-
-    if false
-        foreach_gridpoint(df) do dfgroup, DX, rcm, K, seedtrain
-            paretofronts(dfgroup, DX, rcm, K, seedtrain)
-            return nothing
-        end
-
-        printprogress(df)
     end
 
     return nothing
