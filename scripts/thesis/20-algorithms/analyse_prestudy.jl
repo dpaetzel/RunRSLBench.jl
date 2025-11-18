@@ -419,7 +419,7 @@ function best_config_changed_by_restart(df)
         changedbywhat == :restart ? "params.run.seedtrain" :
         "params.run.idx_rep"
 
-    return @chain df begin
+    out = @chain df begin
         @rsubset $colsubset > 1
         # Very important as otherwise Kendall's τ etc. don't make
         # sense.
@@ -434,7 +434,8 @@ function best_config_changed_by_restart(df)
             colchangedby,
         ]
         @aside @assert all(combine(_, nrow).nrow .> 0)
-        @combine $"idxconfig.best" = $"params.idxconfig"[argmin($"hpo.rank")]
+        @combine $"idxconfig.best" =
+            $"params.idxconfig"[argmin($"hpo.rank")]
         # 2nd pass: Do not group by colchangedby now.
         @groupby [groupby_dgp..., groupby_alg..., colnotchangedby]
         # DataFrameMeta's @astable makes it possible that
@@ -459,20 +460,23 @@ function best_config_changed_by_restart(df)
                 $"npairs_different_winner" ./ $"npairs_total"
         end
         # Sanity check.
-        @transform $"nruns_lt_nrunsconfigured" = $"nruns_actual" .< $colsubset
+        @transform $"nruns_lt_nrunsconfigured" =
+            $"nruns_actual" .< $colsubset
         @aside begin
-            @warn "Ignoring " *
-                  string(count(<(2), _.nruns_actual)) *
-                  " of " *
-                  string(length(_.nruns_actual)) *
-                  " DGP-$colnotchangedby combinations with less " *
-                  "than " *
-                  "2 repetitions. Presumably b/c that's how they " *
-                  "were defined in the prestudy_dgps or because " *
-                  "runs are still unfinished.\n" *
-                  string(count(_.nruns_lt_nrunsconfigured)) *
-                  " are suspicious (i.e. less than the configured " *
-                  "number of reps), use checkprestudy.jl to check."
+            if count(<(2), _.nruns_actual) > 0
+                @warn "Ignoring " *
+                      string(count(<(2), _.nruns_actual)) *
+                      " of " *
+                      string(length(_.nruns_actual)) *
+                      " DGP-$colnotchangedby combinations with less " *
+                      "than " *
+                      "2 repetitions. Presumably b/c that's how they " *
+                      "were defined in the prestudy_dgps or because " *
+                      "runs are still unfinished.\n" *
+                      string(count(_.nruns_lt_nrunsconfigured)) *
+                      " are suspicious (i.e. less than the configured " *
+                      "number of reps), use checkprestudy.jl to check."
+            end
         end
 
         # Sanity check! Note that the nice DataFramesMeta access pattern
@@ -513,7 +517,9 @@ function best_config_changed_by_restart(df)
             :rate_tasks_2to1 = get(:cm, 2 / 3, 0) / :ntasks
             :rate_tasks_1to1to1 = get(:cm, 1.0, 0) / :ntasks
         end
-    end
+    end # @chain df begin
+
+    return out
 end
 
 function plot_kendalls_w(df; xlabel, ylabel)
@@ -535,9 +541,10 @@ function plot_kendalls_w(df; xlabel, ylabel)
             (;)
         end
 
-        # Note that (so far) only 3 DGPs per DX×K that were run with the 3×3
-        # scheme (1 with rcm=0.5, 2 with rcm=0.8), there are only 3 values for
-        # Kendall's W per DX×K.
+        # Note that since (so far) only 3 DGPs per DX×K were run with the 3×3
+        # scheme (1 with rcm=0.5, 2 with rcm=0.8), there are only up to 3
+        # different values for Kendall's W per DX×K; those 3 values do differ
+        # between the DX×K's, though.
         #
         # This can be checked with:
         #
@@ -551,11 +558,11 @@ function plot_kendalls_w(df; xlabel, ylabel)
         #     combine(_, nrow)
         # end
 
-        # I've picked the colour by inspecting the objects.
-        # string(contents(fig.figure[1,1])[1].bottomspinecolor[])
         layers =
             AOG.mapping([0.2]) * visual(
                 HLines;
+                # I've picked the colour by inspecting the objects.
+                # string(contents(fig.figure[1,1])[1].bottomspinecolor[])
                 color=Makie.RGBAf(0.6627451, 0.6627451, 0.6627451, 0.5),
                 linewidth=1.0,
             ) +
