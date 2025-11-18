@@ -108,6 +108,7 @@ function analyse(; plots=true, reload=false, yall=false)
                 config_order_correlation_over_restarts(df);
                 xlabel="Kendall's W of Configuration Rankings Across Restarts",
                 ylabel="Fraction of Datasets",
+                overwhat=:restart,
             )
 
             # 2. Count how often (across all datasets) the winning config
@@ -154,6 +155,7 @@ function analyse(; plots=true, reload=false, yall=false)
             config_order_correlation_over_datasets(df);
             xlabel="Kendall's W of Configuration Rankings Across Datasets",
             ylabel="Fraction of Data-Generating Processes",
+            overwhat=:dataset,
         )
         # 2. Count how often (across all datasets) the winning config
         # changes due to different datasets for each alg variant.
@@ -517,7 +519,7 @@ function best_config_changed_by(df, changedbywhat)
     return out
 end
 
-function plot_kendalls_w(df; xlabel, ylabel)
+function plot_kendalls_w(df; xlabel, ylabel, overwhat)
     set_mytheme!()
 
     # ECDF (across all DGPs and datasets) of Kendall's W values achieved
@@ -582,11 +584,7 @@ function plot_kendalls_w(df; xlabel, ylabel)
         fpath =
             dname_plots *
             "/" *
-            savename(
-                "ECDFKendallsW",
-                (; overwhat=:restart, bygridpoint),
-                "pdf",
-            )
+            savename("ECDFKendallsW", (; overwhat, bygridpoint), "pdf")
         safesave(fpath, fig)
         @info "Stored Kendall's W ECDF plot in $fpath ."
 
