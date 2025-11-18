@@ -76,6 +76,10 @@ function analyse(; plots=true, reload=false, yall=false)
     # `show(stdout, "text/plain", describe(df))`!
     mapcols!(MLFlowUtils.parseth, df)
 
+    # Only consider tasks that 3×3 runs were performed on.
+    df = @rsubset df $"params.study.nreps" == 3 &&
+                $"params.study.ndatasets" == 3
+
 
     # For more straightforward grids in AOG plots. Don't need it rn.
     add_dgpidx!(df)
