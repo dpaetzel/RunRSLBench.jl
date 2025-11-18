@@ -356,11 +356,10 @@ Add indices for the DGPs per `K` to be able to grid the plots properly (i.e. for
 each combination of `DX`, `K` and `rate_coverage_min`, add an index that counts
 DGPs from 1 to some number).
 """
-function add_dgpidx!(df)
+function add_dgpidx!(df; sorts=["params.dgp.rate_overlap"])
     # Not sure whether this really generalizes, hence these are hardcoded still
     # (e.g. does *not* generalize to `[]`).
     groups = ["params.dgp.DX", "params.dgp.rate_coverage_min", "params.dgp.K"]
-    sorts = ["params.dgp.rate_overlap"]
 
     @rtransform! df $"params.dgp.uid" =
         ($"params.dgp.sha_condset", $"params.dgp.seeddgp")
@@ -370,7 +369,10 @@ function add_dgpidx!(df)
         combine(_) do sdf
             # `unique` keeps the order so that the result is still sorted wrt
             # `rate_overlap`.
-            uiae = unique(sort(sdf, sorts)[:, "params.dgp.uid"])
+            if !isnothing(sorts)
+                sdf = sort(sdf, sorts)
+            end
+            uiae = unique(sdf[:, "params.dgp.uid"])
             return (; seedmap=Dict(uiae .=> 1:length(uiae)))
         end
     end

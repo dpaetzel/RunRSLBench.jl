@@ -1151,8 +1151,9 @@ function analyse_MGA_fitness_variants(df)
             )
         end
 
-        let _df = df, df = best_config_changed_by_variant(df)
-            add_dgpidx!(df)
+        let df = best_config_changed_by_variant(df)
+            # Don't sort.
+            add_dgpidx!(df; sorts=nothing)
             layers =
                 AOG.data(df) *
                 AOG.mapping(
