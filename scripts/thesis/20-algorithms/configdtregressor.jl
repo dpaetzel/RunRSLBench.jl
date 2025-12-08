@@ -67,6 +67,9 @@ function hpsvary(::Type{DTRegressor}, variant, hps_fixed, DX, N)
                 0.25 => mkscale_const(0),
                 0.75 => Int ∘ round ∘ mkscale_log(1.0, min(0.1N, 100)),
             ]),
+            # Grow a tree with max_leaf_nodes in best-first fashion. Best nodes
+            # are defined as relative reduction in impurity. If None then
+            # unlimited number of leaf nodes.
             max_leaf_nodes=Int ∘ round ∘
                            mkscale_log(float(K_min), float(K_max)),
             # Pruning parameter on a sane scale: Some configs should not be
