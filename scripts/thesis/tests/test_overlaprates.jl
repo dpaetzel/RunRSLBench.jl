@@ -15,15 +15,15 @@ function doit(K=10; seedstart=0)
     nseeds = 12
     fig = Figure(; size=(200 * 3, 200 * 4))
     idxs = gridindices(nseeds)
-    condsets = Vector{Interval}[]
+    condsets = Vector{Intervals.Interval}[]
     seedoffset = -1
     while length(condsets) < nseeds
         seedoffset += 1
         rng = Random.Xoshiro(seedstart + seedoffset)
-        epsilon = 0.1f0
-        mean_beta = Float32(rand(rng, Uniform(epsilon, 1 - epsilon)))
-        rate_var_beta = Float32(rand(rng, Uniform(0.0f0, 1.0f0)))
-        spread_min = Float32(rand(rng, Uniform(0.0f0, 0.5f0)))
+        epsilon = 0.1
+        mean_beta = rand(rng, Uniform(epsilon, 1 - epsilon))
+        rate_var_beta = rand(rng, Uniform(0.0, 1.0))
+        spread_min = rand(rng, Uniform(0.0, 0.5))
 
         # Choose one!
         dist =
