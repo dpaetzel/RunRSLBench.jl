@@ -57,33 +57,6 @@ function modeltype(alg)
     end
 end
 
-"""
-Define a fixed order of HPO DGPs.
-"""
-function hpo_dgps()
-    (; dgps, git_dgps) = getdgps()
-
-    dgps = sort(dgps, [order(:rate_coverage_min; rev=true), :DX, :K])
-
-    dgps[!, :ndatasets] .= 1
-    dgps[!, :nreps] .= 3
-
-    return (; dgps, git_dgps)
-end
-
-function hpo_dgp(idx_dgp)
-    (; dgps, git_dgps) = hpo_dgps()
-    row = dgps[idx_dgp, :]
-    return loaddgp(row, git_dgps)
-end
-
-const m_hpo = convert(Int, log2(64))
-
-# Seed for the scrambled Sobol' sequence–based config set. Got this from
-# rand(Int). Keep this synchronized with _runprestudy.jl if you want to avoid
-# rerunning!
-const seedconfigs = 4309683285142664733
-
 function _runhpo(
     idx_dgp::Int,
     alg::String,
@@ -110,8 +83,9 @@ function _runhpo(
     (; info, hps_vary) = hpsvary(type_model, variant, hps_fixed, DX, N)
 
     # Generate `2^m` configurations deterministically.
-    m = m_hpo
-    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
+    m = Experiments.m_hpo
+    configs =
+        configurations(Random.Xoshiro(Experiments.seedconfigs), hps_vary; m=m)
 
     name_exp = "HPO"
     @info "" name_exp
@@ -133,7 +107,12 @@ function _runhpo(
             # ndatasets and nreps belong to study but they are also in dgpmeta
             # (`prestudy_dgps()` writes it to that DataFrame). I think this
             # doesn't matter enough to care right now.
-            study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
+            study=(;
+                m,
+                Experiments.seedconfigs,
+                dgpmeta.ndatasets,
+                dgpmeta.nreps,
+            ),
             fulllogs,
             loghistory=false,
             profile,

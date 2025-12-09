@@ -37,6 +37,8 @@ export AOG,
     fpath_maelbounds,
     gendatasets,
     getdgps,
+    hpo_dgps,
+    hpo_dgp,
     loadtrainingdata,
     loadtestdata,
     loadstdz,
@@ -1035,6 +1037,32 @@ function _loadhpo()
 
     return df
 end
+
+"""
+Define a fixed order of HPO DGPs.
+"""
+function hpo_dgps()
+    (; dgps, git_dgps) = getdgps()
+
+    dgps = sort(dgps, [order(:rate_coverage_min; rev=true), :DX, :K])
+
+    dgps[!, :ndatasets] .= 1
+    dgps[!, :nreps] .= 3
+
+    return (; dgps, git_dgps)
+end
+
+function hpo_dgp(idx_dgp)
+    (; dgps, git_dgps) = hpo_dgps()
+    row = dgps[idx_dgp, :]
+    return loaddgp(row, git_dgps)
+end
+
+const m_hpo = convert(Int, log2(64))
+
+# Seed for the scrambled Sobol' sequence–based config set. Got this from
+# rand(Int).
+const seedconfigs = 4309683285142664733
 
 function loadhpo(; reload=false)
     dir_df = datadir("20-algorithms", "loadhpo")

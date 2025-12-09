@@ -121,10 +121,6 @@ end
 
 const m_prestudy = convert(Int, log2(32))
 
-# Seed for the scrambled Sobol' sequence–based config set. Got this from
-# rand(Int).
-const seedconfigs = 4309683285142664733
-
 function _runprestudy(
     idx_dgp::Int,
     alg::String,
@@ -151,7 +147,8 @@ function _runprestudy(
 
     # Generate `2^m` configurations deterministically.
     m = m_prestudy
-    configs = configurations(Random.Xoshiro(seedconfigs), hps_vary; m=m)
+    configs =
+        configurations(Random.Xoshiro(Experiments.seedconfigs), hps_vary; m=m)
 
     name_exp = "prestudy"
     @info "" name_exp
@@ -173,7 +170,12 @@ function _runprestudy(
             # ndatasets and nreps belong to study but they are also in dgpmeta
             # (`prestudy_dgps()` writes it to that DataFrame). I think this
             # doesn't matter enough to care right now.
-            study=(; m, seedconfigs, dgpmeta.ndatasets, dgpmeta.nreps),
+            study=(;
+                m,
+                Experiments.seedconfigs,
+                dgpmeta.ndatasets,
+                dgpmeta.nreps,
+            ),
             loghistory=false,
             profile,
             nomlflow,
