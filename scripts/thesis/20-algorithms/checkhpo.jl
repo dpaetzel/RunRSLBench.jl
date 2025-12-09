@@ -142,6 +142,10 @@ function check_run_count(mlf; reload=false)
         end).nrow,
     )
 
+    # The idxconfig comparison is only sensible if the number of Sobol' points
+    # is equal for all.
+    @assert all(df.var"params.study.m" .== 6)
+
     return nothing
 end
 
