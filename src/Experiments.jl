@@ -17,6 +17,7 @@ using Reexport
 using AlgebraOfGraphics: AlgebraOfGraphics
 using Arrow
 using CSV: CSV
+using LibPQ
 using MLJ
 using Random
 using Serialization
@@ -40,6 +41,7 @@ export AOG,
     loadtestdata,
     loadstdz,
     loaddgp,
+    loadhpo,
     loadmaelbounds,
     loadrundgp,
     loadorfetchdata,
@@ -724,6 +726,9 @@ end
 2000 per POST to the MLflow API.
 """
 function loadorfetchusable(mlf, expname; reload=false, max_results=2000)
+    @warn "Consider to use loadhpo/directly access the database instead!"
+    sleep(1)
+
     @info "Loading usable data for experiment $expname  …"
     fpath_mlfruns = datadir(
         "20-algorithms",
@@ -951,6 +956,111 @@ end
 function commitdate(commit::AbstractString)
     cmd = `git show -s --format=%ci $commit`
     return success(cmd) ? strip(readchomp(cmd)) : nothing
+end
+
+"""
+MLflow is OK for a couple of runs but querying gets. So. Unbearably. Slow. Even
+my cache-based workflow has become unbearable recently. Since I have database
+access, let's fetch directly from the database.
+"""
+function _loadhpo()
+    # Interactively asks for password.
+    conn = LibPQ.Connection(
+        "dbname=hoffmadamlflow host=localhost user=hoffmada port=5432",
+    )
+
+    #! format: off
+    run_ids = DataFrame(execute(conn, """
+        SELECT r.run_uuid
+        FROM runs r
+        JOIN experiments e ON r.experiment_id = e.experiment_id
+        JOIN tags t ON
+            r.run_uuid = t.run_uuid AND
+            t.key = 'status' AND
+            t.value = 'usable'
+        WHERE e.name IN ('prestudy', 'HPO') AND
+            r.lifecycle_stage = 'active';
+    """))
+
+    # Mimick MLflow which only selects these columns from the `runs` table.
+    # "artifact_uri"
+    # "end_time"
+    # "experiment_id"
+    # "lifecycle_stage"
+    # "run_id"
+    # "run_name"
+    # "start_time"
+    # "status"
+    runs = DataFrame(execute(conn, """
+        SELECT
+            r.artifact_uri,
+            r.end_time,
+            r.experiment_id,
+            e.name AS experiment_name,
+            r.lifecycle_stage,
+            r.run_uuid AS run_id,
+            r.name AS run_name,
+            r.start_time,
+            r.status
+        FROM runs r
+        JOIN experiments e ON r.experiment_id = e.experiment_id
+        WHERE r.run_uuid = ANY(\$1)
+    """, [run_ids.run_uuid]))
+
+    params = DataFrame(execute(conn, """
+        SELECT run_uuid AS run_id, key, value
+        FROM params
+        WHERE run_uuid = ANY(\$1)
+    """, [run_ids.run_uuid]))
+    params_wide = unstack(params, :run_id, :key, :value; renamecols=k -> "params.$k")
+
+    metrics = DataFrame(execute(conn, """
+        SELECT run_uuid AS run_id, key, value
+        FROM latest_metrics
+        WHERE run_uuid = ANY(\$1)
+    """, [run_ids.run_uuid]))
+    metrics_wide = unstack(metrics, :run_id, :key, :value; renamecols=k -> "metrics.$k")
+
+    tags = DataFrame(execute(conn, """
+        SELECT run_uuid AS run_id, key, value
+        FROM tags
+        WHERE run_uuid = ANY(\$1)
+    """, [run_ids.run_uuid]))
+    tags_wide = unstack(tags, :run_id, :key, :value; renamecols=k -> "tags.$k")
+    #! format: on
+
+    df = leftjoin(runs, params_wide; on=:run_id)
+    df = leftjoin(df, metrics_wide; on=:run_id)
+    df = leftjoin(df, tags_wide; on=:run_id)
+
+    return df
+end
+
+function loadhpo(; reload=false)
+    dir_df = datadir("20-algorithms", "loadhpo")
+    mkpath(dir_df)
+    fpath_df = dir_df * "/" * savename("df", (;), "arrow")
+
+    df = if !reload && isfile(fpath_df)
+        @info "Deserializing existing DataFrame from $fpath_df …"
+        DataFrame(Arrow.Table(fpath_df))
+    else
+        if reload
+            @info "Reload requested, loading afresh from MLflow DB …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from " *
+                  "MLflow DB …"
+        end
+
+        df = _loadhpo()
+
+        @info "Loaded $(nrow(df)) HPO runs."
+        Arrow.write(fpath_df, df)
+        @info "Wrote DataFrame to $fpath_df."
+        df
+    end
+
+    return df
 end
 
 end # module
