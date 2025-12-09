@@ -149,8 +149,6 @@ groupby_dgp = [
     "params.dgp.DX",
     "params.dgp.K",
     "params.dgp.rate_coverage_min",
-    "params.study.ndatasets",
-    "params.study.nreps",
     # Group by these.
     "params.dgp.sha_condset",
     "params.dgp.seeddgp",
@@ -228,8 +226,15 @@ function _summarize_reps(
     # into the `runmlf` call and that includes `idx_rep`.
     colsel(name) =
         startswith(name, "params.") &&
-        name ∉
-        ["params.run.idx_rep", "params.params.rng", "params.hash_params"]
+        name ∉ [
+            "params.run.idx_rep",
+            "params.params.rng",
+            "params.hash_params",
+            # Prestudy stuff was run on different number of datasets and with
+            # different reps, hence we should not group by this.
+            "params.study.ndatasets",
+            "params.study.nreps",
+        ]
 
     @assert eltype(df.duration) == Millisecond
     out = @chain df begin
