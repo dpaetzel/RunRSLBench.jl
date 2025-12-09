@@ -252,24 +252,24 @@ function runreps(
                         continue
                     end
                 end
-                if !isempty(dfalreadyrun_prestudy)
-                    existing =
-                        @rsubset dfalreadyrun_prestudy $"params.idxconfig" ==
-                                                       idxconfig &&
-                                                       $"params.run.seedtrain" ==
-                                                       seedtrain &&
-                                                       $"params.run.idx_rep" ==
-                                                       idx_rep
-                    if nrow(existing) == 1
-                        @info "Skipping configuration already marked " *
-                              "usable in prestudy."
-                        continue
-                    elseif nrow(existing) > 1
-                        @error "Configuration was marked usable already more " *
-                               "than once in prestudy, should investigate!"
-                        continue
-                    end
-                end
+                # if !isempty(dfalreadyrun_prestudy)
+                #     existing =
+                #         @rsubset dfalreadyrun_prestudy $"params.idxconfig" ==
+                #                                        idxconfig &&
+                #                                        $"params.run.seedtrain" ==
+                #                                        seedtrain &&
+                #                                        $"params.run.idx_rep" ==
+                #                                        idx_rep
+                #     if nrow(existing) == 1
+                #         @info "Skipping configuration already marked " *
+                #               "usable in prestudy."
+                #         continue
+                #     elseif nrow(existing) > 1
+                #         @error "Configuration was marked usable already more " *
+                #                "than once in prestudy, should investigate!"
+                #         continue
+                #     end
+                # end
 
                 runmlf(
                     mlf,
