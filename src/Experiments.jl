@@ -17,6 +17,7 @@ using Reexport
 using AlgebraOfGraphics: AlgebraOfGraphics
 using Arrow
 using CSV: CSV
+using Dates
 using LibPQ
 using MLJ
 using Random
@@ -1095,6 +1096,15 @@ function loadhpo(; reload=false)
     @info "Parsing numeric columns …"
     mapcols!(MLFlowUtils.parseth, df)
 
+    @info "Parsing date columns …"
+    df[!, "start_time"] .= _todatetime.(df.start_time)
+    df[!, "end_time"] .= passmissing(_todatetime).(df.end_time)
+
+    @info "Adding helpful additional columns …"
+    df[!, "duration"] = df.end_time .- df.start_time
+    df[!, "duration_min"] =
+        Missings.replace(df.end_time, now()) .- df.start_time
+
     # Discard prestudy runs that considered several data sets.
     @rsubset! df $"params.run.seedtrain" == 100
 
@@ -1124,6 +1134,14 @@ function loadhpo(; reload=false)
     )
 
     return df
+end
+
+function _todatetime(mlflowtime)
+    return Dates.unix2datetime(round(mlflowtime / 1000)) +
+           Millisecond(mlflowtime % 1000) +
+           # TODO Consider to use TimeZones.jl
+           # Add my timezone.
+           Hour(2)
 end
 
 end # module

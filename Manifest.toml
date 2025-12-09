@@ -2023,7 +2023,7 @@ uuid = "64a0f543-368b-4a9a-827a-e71edb2a0b83"
 version = "0.5.1"
 
 [[deps.MLFlowUtils]]
-git-tree-sha1 = "a5074daf3580c217be6bf7b155a7d95be6533dcb"
+git-tree-sha1 = "6e80e3e2b6b7aeb2b9a034ae19f5bb8701d3a76c"
 repo-rev = "main"
 repo-url = "https://github.com/dpaetzel/MLFlowUtils.jl"
 uuid = "89d7afda-f67c-49e5-a43c-f0b43a589cfe"

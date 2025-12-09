@@ -1,4 +1,4 @@
-include("_runprestudy.jl")
+include("_runhpo.jl")
 
 using CSV
 using Dates
@@ -18,7 +18,7 @@ function doit(; reload=false)
     check_run_count(mlf; reload=reload ? !reloaded : false)
     reloaded = true
 
-    estimate_eta(mlf; reload=reload ? !reloaded : false)
+    # estimate_eta(mlf; reload=reload ? !reloaded : false)
 
     return nothing
 end
@@ -30,33 +30,30 @@ groupby_dgp = [
     "params.dgp.DX",
     "params.dgp.K",
     "params.dgp.rate_coverage_min",
-    "params.study.ndatasets",
-    "params.study.nreps",
     # Group by these.
     "params.dgp.sha_condset",
     "params.dgp.seeddgp",
 ]
 
 """
-Check whether all algorithms variants (defined by `prestudy.csv`) were run as
-often as intended (i.e. as defined `_runprestudy.jl`).
+Check whether all algorithms variants (defined by `HPO.csv`) were run as
+often as intended (i.e. as defined `_runhpo.jl`).
 """
 function check_run_count(mlf; reload=false)
-    dfdgps, git_dgps = prestudy_dgps()
+    dfdgps, git_dgps = hpo_dgps()
     @select! dfdgps Cols(["sha", "seeddgp", "ndatasets", "nreps"])
 
-    df = loadorfetchusable(mlf, "prestudy"; reload=reload)
+    dfvariants = DataFrame(CSV.File("scripts/thesis/20-algorithms/HPO.csv"))
 
-    dfvariants =
-        DataFrame(CSV.File("scripts/thesis/20-algorithms/prestudy.csv"))
+    df = loadhpo(; reload)
 
-    # Number of configs per alg in prestudy.
-    nconfigs = 2^m_prestudy
+    # Number of configs per alg in HPO.
+    nconfigs = 2^Experiments.m_hpo
 
     for (; algorithm, variant) in eachrow(dfvariants)
 
         # NOTE The `@error … continue` is probably an antipattern but this is
-        # just a quick (but thourough) test, so idc rn.
+        # just a quick (but thorough) test, so idc rn.
 
         # NOTE These checks build upon each other (i.e. if the first fails, the
         # next may *not* fail because it assumes that the first went through).
@@ -69,10 +66,6 @@ function check_run_count(mlf; reload=false)
                 @error "$algorithm.$variant was not run at all so far"
                 continue
             end
-
-            # This is a helpful transformation (but only works after `!isempty(df)`).
-            @transform! df $"params.dgp.seeddgp" =
-                parse.(Int, $"params.dgp.seeddgp")
 
             # Check whether all DGPs were used in the runs. This is then assumed for
             # the remaining checks.
@@ -130,14 +123,30 @@ function check_run_count(mlf; reload=false)
                         :,
                     ],
                 )
-                continue
             end
         end
     end
+
+    # All configs have been run exactly 3 times on all the DGPs that are in `df`
+    # (does not say anything about whether all DGPs are in the `df`, that's one
+    # of the things that above tests check).
+    @assert all(
+        3 .==
+        (@chain df begin
+            @groupby vcat(
+                groupby_algvar,
+                groupby_dgp,
+                "params.idxconfig",
+            )
+            combine(_, nrow)
+        end).nrow,
+    )
+
     return nothing
 end
 
 function estimate_eta(mlf; reload=false)
+    error("Would need to update this to merge HPO and prestudy runs")
     dfdgps, git_dgps = prestudy_dgps()
     @transform! dfdgps :N = get.(Ref(Models.Ns_precomputed_small), :DX, 0)
     @select! dfdgps Cols(["sha", "seeddgp", "N", "ndatasets", "nreps"])
@@ -268,6 +277,7 @@ function estimate_eta(mlf; reload=false)
 end
 
 function alljobs(mlf, jobids; reload=false)
+    error("Need to load HPO runs here as well")
     dfall = DataFrame()
     for (; jobid, algorithm, variant) in jobids
         (; mlfruns, df) =
@@ -302,5 +312,5 @@ function estimate_mean_concurrency(df)
 end
 
 if !isinteractive()
-    doit(; reload=true)
+    doit(; reload=false)
 end
