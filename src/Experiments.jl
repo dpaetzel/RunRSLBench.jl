@@ -1088,6 +1088,41 @@ function loadhpo(; reload=false)
         df
     end
 
+    # Un-Arrow.
+    @info "Loading into RAM …"
+    df = copy(df)
+
+    @info "Parsing numeric columns …"
+    mapcols!(MLFlowUtils.parseth, df)
+
+    # Discard prestudy runs that considered several data sets.
+    @rsubset! df $"params.run.seedtrain" == 100
+
+    # Discard K=20 stuff. There is none.
+    # @rsubset! df $"params.dgp.K" <= 9
+    @assert all(df.var"params.dgp.K" .<= 9)
+
+    # Just in case.
+    dfdgps, git_dgps = hpo_dgps()
+    @assert nrow(df) == nrow(
+        innerjoin(
+            df,
+            dfdgps;
+            on=[
+                "params.dgp.seeddgp" => "seeddgp",
+                "params.dgp.sha_condset" => "sha",
+            ],
+        ),
+    )
+
+    # Only keep variants that I'm interested in.
+    dfvariants = DataFrame(CSV.File("scripts/thesis/20-algorithms/HPO.csv"))
+    df = innerjoin(
+        df,
+        dfvariants;
+        on=["params.algorithm" => "algorithm", "params.variant" => "variant"],
+    )
+
     return df
 end
 
