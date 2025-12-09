@@ -981,7 +981,7 @@ function _loadhpo()
             r.run_uuid = t.run_uuid AND
             t.key = 'status' AND
             t.value = 'usable'
-        WHERE e.name IN ('prestudy', 'HPO') AND
+        WHERE e.name IN ('HPO') AND
             r.lifecycle_stage = 'active';
     """))
 

@@ -57,6 +57,21 @@ function modeltype(alg)
     end
 end
 
+"""
+Output HPO DGP indices that are part of the prestudy DGPs. (Needed that for
+repairing stuff.)
+"""
+function idxs_prestudy()
+    (dfpr, _) = prestudy_dgps()
+    (df, _) = hpo_dgps()
+
+    @transform! df $"idx" = 1:nrow(df)
+
+    @rsubset! df $"seeddgp" ∈ dfpr.var"seeddgp" && $"sha" ∈ dfpr.var"sha"
+
+    return join(df.idx, ",")
+end
+
 function _runhpo(
     idx_dgp::Int,
     alg::String,
