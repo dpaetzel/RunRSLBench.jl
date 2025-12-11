@@ -4,8 +4,16 @@ set timestamp (date '+%F %T')
 
 set -l nodes oc222 oc226 oc-compute03
 
+# Pkg.add(url=\"https://github.com/dpaetzel/MLFlowClient.jl#paging-loop\");\
 # Submit setup jobs (one per node).
-set -l cmd_setup 'nix develop --impure --command julia --project=. --eval "using Pkg; Pkg.add(url=\"https://github.com/dpaetzel/MLFlowClient.jl#paging-loop\"); Pkg.add(url=\"https://github.com/dpaetzel/LandscapeSimple.jl#main\"); Pkg.resolve(); Pkg.instantiate(); Pkg.build(\"PyCall\")"'
+set -l cmd_setup 'nix develop --impure --command julia --project=. --eval "\
+	using Pkg;\
+       	Pkg.update(\"MLFlowClient\");\
+       	Pkg.update(\"MLFlowUtils\");\
+       	Pkg.add(url=\"https://github.com/dpaetzel/LandscapeSimple.jl#main\");\
+       	Pkg.resolve();\
+       	Pkg.instantiate();\
+       	Pkg.build(\"PyCall\")"'
 set -l jids_setup
 for node in $nodes
     set jid (sbatch \

@@ -7,8 +7,6 @@ using LibGit2
 using MGARegressors
 using MLFlowUtils
 using MLJ
-using Profile
-using PProf
 using Random
 using Serialization
 using StatsBase
@@ -91,21 +89,12 @@ function _runfinals(
     idx_dgp::Int,
     alg::String,
     variant::String="";
+    nreps::Int=5,
     largerN::Bool=false,
     name_run::String="",
-    testonly::Bool=false,
-    shuffledgps::Bool=false,
-    profile::Bool=false,
     nomlflow::Bool=false,
-    fulllogs::Bool=true,
 )
     set_mytheme!()
-
-    nreps = if largerN
-        3
-    else
-        5
-    end
 
     # Load DGP metadata and training data.
     (; dgp, dgpmeta) = hpo_dgp(idx_dgp)
@@ -129,7 +118,7 @@ function _runfinals(
     # HPO used `N` to set fixed algorithm hyperparameters. Despite `largerN`, we
     # use the same hyperparameters as in HPO (HPO was performed only on the
     # smaller `N`).
-    hps_fixed = hpsfixed(type_model, variant, Norig, DX; testonly=testonly)
+    hps_fixed = hpsfixed(type_model, variant, Norig, DX; testonly=false)
 
     # Get the hyperparameters that are configured to vary in HPO.
     hps = hpvarynames(alg, variant)
@@ -327,7 +316,7 @@ function _runfinals(
                 overlap_rate(condset_nondef)
             end
 
-            rate_coverage_X = coverage_rate_approx(condset_nondef, Matrix(X))
+            rate_coverage_X = coverage_rate_approx(condset_nondef, Matrix(X)')
 
             internals = [
                 "internal.$(string(k))" => v for
