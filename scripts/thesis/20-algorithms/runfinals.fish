@@ -1,20 +1,20 @@
 #!/usr/bin/env fish
 
+# Parse first argument as a rep count.
+#
 # Check if rep count argument was provided.
 if test (count $argv) -lt 1
     echo "Error: No argument provided" >&2
     echo "Expected: NREPS" >&2
     exit 1
 end
-
 # Check if rep count it's a positive integer.
-if not string match -qr '^[1-9][0-9]+$' -- $argv[1]
+if not string match -qr '^[1-9][0-9]*$' -- $argv[1]
     echo "Error: '$argv[1]' is not a positive integer" >&2
     echo "Expected: NREPS" >&2
     exit 1
 end
-
-set my_var $argv[1]
+set nreps $argv[1]
 
 set timestamp (date '+%F %T')
 
@@ -63,7 +63,7 @@ for line in (tail -n +2 $csvfile)
         --nodelist=(string join "," $nodes) \
         --nodes=1 \
         --dependency=afterok:$deps \
-        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant \
+        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant,NREPS=$nreps \
         scripts/thesis/20-algorithms/runfinals.sbatch)
     echo "Started $algorithm $variant JOBID=$jobid."
     echo "$algorithm,$variant,$jobid" >> $logfile
