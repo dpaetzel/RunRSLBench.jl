@@ -316,5 +316,6 @@ function estimate_mean_concurrency(df)
 end
 
 if !isinteractive()
-    doit(; reload=false)
+    reload = "--reload" ∈ ARGS
+    doit(; reload)
 end
