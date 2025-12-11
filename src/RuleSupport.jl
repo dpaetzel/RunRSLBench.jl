@@ -47,7 +47,7 @@ function convergencescore(scores::AbstractVector; rate=0.2)
     else
         # `abs` is used here in case the `scores` is not monotonous (e.g. the
         # case for XCSF).
-        return abs(scores[end] - scores[end - niter]) / totalprogress
+        return abs(scores[end] - scores[end - niter + 1]) / totalprogress
     end
 end
 
@@ -594,7 +594,8 @@ function rsmodel(
 ) where {T<:Real}
     pymodel = if unpruned
         fitresult.pymodel_unpruned
-    elseif ismissing(fitresult.pymodel_pruned)
+    elseif ismissing(fitresult.pymodel_pruned) ||
+           fitresult.pymodel_pruned == py"None"
         @warn "Despite pruned model transformation requested transforming " *
               "unpruned model since pruned model is missing"
         fitresult.pymodel_unpruned
@@ -679,7 +680,7 @@ end
 
 rsmodel(fitresult; kwargs...) = rsmodel(Float64, fitresult; kwargs...)
 
-function history(fitresult::DTResult, report, X, y, dgp)
+function history(fitresult::DTResult, report, X, y, dgp; maxpoints=20)
     nnodesmaxmax = fitresult.pymodel_unpruned.tree_.node_count
     @warn "Consider to prune each intermediate tree as well"
     models = Models.Model[]
@@ -695,6 +696,9 @@ function history(fitresult::DTResult, report, X, y, dgp)
             ),
         )
     end
+
+    # Reduce resolution.
+    models = models[select_indices(length(models), maxpoints)]
 
     return history(models, X, y, dgp)
 end
@@ -753,13 +757,18 @@ end
 Note that the pruning/compaction step is not included in the history, because
 pruning does neither recompute internal metrics nor add snapshots.
 """
-function history(fitresult::XCSFResult, report, X, y, dgp)
+function history(fitresult::XCSFResult, report, X, y, dgp; maxpoints=20)
     pymodel = fitresult.pymodel_unpruned
 
+    # Reduce resolution if necessary.
+    keyz = sort(collect(keys(report.snapshots)))
+    keyz = keyz[select_indices(length(keyz), maxpoints)]
+
     models = Dict([
-        k => rsmodel(v; xmin=dgp.x_min, xmax=dgp.x_max) for
-        (k, v) in pairs(report.snapshots)
+        k => rsmodel(report.snapshots[k]; xmin=dgp.x_min, xmax=dgp.x_max)
+        for k in keyz
     ])
+
     hstry = history(models, X, y, dgp)
     hstry = merge(
         hstry,
@@ -779,7 +788,7 @@ function history(fitresult::XCSFResult, report, X, y, dgp)
     return hstry
 end
 
-function history(fitresult::SupRBResult, report, X, y, dgp)
+function history(fitresult::SupRBResult, report, X, y, dgp; maxpoints=20)
     genomes = fitresult.pymodel.logger_.metrics_["elitist_genome"]
 
     # Earlier genomes are shorter, pad them with 0s at the end.
@@ -788,6 +797,13 @@ function history(fitresult::SupRBResult, report, X, y, dgp)
         nmissing = max(0, size_pool - length(genomes[key]))
         genomes[key] = vcat(genomes[key], falses(nmissing))
     end
+
+    error(
+        "Resolution reduction is not yet implemented for SupRB, only " *
+        "return up to maxpoints many history entries",
+    )
+    # Reduce resolution.
+    # models = models[select_indices(length(models), maxpoints)]
 
     models = Dict([
         k => rsmodel(
@@ -837,22 +853,35 @@ rsmodel(
 rsmodel(fitresult::GAResult{T}; xmin=nothing, xmax=nothing) where {T<:Real} =
     fitresult.best
 
-function history(fitresult::GAResult, report, X, y, dgp)
-    models = Dict([k => v.phenotype for (k, v) in pairs(report.history_best)])
+function history(fitresult::GAResult, report, X, y, dgp; maxpoints=20)
+    # Reduce resolution.
+    keyz = sort(collect(keys(report.bests)))
+    keyz = keyz[select_indices(length(keyz), maxpoints)]
+
+    models = Dict(k => report.bests[k].phenotype for k in keyz)
     hstry = history(models, X, y, dgp)
+
+    internals = Dict{Symbol,Dict{Int,Float64}}()
+    for row in report.logs
+        get!(Dict{Int,Float64}, internals, row.metric)[row.iter] = row.value
+    end
+    # Reduce resolution for those as well.
+    for metric in keys(internals)
+        internals[metric] = Dict(k => internals[metric][k] for k in keyz)
+    end
 
     hstry = merge(
         hstry,
-        [
-            Symbol("internal.$key") => Dict(pairs(getfield(report, key)))
-            for key in filter(
-                (∉)([:log_fitness, :log_length, :history_best]),
-                propertynames(report),
-            )
-        ],
+        [Symbol("internal.$k") => internals[k] for k in keys(internals)],
     )
 
     return hstry
 end
+
+"""
+Select `k` indices from `n` roughly equidistantly. Always include the first and
+last index.
+"""
+select_indices(n, k=20) = unique(round.(Int, LinRange(1, n, k)))
 
 end
