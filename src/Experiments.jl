@@ -112,6 +112,12 @@ function fpath_dgps(jobid::String, seedcs, seed, git)
     )
 end
 
+const fpath_dftop = datadir(
+    "20-algorithms",
+    "analyse_hpo",
+    savename("dftopconfs", (;), "arrow"),
+)
+
 function readgencondsets(
     path::String;
     dropcensored=true,

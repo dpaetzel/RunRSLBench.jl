@@ -160,13 +160,17 @@ function addhpoobj(df; sumrepsby=mean)
     # always over 2 values (1 train, 2 holdouts in the prestudy).
     #
     # Check whether the metrics.absolute_error.mean.* field for the seed used in
-    # training is missing as expected.
+    # training is nonexistent or missing as expected.
     for row in eachrow(df)
         seedtrain = row.var"params.run.seedtrain"
-        @assert ismissing(row["metrics.absolute_error.mean.$seedtrain"])
+        # Either there's no such column or its value is missing.
+        @assert !hasproperty(
+            row,
+            Symbol("metrics.absolute_error.mean.$seedtrain"),
+        ) || ismissing(row["metrics.absolute_error.mean.$seedtrain"])
     end
     # Since the metrics.absolute_error.mean.* is missing (previous check), we
-    # can simply (ab-)use skipmissing to get the sum over the holdout datasets.
+    # can simply (ab-)use skipmissing to get the mean over the holdout datasets.
     #
     # This mean is computed left-to-right (ergo no grouping necessary).
     colholdout = "metrics.absolute_error.mean.holdout_mean"
