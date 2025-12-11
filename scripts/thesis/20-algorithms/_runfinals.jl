@@ -90,6 +90,7 @@ function _runfinals(
     alg::String,
     variant::String="";
     nreps::Int=5,
+    idx_rep_start::Int=1,
     largerN::Bool=false,
     name_run::String="",
     nomlflow::Bool=false,
@@ -195,7 +196,7 @@ function _runfinals(
     # RNG will be overwritten below.
     # delete!(unconfiguredsettings, :rng)
 
-    for idx_rep in 1:nreps
+    for idx_rep in idx_rep_start:(idx_rep_start + nreps - 1)
         # Skip if this exact largerN/idx_rep combo was already
         # run for this algorithm/variant/DGP combo.
         #

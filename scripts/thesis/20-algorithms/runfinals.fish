@@ -16,6 +16,17 @@ if not string match -qr '^[1-9][0-9]*$' -- $argv[1]
 end
 set nreps $argv[1]
 
+
+if test (count $argv) -gt 1
+    # Check if rep count it's a positive integer.
+    if not string match -qr '^[1-9][0-9]*$' -- $argv[2]
+        echo "Error: '$argv[2]' is not a positive integer" >&2
+        echo "Expected: IDXREPSTART" >&2
+        exit 1
+    end
+    set idxrepstart $argv[2]
+end
+
 set timestamp (date '+%F %T')
 
 set -l nodes oc222 oc226 oc-compute03
@@ -63,7 +74,7 @@ for line in (tail -n +2 $csvfile)
         --nodelist=(string join "," $nodes) \
         --nodes=1 \
         --dependency=afterok:$deps \
-        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant,NREPS=$nreps \
+        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant,NREPS=$nreps,IDXREPSTART=$idxrepstart \
         scripts/thesis/20-algorithms/runfinals.sbatch)
     echo "Started $algorithm $variant JOBID=$jobid."
     echo "$algorithm,$variant,$jobid" >> $logfile

@@ -46,6 +46,7 @@ fi
 opts=()
 [[ ${NOMLFLOW:-0} == 1 ]] && opts+=(--nomlflow)
 [[ ${LARGERN:-0} == 1 ]] && opts+=(--largerN)
+[[ -n ${IDXREPSTART:-} ]] && opts+=(--idx-rep-start="$IDXREPSTART")
 
 
 # Circumvent weird bug because of XDG_RUNTIME_DIR pointing to unwritable folder.
