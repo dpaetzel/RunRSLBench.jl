@@ -1,5 +1,17 @@
 #!/usr/bin/env fish
 
+# Parse flags.
+argparse 'largerN' -- $argv
+or exit 1
+
+# Set up passthrough.
+set -l largern
+if set -q _flag_largerN
+    set largern 1
+else
+    set largern 0
+end
+
 # Parse first argument as a rep count.
 #
 # Check if rep count argument was provided.
@@ -74,7 +86,7 @@ for line in (tail -n +2 $csvfile)
         --nodelist=(string join "," $nodes) \
         --nodes=1 \
         --dependency=afterok:$deps \
-        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant,NREPS=$nreps,IDXREPSTART=$idxrepstart \
+        --export=ALL,ALGORITHM=$algorithm,VARIANT=$variant,NREPS=$nreps,IDXREPSTART=$idxrepstart,LARGERN=$largern \
         scripts/thesis/20-algorithms/runfinals.sbatch)
     echo "Started $algorithm $variant JOBID=$jobid."
     echo "$algorithm,$variant,$jobid" >> $logfile

@@ -106,9 +106,11 @@ function _runfinals(
     Norig = length(y)
     if largerN
         append!(X, datas[101].X)
+        y = copy(y)
         append!(y, datas[101].y)
+        y_pred_dgp = copy(y_pred_dgp)
         append!(y_pred_dgp, datas[101].y_pred_dgp)
-        append!(seedtrain, "∪101")
+        seedtrain *= "∪101"
     end
     N = length(y)
     DX = dgpmeta.DX
