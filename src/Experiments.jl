@@ -967,30 +967,18 @@ function commitdate(commit::AbstractString)
     return success(cmd) ? strip(readchomp(cmd)) : nothing
 end
 
+# Interactively asks for password.
+getconn() = LibPQ.Connection(
+    "dbname=hoffmadamlflow host=localhost user=hoffmada port=5432",
+)
+
 """
 MLflow is OK for a couple of runs but querying gets. So. Unbearably. Slow. Even
 my cache-based workflow has become unbearable recently. Since I have database
 access, let's fetch directly from the database.
 """
-function _loadhpo()
-    # Interactively asks for password.
-    conn = LibPQ.Connection(
-        "dbname=hoffmadamlflow host=localhost user=hoffmada port=5432",
-    )
-
+function loadruns(run_ids; conn=getconn())
     #! format: off
-    run_ids = DataFrame(execute(conn, """
-        SELECT r.run_uuid
-        FROM runs r
-        JOIN experiments e ON r.experiment_id = e.experiment_id
-        JOIN tags t ON
-            r.run_uuid = t.run_uuid AND
-            t.key = 'status' AND
-            t.value = 'usable'
-        WHERE e.name IN ('HPO') AND
-            r.lifecycle_stage = 'active';
-    """))
-
     # Mimick MLflow which only selects these columns from the `runs` table.
     # "artifact_uri"
     # "end_time"
@@ -1014,27 +1002,27 @@ function _loadhpo()
         FROM runs r
         JOIN experiments e ON r.experiment_id = e.experiment_id
         WHERE r.run_uuid = ANY(\$1)
-    """, [run_ids.run_uuid]))
+    """, [run_ids]))
 
     params = DataFrame(execute(conn, """
         SELECT run_uuid AS run_id, key, value
         FROM params
         WHERE run_uuid = ANY(\$1)
-    """, [run_ids.run_uuid]))
+    """, [run_ids]))
     params_wide = unstack(params, :run_id, :key, :value; renamecols=k -> "params.$k")
 
     metrics = DataFrame(execute(conn, """
         SELECT run_uuid AS run_id, key, value
         FROM latest_metrics
         WHERE run_uuid = ANY(\$1)
-    """, [run_ids.run_uuid]))
+    """, [run_ids]))
     metrics_wide = unstack(metrics, :run_id, :key, :value; renamecols=k -> "metrics.$k")
 
     tags = DataFrame(execute(conn, """
         SELECT run_uuid AS run_id, key, value
         FROM tags
         WHERE run_uuid = ANY(\$1)
-    """, [run_ids.run_uuid]))
+    """, [run_ids]))
     tags_wide = unstack(tags, :run_id, :key, :value; renamecols=k -> "tags.$k")
     #! format: on
 
@@ -1043,6 +1031,24 @@ function _loadhpo()
     df = leftjoin(df, tags_wide; on=:run_id)
 
     return df
+end
+
+function _loadhpo(conn=getconn())
+    #! format: off
+    run_ids = DataFrame(execute(conn, """
+        SELECT r.run_uuid
+        FROM runs r
+        JOIN experiments e ON r.experiment_id = e.experiment_id
+        JOIN tags t ON
+            r.run_uuid = t.run_uuid AND
+            t.key = 'status' AND
+            t.value = 'usable'
+        WHERE e.name IN ('HPO') AND
+            r.lifecycle_stage = 'active';
+    """))
+    #! format: on
+
+    return loadruns(run_ids.run_uuid; conn)
 end
 
 """
