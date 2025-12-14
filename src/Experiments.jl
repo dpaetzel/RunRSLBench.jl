@@ -44,6 +44,7 @@ export AOG,
     loadtestdata,
     loadstdz,
     loaddgp,
+    loadfinals,
     loadhpo,
     loadmaelbounds,
     loadrundgp,
@@ -1154,6 +1155,93 @@ function _todatetime(mlflowtime)
            # TODO Consider to use TimeZones.jl
            # Add my timezone.
            Hour(2)
+end
+
+function _loadfinals(conn=Experiments.getconn())
+    #! format: off
+    run_ids = DataFrame(execute(conn, """
+        SELECT r.run_uuid
+        FROM runs r
+        JOIN experiments e ON r.experiment_id = e.experiment_id
+        JOIN tags t ON
+            r.run_uuid = t.run_uuid AND
+            t.key = 'status' AND
+            t.value = 'usable'
+        WHERE e.name IN ('finals') AND
+            r.lifecycle_stage = 'active';
+    """))
+    #! format: on
+
+    return loadruns(run_ids.run_uuid; conn)
+end
+
+function loadfinals(; reload=false)
+    dir_df = datadir("20-algorithms", "loadfinals")
+    mkpath(dir_df)
+    fpath_df = dir_df * "/" * savename("df", (;), "arrow")
+
+    df = if !reload && isfile(fpath_df)
+        @info "Deserializing existing DataFrame from $fpath_df …"
+        DataFrame(Arrow.Table(fpath_df))
+    else
+        if reload
+            @info "Reload requested, loading afresh from MLflow DB …"
+        else
+            @info "Serialized DataFrame not found, loading afresh from " *
+                  "MLflow DB …"
+        end
+
+        df = _loadfinals()
+
+        @info "Loaded $(nrow(df)) finals runs."
+        Arrow.write(fpath_df, df)
+        @info "Wrote DataFrame to $fpath_df."
+        df
+    end
+
+    # Un-Arrow.
+    @info "Loading into RAM …"
+    df = copy(df)
+
+    @info "Parsing numeric columns …"
+    mapcols!(MLFlowUtils.parseth, df)
+
+    @info "Parsing date columns …"
+    df[!, "start_time"] .= Experiments._todatetime.(df.start_time)
+    df[!, "end_time"] .= passmissing(Experiments._todatetime).(df.end_time)
+
+    @info "Adding helpful additional columns …"
+    df[!, "duration"] = df.end_time .- df.start_time
+    df[!, "duration_min"] =
+        Missings.replace(df.end_time, now()) .- df.start_time
+
+    # Just in case.
+    dfdgps, git_dgps = hpo_dgps()
+    @assert nrow(df) == nrow(
+        innerjoin(
+            df,
+            dfdgps;
+            on=[
+                "params.dgp.seeddgp" => "seeddgp",
+                "params.dgp.sha_condset" => "sha",
+            ],
+        ),
+    )
+
+    # Just in case.
+    dfvariants = DataFrame(CSV.File("scripts/thesis/20-algorithms/finals.csv"))
+    @assert nrow(df) == nrow(
+        innerjoin(
+            df,
+            dfvariants;
+            on=[
+                "params.algorithm" => "algorithm",
+                "params.variant" => "variant",
+            ],
+        ),
+    )
+
+    return df
 end
 
 end # module
