@@ -380,9 +380,9 @@ function _runfinals(
                     mlfrun,
                     "test",
                     mach,
-                    X,
-                    y,
-                    y_pred_dgp;
+                    X_test,
+                    y_test,
+                    y_test_pred_dgp;
                     suffix=string(k),
                 )
             end
