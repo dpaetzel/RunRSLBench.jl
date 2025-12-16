@@ -5,6 +5,7 @@ using ReverseDiff: ReverseDiff
 using Turing
 
 using RunRSLBench.Experiments
+using RunRSLBench.Utils
 
 function DrWatson._wsave(filename, ch::Chains, args...; kwargs...)
     return save_object(filename, ch)
@@ -46,32 +47,32 @@ end
         α[idx_algvar] .+ β_DX[idx_algvar] .* DX_std[idx_dgp] .+
         β_K[idx_algvar] .* K_std[idx_dgp] .+
         β_rcm[idx_algvar] .* rcm_std[idx_dgp] .+ u[idx_dgp]
-    μ = exp.(log_μ)
-    μ_safe = max.(μ, 1e-10)
+    # μ = exp.(log_μ)
+    # μ_safe = max.(μ, 1e-10)
 
     # Algorithm-specific shape.
-    ν ~ filldist(LogNormal(4, 1), n_alg)
-    ν_safe = max.(ν[idx_algvar], 1e-10)
+    # ν ~ filldist(LogNormal(4, 1), n_alg)
+    # ν_safe = max.(ν[idx_algvar], 1e-10)
     # In case I use LogNormal after all:
-    # σ_obs ~ filldist(Exponential(1), n_alg)
+    σ_obs ~ filldist(Exponential(1), n_alg)
 
     # Need to deactivate the y-Gamma-line if I don't want to pass y.
     if !prioronly
         # Julia's Gamma is in shape+scale form: mean = shape × scale.
-        y .~ Gamma.(ν_safe[idx_algvar], μ_safe ./ ν_safe[idx_algvar])
+        # y .~ Gamma.(ν_safe[idx_algvar], μ_safe ./ ν_safe[idx_algvar])
 
         # Check whether ν is the reason for slow sampling.
         # y .~ Gamma.(50.0, μ_safe ./ 50.0)
 
         # Approximation for faster sampling:
-        # y .~ LogNormal.(log_μ, σ_obs[idx_algvar])
+        y .~ LogNormal.(log_μ, σ_obs[idx_algvar])
         # Equivalent to:
         # log_y = log.(y)
         # log_y .~ Normal.(log_μ, σ_obs[idx_algvar])
     end
 
-    return (; μ_safe, ν_safe, α, u)
-    # return (; μ_safe, σ_obs, α, u)
+    # return (; μ_safe, ν_safe, α, u)
+    return (; log_μ, σ_obs, α, u)
 end
 
 function _sample_mae(seedtrain, nsample, nchains)
@@ -106,7 +107,8 @@ function _sample_mae(seedtrain, nsample, nchains)
     # μ is only in the gq.
     gq = generated_quantities(prior, chains_prior)
     println("Prior predictive check:")
-    display(summarystats([μ for q in gq for μ in q.μ_safe]))
+    # display(summarystats([μ for q in gq for μ in q.μ_safe]))
+    display(summarystats([exp(log_μ) for q in gq for log_μ in q.log_μ]))
 
     # The conditioned model.
     model = mae_model(
