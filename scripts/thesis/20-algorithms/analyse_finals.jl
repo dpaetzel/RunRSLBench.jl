@@ -108,17 +108,6 @@ function analyse()
         end
     )
 
-    # Join MAEs of the (three) test sets. Since they have the same size, the
-    # results equals a test set of 3× the size.
-    @rtransform! df $"metrics.test.abserr.y.mean.mean" =
-        mean(values(AsTable(Cols(r"^metrics\.test\.abserr\.y\.mean\..*$"))))
-
-    @rtransform! df $"metrics.test.abserr.y_pred_dgp.mean.mean" = mean(
-        values(
-            AsTable(Cols(r"^metrics\.test\.abserr\.y_pred_dgp\.mean\..*$")),
-        ),
-    )
-
     # Only keep the small dataset variants for now.
     @rsubset! df string($"params.run.seedtrain") == "100"
 
@@ -140,55 +129,8 @@ function analyse()
     display(fig)
     println()
 
-    # Get DGPs in the canonical order and add those indices to the data.
-    dfdgps, _ = hpo_dgps()
-    @chain dfdgps begin
-        @transform! $"params.idx_dgp" = 1:(nrow(dfdgps))
-        @select! Cols(:sha, :seeddgp, "params.idx_dgp")
-    end
-    # Add index column by joining.
-    df = innerjoin(
-        df,
-        dfdgps;
-        on=[
-            "params.dgp.sha_condset" => "sha",
-            "params.dgp.seeddgp" => "seeddgp",
-        ],
-    )
-
-    # Define a canonical algvar order.
-    @rtransform! df $"params.algvar" =
-        $"params.algorithm" * " " * string($"params.variant")
-    algvars = @chain df begin
-        getproperty("params.algvar")
-        unique
-        sort
-    end
-    algvars_inv = Dict(algvars .=> 1:length(algvars))
-    @rtransform! df $"params.idx_algvar" = algvars_inv[$"params.algvar"]
-
     # Select relevant data, scale & center, transform to matrix.
     metric = "metrics.test.abserr.y_pred_dgp.mean.mean"
-    dfdata = @chain df begin
-        @select Cols(
-            "params.idx_dgp",
-            "params.dgp.DX",
-            "params.dgp.K",
-            "params.dgp.rate_coverage_min",
-            "params.idx_algvar",
-            "params.run.idx_rep",
-            metric,
-        )
-        @transform $"params.dgp.DX_std" =
-            ($"params.dgp.DX" .- mean($"params.dgp.DX")) ./
-            std($"params.dgp.DX")
-        @transform $"params.dgp.K_std" =
-            ($"params.dgp.K" .- mean($"params.dgp.K")) ./ std($"params.dgp.K")
-        # Not quite std but nevermind.
-        @transform $"params.dgp.rcm_std" =
-            $"params.dgp.rate_coverage_min" .-
-            mean($"params.dgp.rate_coverage_min")
-    end
 
     # Show an overview for rough prior range calibration.
     overview(df, metric)
@@ -196,16 +138,19 @@ function analyse()
     # Check whether the Gamma was parametrized correctly.
     @assert mean(Gamma(2.0, 3.0 / 2.0)) == 3.0
 
+    n_algvars = length(unique(df.var"params.idx_algvar"))
+    n_dgps = length(unique(df.var"params.idx_dgp"))
+
     # Look at the prior.
     prior = mae_model(
         missing,
-        dfdata.var"params.idx_algvar",
-        dfdata.var"params.idx_dgp",
-        dfdata.var"params.dgp.DX_std",
-        dfdata.var"params.dgp.K_std",
-        dfdata.var"params.dgp.rcm_std",
-        length(algvars),
-        nrow(dfdgps);
+        df.var"params.idx_algvar",
+        df.var"params.idx_dgp",
+        df.var"params.dgp.DX_std",
+        df.var"params.dgp.K_std",
+        df.var"params.dgp.rcm_std",
+        n_algvars,
+        n_dgps;
         prioronly=true,
     )
     # One draw from the joint prior.
@@ -217,17 +162,20 @@ function analyse()
     println("Prior predictive check:")
     display(summarystats([μ for q in gq for μ in q.μ]))
 
-    # Sample the model.
+    # The conditioned model.
     model = mae_model(
-        dfdata[:, metric],
-        dfdata.var"params.idx_algvar",
-        dfdata.var"params.idx_dgp",
-        dfdata.var"params.dgp.DX_std",
-        dfdata.var"params.dgp.K_std",
-        dfdata.var"params.dgp.rcm_std",
-        length(algvars),
-        nrow(dfdgps),
+        df[:, metric],
+        df.var"params.idx_algvar",
+        df.var"params.idx_dgp",
+        df.var"params.dgp.DX_std",
+        df.var"params.dgp.K_std",
+        df.var"params.dgp.rcm_std",
+        n_algvars,
+        n_dgps,
     )
+
+    Main.@infiltrate
+    error("Infiltrated")
 
     # “Pre-recorded tapes should only be used if you are absolutely certain that
     # the sequence of operations performed in your code does not change between

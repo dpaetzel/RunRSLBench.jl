@@ -1241,6 +1241,60 @@ function loadfinals(; reload=false)
         ),
     )
 
+    # Join MAEs of the (three) test sets. Since they have the same size, the
+    # results equals a test set of 3× the size.
+    @rtransform! df $"metrics.test.abserr.y.mean.mean" =
+        mean(values(AsTable(Cols(r"^metrics\.test\.abserr\.y\.mean\..*$"))))
+
+    @rtransform! df $"metrics.test.abserr.y_pred_dgp.mean.mean" = mean(
+        values(
+            AsTable(Cols(r"^metrics\.test\.abserr\.y_pred_dgp\.mean\..*$")),
+        ),
+    )
+
+    # Next, add DGP and algvar indices so that the Turing model can properly
+    # index into Arrays of parameters.
+    #
+    # Get DGPs in the canonical order and add those indices to the data.
+    dfdgps, _ = hpo_dgps()
+    @chain dfdgps begin
+        @transform! $"params.idx_dgp" = 1:(nrow(dfdgps))
+        @select! Cols(:sha, :seeddgp, "params.idx_dgp")
+    end
+    # Add index column by joining.
+    df = innerjoin(
+        df,
+        dfdgps;
+        on=[
+            "params.dgp.sha_condset" => "sha",
+            "params.dgp.seeddgp" => "seeddgp",
+        ],
+    )
+
+    # Define a canonical algvar order.
+    @rtransform! df $"params.algvar" =
+        $"params.algorithm" * " " * string($"params.variant")
+    algvars = @chain df begin
+        getproperty("params.algvar")
+        unique
+        sort
+    end
+    algvars_inv = Dict(algvars .=> 1:length(algvars))
+    @rtransform! df $"params.idx_algvar" = algvars_inv[$"params.algvar"]
+
+    # Center and scale stuff that we'll regress on later.
+    @chain df begin
+        @transform! $"params.dgp.DX_std" =
+            ($"params.dgp.DX" .- mean($"params.dgp.DX")) ./
+            std($"params.dgp.DX")
+        @transform! $"params.dgp.K_std" =
+            ($"params.dgp.K" .- mean($"params.dgp.K")) ./ std($"params.dgp.K")
+        # Not quite std but nevermind.
+        @transform! $"params.dgp.rcm_std" =
+            $"params.dgp.rate_coverage_min" .-
+            mean($"params.dgp.rate_coverage_min")
+    end
+
     return df
 end
 
