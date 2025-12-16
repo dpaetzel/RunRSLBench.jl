@@ -172,7 +172,9 @@
 
                 # Interestingly, I need to provide `--interactive` when I
                 # provide `-L startup.jl`.
-                scripts.repl.exec = "julia --startup-file=no -L startup.jl --project=. --interactive";
+                scripts.repl.exec = ''
+                  julia --startup-file=no -L startup.jl --project=. --interactive "$@"
+                '';
               }
             ];
           };
