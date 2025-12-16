@@ -1,8 +1,14 @@
 using Arrow
+using JLD2
+using Random
 using ReverseDiff: ReverseDiff
 using Turing
 
 using RunRSLBench.Experiments
+
+function DrWatson._wsave(filename, ch::Chains, args...; kwargs...)
+    return save_object(filename, ch)
+end
 
 @model function mae_model(
     y,
@@ -45,21 +51,27 @@ using RunRSLBench.Experiments
 
     # Algorithm-specific shape.
     ν ~ filldist(LogNormal(4, 1), n_alg)
-    # ν_safe = max.(ν[idx_algvar], 1e-10)
+    ν_safe = max.(ν[idx_algvar], 1e-10)
+    # In case I use LogNormal after all:
+    # σ_obs ~ filldist(Exponential(1), n_alg)
 
     # Need to deactivate the y-Gamma-line if I don't want to pass y.
     if !prioronly
         # Julia's Gamma is in shape+scale form: mean = shape × scale.
-        y .~ Gamma.(ν[idx_algvar], μ_safe ./ ν[idx_algvar])
+        y .~ Gamma.(ν_safe[idx_algvar], μ_safe ./ ν_safe[idx_algvar])
+
         # Check whether ν is the reason for slow sampling.
         # y .~ Gamma.(50.0, μ_safe ./ 50.0)
-        # Approximation for faster sampling.
-        # TODO If using this, note that check with Gamma for future work
-        # σ_obs ~ filldist(Exponential(1), n_alg)
-        # y .~ LogNormal.(μ_safe, σ_obs[idx_algvar])
+
+        # Approximation for faster sampling:
+        # y .~ LogNormal.(log_μ, σ_obs[idx_algvar])
+        # Equivalent to:
+        # log_y = log.(y)
+        # log_y .~ Normal.(log_μ, σ_obs[idx_algvar])
     end
 
-    return (; μ, ν, α, u)
+    return (; μ_safe, ν_safe, α, u)
+    # return (; μ_safe, σ_obs, α, u)
 end
 
 function _sample_mae(seedtrain, nsample, nchains)
@@ -94,7 +106,7 @@ function _sample_mae(seedtrain, nsample, nchains)
     # μ is only in the gq.
     gq = generated_quantities(prior, chains_prior)
     println("Prior predictive check:")
-    display(summarystats([μ for q in gq for μ in q.μ]))
+    display(summarystats([μ for q in gq for μ in q.μ_safe]))
 
     # The conditioned model.
     model = mae_model(
@@ -108,24 +120,52 @@ function _sample_mae(seedtrain, nsample, nchains)
         n_dgps,
     )
 
-    # “Pre-recorded tapes should only be used if you are absolutely certain that
-    # the sequence of operations performed in your code does not change between
-    # different executions of your model.” I AM absolutely certain, look at my
-    # model.
+    # Obtained by `rand(Int)` on 2025-12-16 16:24.
+    seed = 4012497519168110872
     chain = sample(
+        Random.Xoshiro(seed),
         model,
-        NUTS(; adtype=AutoReverseDiff(true)),
+        # NUTS() means NUTS(-1, 0.65; kwargs...)
+        #
+        # NUTS default n_adapts (used when -1) (i.e. number of warmup samples)
+        # is: min(1000, N ÷ 2). However, preliminary testing showed that I
+        # should be fine with warmup as short as 250.
+        #
+        # NUTS default δ (i.e. target acceptance rate) is: 0.65.
+        NUTS(
+            min(300, nsample ÷ 2),
+            0.65;
+            # “Pre-recorded tapes should only be used if you are absolutely
+            # certain that the sequence of operations performed in your code
+            # does not change between different executions of your model.” I AM
+            # absolutely certain, look at my model.
+            adtype=AutoReverseDiff(true),
+        ),
         MCMCThreads(),
         nsample,
         nchains,
     )
 
-    fname = savename("chain_mae", (;), "arrow")
-    dpath = datadir("20-algorithms", "sample_finals")
-    mkpath(dpath)
-    fpath = dpath * "/" * fname
-    Arrow.write(fpath, chain)
+    config = tag!(Dict(pairs((; seed, nsample, nchains))))
+    fpath = datadir(
+        "20-algorithms",
+        "sample_finals",
+        savename("chains_mae", config, "jld2"),
+    )
+    safesave(fpath, chain)
     @info "Wrote chains to $fpath."
+
+    @info "Performing MAP estimate …"
+    map_est = maximum_a_posteriori(model)
+    @info "Completed MAP estimate."
+
+    fpath = datadir(
+        "20-algorithms",
+        "sample_finals",
+        savename("map_mae", config, "jld2"),
+    )
+    safesave(fpath, map_est)
+    @info "Wrote MAP estimate to $fpath."
 
     return nothing
 end
