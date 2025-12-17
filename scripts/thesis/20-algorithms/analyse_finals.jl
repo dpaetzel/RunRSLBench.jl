@@ -1,7 +1,8 @@
 using Dates
 using Distributions
+using JLD2
 using LinearAlgebra
-using ReverseDiff: ReverseDiff
+using Random
 using Turing
 
 using AlgebraOfGraphics: AlgebraOfGraphics
@@ -12,6 +13,7 @@ using LaTeXStrings
 using PlotUtils
 
 using RunRSLBench.Experiments
+using RunRSLBench.Utils
 
 groupby_grid =
     ["params.dgp.DX", "params.dgp.K", "params.dgp.rate_coverage_min"]
@@ -35,8 +37,8 @@ groupby_run = [
     "params.run.seedtrain"
 ]
 
-function analyse()
-    df = loadfinals()
+function analyse(; reload=false)
+    df = loadfinals(; reload)
 
     # Display total runtime.
     display(
