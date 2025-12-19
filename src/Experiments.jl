@@ -44,7 +44,6 @@ export AOG,
     loadtestdata,
     loadstdz,
     loaddgp,
-    loadfinals,
     loadhpo,
     loadmaelbounds,
     loadrundgp,
@@ -968,11 +967,13 @@ function commitdate(commit::AbstractString)
     return success(cmd) ? strip(readchomp(cmd)) : nothing
 end
 
-# Interactively asks for password.
+# Interactively asks for a password if necessary.
+# NOTE Copied to AnalyseRSLBench.jl.
 getconn() = LibPQ.Connection(
     "dbname=hoffmadamlflow host=localhost user=hoffmada port=5432",
 )
 
+# NOTE Copied to AnalyseRSLBench.jl.
 """
 MLflow is OK for a couple of runs but querying gets. So. Unbearably. Slow. Even
 my cache-based workflow has become unbearable recently. Since I have database
@@ -1155,147 +1156,6 @@ function _todatetime(mlflowtime)
            # TODO Consider to use TimeZones.jl
            # Add my timezone.
            Hour(2)
-end
-
-function _loadfinals(conn=Experiments.getconn())
-    #! format: off
-    run_ids = DataFrame(execute(conn, """
-        SELECT r.run_uuid
-        FROM runs r
-        JOIN experiments e ON r.experiment_id = e.experiment_id
-        JOIN tags t ON
-            r.run_uuid = t.run_uuid AND
-            t.key = 'status' AND
-            t.value = 'usable'
-        WHERE e.name IN ('finals') AND
-            r.lifecycle_stage = 'active';
-    """))
-    #! format: on
-
-    return loadruns(run_ids.run_uuid; conn)
-end
-
-function loadfinals(; reload=false)
-    dir_df = datadir("20-algorithms", "loadfinals")
-    mkpath(dir_df)
-    fpath_df = dir_df * "/" * savename("df", (;), "arrow")
-
-    df = if !reload && isfile(fpath_df)
-        @info "Deserializing existing DataFrame from $fpath_df …"
-        DataFrame(Arrow.Table(fpath_df))
-    else
-        if reload
-            @info "Reload requested, loading afresh from MLflow DB …"
-        else
-            @info "Serialized DataFrame not found, loading afresh from " *
-                  "MLflow DB …"
-        end
-
-        df = _loadfinals()
-
-        @info "Loaded $(nrow(df)) finals runs."
-        Arrow.write(fpath_df, df)
-        @info "Wrote DataFrame to $fpath_df."
-        df
-    end
-
-    # Un-Arrow.
-    @info "Loading into RAM …"
-    df = copy(df)
-
-    @info "Parsing numeric columns …"
-    mapcols!(MLFlowUtils.parseth, df)
-
-    @info "Parsing date columns …"
-    df[!, "start_time"] .= Experiments._todatetime.(df.start_time)
-    df[!, "end_time"] .= passmissing(Experiments._todatetime).(df.end_time)
-
-    @info "Adding helpful additional columns …"
-    df[!, "duration"] = df.end_time .- df.start_time
-    df[!, "duration_min"] =
-        Missings.replace(df.end_time, now()) .- df.start_time
-
-    # Just in case.
-    dfdgps, git_dgps = hpo_dgps()
-    @assert nrow(df) == nrow(
-        innerjoin(
-            df,
-            dfdgps;
-            on=[
-                "params.dgp.seeddgp" => "seeddgp",
-                "params.dgp.sha_condset" => "sha",
-            ],
-        ),
-    )
-
-    # Just in case.
-    dfvariants = DataFrame(CSV.File("scripts/thesis/20-algorithms/finals.csv"))
-    @assert nrow(df) == nrow(
-        innerjoin(
-            df,
-            dfvariants;
-            on=[
-                "params.algorithm" => "algorithm",
-                "params.variant" => "variant",
-            ],
-        ),
-    )
-
-    # Join MAEs of the (three) test sets. Since they have the same size, the
-    # results equals a test set of 3× the size.
-    @rtransform! df $"metrics.test.abserr.y.mean.mean" =
-        mean(values(AsTable(Cols(r"^metrics\.test\.abserr\.y\.mean\..*$"))))
-
-    @rtransform! df $"metrics.test.abserr.y_pred_dgp.mean.mean" = mean(
-        values(
-            AsTable(Cols(r"^metrics\.test\.abserr\.y_pred_dgp\.mean\..*$")),
-        ),
-    )
-
-    # Next, add DGP and algvar indices so that the Turing model can properly
-    # index into Arrays of parameters.
-    #
-    # Get DGPs in the canonical order and add those indices to the data.
-    dfdgps, _ = hpo_dgps()
-    @chain dfdgps begin
-        @transform! $"params.idx_dgp" = 1:(nrow(dfdgps))
-        @select! Cols(:sha, :seeddgp, "params.idx_dgp")
-    end
-    # Add index column by joining.
-    df = innerjoin(
-        df,
-        dfdgps;
-        on=[
-            "params.dgp.sha_condset" => "sha",
-            "params.dgp.seeddgp" => "seeddgp",
-        ],
-    )
-
-    # Define a canonical algvar order.
-    @rtransform! df $"params.algvar" =
-        $"params.algorithm" * " " * string($"params.variant")
-    algvars = @chain df begin
-        getproperty("params.algvar")
-        unique
-        sort
-    end
-    algvars_inv = Dict(algvars .=> 1:length(algvars))
-    @rtransform! df $"params.idx_algvar" = algvars_inv[$"params.algvar"]
-
-    # Center and scale stuff that we'll regress on later.
-    @chain df begin
-        @transform! $"params.dgp.DX_std" =
-            ($"params.dgp.DX" .- mean($"params.dgp.DX")) ./
-            std($"params.dgp.DX")
-        @transform! $"params.dgp.K_std" =
-            ($"params.dgp.K" .- mean($"params.dgp.K")) ./ std($"params.dgp.K")
-        # Not quite std but nevermind.
-        @transform! $"params.dgp.rcm_std" =
-            $"params.dgp.rate_coverage_min" .-
-            mean($"params.dgp.rate_coverage_min")
-    end
-
-    return df
 end
 
 end # module
