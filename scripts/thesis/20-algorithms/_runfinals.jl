@@ -172,6 +172,24 @@ function _runfinals(
                "AND params.variant = \"$variant\" ",
     )
 
+    # I've retrofitted the largerN stuff and thus some runs may not have the
+    # field yet.
+    if !isempty(dfalreadyrun)
+        # If it's not in there, it's considered to be false.
+        if "params.run.largerN" ∉ names(dfalreadyrun)
+            dfalreadyrun[!, "params.run.largerN"] .= "false"
+        end
+
+        # Replace missings by the same string (missing means the option did not
+        # exist yet, hence false).
+        @rtransform! dfalreadyrun $"params.run.largerN" =
+            coalesce($"params.run.largerN", "false")
+
+        # Parse the strings.
+        @rtransform! dfalreadyrun $"params.run.largerN" =
+            parse(Bool, $"params.run.largerN")
+    end
+
     # Validate HPs.
     allsettings = Dict(
         p => getproperty(type_model(), p) for p in propertynames(type_model())
@@ -205,11 +223,6 @@ function _runfinals(
         # If there are no runs then there are no columns and the
         # @rsubset fails.
         if !isempty(dfalreadyrun)
-            # If it's not in there, it's considered to be false.
-            if "params.run.largerN" ∉ names(dfalreadyrun)
-                dfalreadyrun[!, "params.run.largerN"] .= false
-            end
-
             existing =
                 @rsubset dfalreadyrun $"params.run.largerN" == largerN &&
                                       $"params.run.idx_rep" == idx_rep
