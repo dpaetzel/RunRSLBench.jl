@@ -129,8 +129,7 @@ function topymodel(config, DX; kwargs...)
             # legacy RNG seeds.
             random_state=rand(mkrng(config.rng), 0:(2^32 - 1)),
             pop_init=config.pop_init,
-            # max_trials=config.max_trials,
-            max_trials=100000,
+            max_trials=config.max_trials,
             perf_trials=n_trials_per_epoch,
             pop_size=config.pop_size,
             set_subsumption=config.set_subsumption,
@@ -317,7 +316,7 @@ function MMI.predict(config::XCSFRegressor, fitresult, Xnew; unpruned=false)
     yhat = if unpruned || isnothing(fitresult.pymodel_pruned)
         fitresult.pymodel_unpruned.predict((Xnew); cover=[0.0])
     else
-        fitresult.pymodel_pruned.predict(Xnew)
+        fitresult.pymodel_pruned.predict(Xnew; cover=[0.0])
     end
     @assert size(yhat, 2) == 1
     return vec(yhat)
@@ -444,7 +443,7 @@ function mae_pruned(
     pymodel_pruned = deepcopy(pymodel)
     withpop!(pymodel_pruned, jsonpop)
 
-    ypred = pymodel.predict(X; cover=[0])
+    ypred = pymodel_pruned.predict(X; cover=[0])
     # Reshape by explicit indexing to catch errors.
     @assert size(ypred, 2) == 1
     ypred = ypred[:, 1]
