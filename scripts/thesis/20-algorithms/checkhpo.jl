@@ -50,6 +50,19 @@ function check_run_count(mlf; reload=false)
     # Number of configs per alg in HPO.
     nconfigs = 2^Experiments.m_hpo
 
+    peralg = 160 * 64 * 3
+    let df = @chain df begin
+            @groupby ["params.algorithm", "params.variant"]
+            @combine $"nruns" = length($"params.algorithm")
+            @rtransform $"nruns_missing" = peralg - $"nruns"
+            @orderby $"params.algorithm" $"params.variant"
+        end
+        display(df)
+        if any(>(0), df.nruns_missing)
+            @error "Runs are missing!"
+        end
+    end
+
     for (; algorithm, variant) in eachrow(dfvariants)
 
         # NOTE The `@error … continue` is probably an antipattern but this is
@@ -105,7 +118,17 @@ function check_run_count(mlf; reload=false)
                 "params.idxconfig",
             ] begin
                 :nruns = length(:run_id)
+                :idx_rep = Ref(vec($"params.run.idx_rep"))
+                :run_names = Ref(
+                    map(
+                        x -> replace(x, r"_.*" => ""),
+                        disallowmissing(vec($"run_name")),
+                    ),
+                )
+                :start_times = Ref(:start_time)
             end
+
+            # Add back DGP info by joining.
             dfjoin = innerjoin(
                 dfdgps,
                 dfcounts;
@@ -114,15 +137,46 @@ function check_run_count(mlf; reload=false)
                     "seeddgp" => "params.dgp.seeddgp",
                 ],
             )
+
             if !all(dfjoin.ndatasets .* dfjoin.nreps .== dfjoin.nruns)
                 @error "Some configs of $algorithm.$variant were not run often " *
                        "enough or too often:"
-                display(
-                    dfjoin[
-                        dfjoin.ndatasets .* dfjoin.nreps .!= dfjoin.nruns,
-                        :,
-                    ],
-                )
+                display(@rsubset dfjoin $"ndatasets" * $"nreps" != $"nruns")
+
+                # Get an overview of all runs that are part of DGP–config combos
+                # that wer run too often.
+                let dfglobal = df,
+                    df = @chain df begin
+                        @select begin
+                            $"run_name"
+                            $"run_id"
+                            $"params.dgp.sha_condset"
+                            $"params.dgp.seeddgp"
+                            $"params.run.idx_rep"
+                            $"params.idxconfig"
+                            $"metrics.absolute_error.mean.101"
+                            $"metrics.absolute_error.mean.102"
+                        end
+
+                        innerjoin(
+                            (@rsubset dfcounts $"nruns" != 3),
+                            _;
+                            on=[
+                                "params.dgp.sha_condset",
+                                "params.dgp.seeddgp",
+                                "params.idxconfig",
+                            ],
+                        )
+
+                        # Condsets identify my DGPs.
+                        @select Not("params.dgp.seeddgp")
+
+                        @orderby $"params.dgp.sha_condset" $"params.idxconfig" $"params.run.idx_rep"
+                    end
+
+                    display(df)
+                    Main.@infiltrate
+                end
             end
         end
     end

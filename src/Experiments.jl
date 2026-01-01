@@ -1079,10 +1079,10 @@ const m_hpo = convert(Int, log2(64))
 # rand(Int).
 const seedconfigs = 4309683285142664733
 
-function loadhpo(; reload=false)
+function loadhpo(; reload=false, fname=savename("df", (;), "arrow"))
     dir_df = datadir("20-algorithms", "loadhpo")
     mkpath(dir_df)
-    fpath_df = dir_df * "/" * savename("df", (;), "arrow")
+    fpath_df = dir_df * "/" * fname
 
     df = if !reload && isfile(fpath_df)
         @info "Deserializing existing DataFrame from $fpath_df …"
@@ -1145,6 +1145,25 @@ function loadhpo(; reload=false)
         df,
         dfvariants;
         on=["params.algorithm" => "algorithm", "params.variant" => "variant"],
+    )
+
+    # A small number of runs were repeated accidentally. I get rid of them by
+    # simply selecting. The `unique` call includes the main metrics I care about
+    # as a safety net so that I don't miss if anything's rotten when I run
+    # `checkhpo.jl`.
+    df = unique(
+        df,
+        [
+            "params.dgp.sha_condset",
+            "params.dgp.seeddgp",
+            "params.algorithm",
+            "params.variant",
+            "params.idxconfig",
+            "params.run.idx_rep",
+            "metrics.absolute_error.mean.101",
+            "metrics.absolute_error.mean.102",
+            "metrics.nrules_incldefault",
+        ],
     )
 
     return df
