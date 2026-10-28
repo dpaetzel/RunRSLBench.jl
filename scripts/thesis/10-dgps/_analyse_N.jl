@@ -11,6 +11,7 @@ using DrWatson
 using LandscapeSimple
 using Latexify
 using Random
+using Printf
 using Serialization
 using SHA
 using StatsBase
@@ -148,6 +149,65 @@ function createplots(df=nothing)
     # Rows correspond to input space dimensionalities.
     DXs = sort(unique(df.DX))
     rows = Dict(DXs .=> 1:length(DXs))
+
+    let df = (@chain df begin
+            # @rsubset :K <= 9
+            @by [:DX, :rcm, :K] begin
+                :mean = mean(:nmatch_unique)
+                # :std = std(:nmatch_unique)
+            end
+            sort
+            unstack(:rcm, :mean)
+            @rtransform :ratio = $"0.5" / $"0.8"
+            @rtransform :logratio = log2(:ratio)
+        end)
+        layers =
+            AOG.data(df) *
+            # AOG.mapping(:DX, :ratio; layout=:K => AOG.nonnumeric) *
+            # AOG.mapping(:DX => string, :K => string, :logratio) *
+            AOG.mapping(
+                :DX => string => pretty(:DX),
+                :K => string => pretty(:K),
+                :ratio => "Ratio",
+            ) *
+            AOG.visual(Heatmap)
+        # AOG.draw(layers, AOG.scales(; Color=(; colorrange=(0, 1))))
+        fig = AOG.draw(
+            layers;
+            axis=(; width=200, height=200),
+            # colorbar=(; limits=(minimum(df.ratio), maximum(df.ratio))),
+        )
+        ax = content(fig.figure[1, 1])
+
+        for idxdx in 1:4, idxk in 1:5
+            dx = [2, 5, 8, 11][idxdx]
+            k = [1, 2, 4, 9, 20][idxk]
+            # if round(mat[i, j]; digits=2) == 0.0
+            #     continue
+            # end
+            val = only((@rsubset df :DX == dx && :K == k).ratio)
+            txtcolor = val < 0.75 ? :white : :black
+            label = @sprintf("%.2f", round(val, digits=2))
+            text!(
+                ax,
+                "$label";
+                position=(idxdx, idxk),
+                # font=:bold,
+                color=txtcolor,
+                align=(:center, :center),
+            )
+        end
+
+        resize_to_layout!(fig)
+        display(fig)
+        println()
+
+        CairoMakie.save("PatternRatioRCM.pdf", fig)
+    end
+    Main.@infiltrate
+    error("Infiltrated")
+    # AOG.draw(layers; colorbar=(; limits=(0, 1)))
+    # AOG.draw(layers; colorbar=(; limits=(0, 1)))
 
     currentplot = nothing
     fig = Figure(; size=(800, 200 * length(rows)))
