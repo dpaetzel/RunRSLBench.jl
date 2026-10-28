@@ -261,7 +261,11 @@ function _analyse_boxes(jobidpilot; Ks=[1, 2, 4, 9, 20])
                     )
                 )
             );
-            axis=(; xticks=[1, 10, 20, 30]),
+            axis=(;
+                xticks=[1, 10, 20, 30],
+                xlabel=pretty(:K),
+                ylabel=pretty(param),
+            ),
             figure=(;
                 size=(
                     200 * length(unique(df.DX)),
