@@ -204,8 +204,6 @@ function createplots(df=nothing)
 
         CairoMakie.save("PatternRatioRCM.pdf", fig)
     end
-    Main.@infiltrate
-    error("Infiltrated")
     # AOG.draw(layers; colorbar=(; limits=(0, 1)))
     # AOG.draw(layers; colorbar=(; limits=(0, 1)))
 
