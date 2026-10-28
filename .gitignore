@@ -5,3 +5,7 @@ data/
 
 *.pb.gz
 scripts/snippets/
+
+# Contains credentials, must never be committed.
+config.toml
+curl-mlflow
