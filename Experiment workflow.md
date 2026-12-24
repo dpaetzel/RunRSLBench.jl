@@ -156,8 +156,8 @@ julia> getdgps()
 
 ## Understanding sufficient data assumption and N
 
-> [!warning]
->  Check whether my recent adding of a `small` option (by default true) to `drawinputs` changes anything wrt this before running it again. It should use `small=false`.
+> [!note]
+> `drawinputs` has a `small` option (default `true`, added 2025-10-15). It doesn't affect `analyse_N`: `small` only chooses the default `N` when none is passed. `analyse_N` (`simulate`) doesn't call `drawinputs`, `understandsampling` only uses `_sample_Xbig`, and `count_nsamples_per_pattern` passes `N` explicitly.
 
 On the server, run
 
@@ -188,13 +188,13 @@ julia> includet("scripts/thesis/10-dgps/_analyse_N.jl")
 julia> createplots()
 ```
 
-> [!attention] At this point, you should update `Ns_precomputed` in `RSLModels.jl/src/Models.jl`. You should then `]up RSLModels` in `RunRSLBench.jl` and `just setup` on remote machines to upgrade there, too.
+> [!attention] At this point, you should update `Ns_precomputed_small` in `RSLModels.jl/src/Models.jl` (from the `maxK=10` table, `data/10-dgps/analyse_N/NbigN_maxK=10.tex`). You should then `]up RSLModels` in `RunRSLBench.jl` and `just setup` on remote machines to upgrade there, too.
 
 To understand the undersampling strategy (some ugly plots), do
 
 ```
 just repl
-julia> includet("scripts/thesis/10-dgps/_analyse_N.jls")
+julia> includet("scripts/thesis/10-dgps/_analyse_N.jl")
 julia> understandsampling(20)
 ```
 
@@ -230,8 +230,10 @@ julia> analyse_nsamples_per_pattern()
 
 ## Generate datasets
 
-> [!warning]
-> If you want to generate the huge datasets, then add `--notsmall` in the just file.
+> [!note]
+> `--notsmall` does not produce the large-size datasets. It only changes the file names: `gendatasets` is called without `small`, so the data is always drawn at the small sizes. I'm leaving this as it is on purpose, because the code is published exactly as it was used for the dissertation—bugs included.
+>
+> You don't need the large-size datasets to reproduce anything: no reported result rests on them, which is why they aren't in the data record either. They were only used in early runs, before I had to switch to the small sizes for runtime reasons (this is documented in the dissertation in Section 3.10).
 
 This uses insights from the previous section to choose the number of data
 points.
@@ -275,7 +277,6 @@ julia> loadtrainingdata(loaddgp(160).dgpmeta)
 
 ``` fish
 julia> includet("scripts/thesis/10-dgps/_analyse_dgps.jl")
-julia> doit(; small=false)
 julia> doit(; small=true)
 ```
 
@@ -300,7 +301,10 @@ rsync -avh hoffmada@oc-compute03.informatik.uni-augsburg.de:/data/oc-compute03/h
 
 ## Prestudy
 
-Make sure to update `Models.Ns_precomputed` based on the dataset sizes that fell out of `analyse_N` above.
+> [!note]
+> The prestudy is not part of the dissertation's reported results (its data thus also isn't part of the data record). I nevertheless kept this as well as the prestudy analysis section so the prestudy scripts are explained.
+
+Make sure to update `Models.Ns_precomputed_small` based on the dataset sizes that fell out of `analyse_N` above.
 
 Make sure `scripts/thesis/20-algorithms/prestudy.csv` reflects what you want to include.
 
@@ -404,6 +408,8 @@ scripts/thesis/20-algorithms/runfinals.fish 10
 
 ## Analysis of finals
 
+The first step below runs in RunRSLBench.jl; everything from “Sampling the stat models” on runs in AnalyseRSLBench.jl (`cd AnalyseRSLBench.jl`, then `nix develop --impure`, Julia 1.11.7). The paths assume that the four repositories are cloned next to each other in one directory (see `CODEBASE_OVERVIEW.md`).
+
 ### Export DGPs used in RunRSLBench.jl and import to AnalyseRSLBench.jl
 
 We want to sync the ordering of DGPs (just in case).
@@ -429,17 +435,19 @@ Generate on the remote the DataFrame from the MLflow database:
 
 ```
 repl --threads=4
-using RunRSLBench.Experiments
+using AnalyseRSLBench
 df = loadfinals(; reload=true)
 ```
 
-Then, you may run the sampling for the MAE model (sorry, there's no sbatch for this yet).
+This caches the DataFrame as `data/20-algorithms/loadfinals/df.arrow`, which is in the data record. With that file in place, `loadfinals()` (without `reload`) reads it and needs no MLflow database.
+
+Then, you may run the sampling for the MAE model (or use `scripts/sample_finals.sbatch`).
 
 ```
 srun --partition=cpu-prio --pty -w oc226 --mem-per-cpu=4000M --cpus-per-task=6 --ti
 me=4:00:00 fish
 nix develop --impure --command fish
-j. --threads=5 scripts/thesis/20-algorithms/sample_finals.jl mae 100
+j. --threads=5 scripts/sample_finals.jl mae 100
 ```
 
 
@@ -468,6 +476,31 @@ analyse_dom()
 ```
 analyse_d0_parts()
 ```
+
+### Run by hand (not called from `allanalyses()`)
+
+The empirical-values table (`tab:Empirical`) comes from
+
+```
+_analyse_empirical()
+```
+
+which writes `plots/emp.tex`. The table was pasted into the manuscript by
+hand.
+
+The factors for the effect of K on the number of rules come from
+
+```
+analyse_sigma(:nrules)
+```
+
+It reads the reported `nrules` chain (via `_config`). The numbers are the
+`@show` quantiles it prints before it stops on purpose at
+`Main.@infiltrate; error("Infiltrated")`. `Main.@infiltrate` needs
+Infiltrator.jl, which `startup.jl` loads (the dev shell's `repl` command
+does this). The code after that stop never ran. Of the printed output, only the
+two K factors (CART AE and MGA xc-mc) are reported; the `rcm` contrasts and the
+CART sanity-check table are not.
 
 ### Prior sensitivity checks
 
