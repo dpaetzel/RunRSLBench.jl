@@ -1,6 +1,8 @@
 now := `date +%s`
 remote_data_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data"
 remote_plot_dir := "/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/plots"
+# User on the cluster that may `sudo -u hoffmada` (override via env var).
+remote_admin := env_var_or_default("REMOTE_ADMIN", "admin")
 # Required if I use GLMakie on NixOS.
 # julia := "LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/run/opengl-driver/lib/ julia"
 julia := "julia"
@@ -8,7 +10,7 @@ julia := "julia"
 
 # TODO Consider getting this fetch alternative to work (rsync is slow on many
 # files)
-# ssh ocadmin@oc222.informatik.uni-augsburg.de "sudo -u hoffmada tar
+# ssh {{remote_admin}}@oc222.informatik.uni-augsburg.de "sudo -u hoffmada tar
 # --directory=/data/oc222/hoffmada/RSLModels.jl/ --create --gzip --file=- data"
 # | pv | tar --directory=data-new --extract --gzip --file=- data
 
@@ -70,9 +72,9 @@ fetch:
     find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
     @# Abuse my own root access for faster transfers.
     if [[ $(hostname) = sokrates ]]; then \
-        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.ocadmin" -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data/10-dgps/ data/10-dgps; \
+        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.{{remote_admin}}" -avh --rsync-path="sudo -u hoffmada rsync" --progress {{remote_admin}}@oc-compute03.informatik.uni-augsburg.de:/data/oc-compute03/hoffmada/Dissertation/RunRSLBench.jl/data/10-dgps/ data/10-dgps; \
     else \
-        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps; \
+        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress {{remote_admin}}@oc-compute03.informatik.uni-augsburg.de:{{remote_data_dir}}/10-dgps/ data/10-dgps; \
     fi
     @# Make sure that we don't mess up existing files.
     find data/ -type f -perm /u=w,g=w,o=w -exec chmod a-w {} +
@@ -81,9 +83,9 @@ fetch:
 fetchplots:
     @# Abuse my own root access for faster transfers.
     if [[ $(hostname) = sokrates ]]; then \
-        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.ocadmin" -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
+        rsync --rsh="ssh -F /dev/null -i ~/.ssh/id_rsa.{{remote_admin}}" -avh --rsync-path="sudo -u hoffmada rsync" --progress {{remote_admin}}@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
     else \
-        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress ocadmin@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
+        rsync -avh --rsync-path="sudo -u hoffmada rsync" --progress {{remote_admin}}@oc-compute03.informatik.uni-augsburg.de:{{remote_plot_dir}}/ plots-remote; \
     fi
 
 statesum fname:
