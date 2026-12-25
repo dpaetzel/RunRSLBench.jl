@@ -81,7 +81,7 @@ Key `src/` modules:
 
 ## `AnalyseRSLBench.jl`
 
-Julia package/scripts that perform the **final statistical analysis** for the dissertation: pulling finished run data out of the MLflow/Postgres database, fitting Bayesian multilevel models (via `Turing.jl`) comparing the algorithms' performance across the generated tasks, and producing the plots/tables used in the thesis text. Some code is intentionally copy-pasted from `RunRSLBench.jl` (and from MLFlowUtils.jl; noted in the code) to avoid a cross-package dependency across different Julia versions.
+Julia package/scripts that perform the **final statistical analysis** for the dissertation: pulling finished run data out of the MLflow/Postgres database, fitting Bayesian multilevel models (via `Turing.jl`) comparing the algorithms' performance across the generated tasks, and producing the final study's figures and tables. The figures on the DGPs and datasets, and the illustrations, come from RunRSLBench.jl's `scripts/thesis/` instead. Some code is intentionally copy-pasted from `RunRSLBench.jl` (and from MLFlowUtils.jl; noted in the code) to avoid a cross-package dependency across different Julia versions.
 
 - `src/AnalyseRSLBench.jl` — the whole package is a single module: general settings and helpers (e.g. DrWatson saving directives), DB access (`loadruns`, `loadfinals`, direct Postgres queries against the MLflow database), data cleanup/joining of run metadata, and `sample_model`/`instantiate_model`/`condition_model` for fitting the Turing.jl statistical models.
 - `scripts/sample_finals.*`, `scripts/analyse_finals.jl` (+ the `_*.jl` scripts it includes) — sampling the statistical models and the final analysis. How to run them: see the analysis part of `Experiment workflow.md`.

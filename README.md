@@ -29,7 +29,7 @@ The experiments (RunRSLBench.jl, RSLModels.jl, MGARegressors.jl) ran on Julia 1.
 
 ### Data record
 
-The datasets, DGP specifications and intermediate results behind the reported results are archived on Zenodo: <https://doi.org/TODO-DATA-DOI>.
+The datasets, DGP specifications and intermediate results behind the reported results are archived on Zenodo: <https://doi.org/10.5281/zenodo.25632826>.
 
 - The datasets are Apache Arrow files. The DGP specifications are JSONs.
 - The `fpaths__…jls` and `mach_stdz__…jls` files next to the datasets are Julia `Serialization` files. They are loader metadata, not data: `loaddatapaths` and `loadstdz` deserialize them. If they ever fail to deserialize, they can be rebuilt from the Arrow files and the DGP JSONs.
