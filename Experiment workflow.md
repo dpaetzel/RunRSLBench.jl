@@ -595,6 +595,36 @@ does this). The code after that stop never ran. Of the printed output, only the
 two K factors (CART AE and MGA xc-mc) are reported; the `rcm` contrasts and the
 CART sanity-check table are not.
 
+The CART AE vs. SE oracle-MAE ratios come from `scripts/_compare_algs.jl`,
+which `analyse_finals.jl` does not `include`. Include it by hand after
+`analyse_finals.jl` (it uses `_diagnostics` from `_checkmodelfit.jl`), then
+run
+
+```
+include("scripts/_compare_algs.jl")
+comparealgs(:mae)
+```
+
+The numbers are the quantiles it `@show`s. The posterior-predictive part
+(`chn_pred`, stratified subsample `df_some`) isn't used for the reported ratio;
+its result is cached under `data/20-algorithms/comparealgs/`.
+
+The `if false` blocks at the end of `scripts/_analyse_d0_parts.jl` are
+REPL code. Run them by hand after `include("scripts/analyse_finals.jl")`
+and `df = loadfinals()`. The second block (`for n in 1:5`) is the source
+of the footnote comparing training oracle MAE with MAE\* for small XCSF
+models. I apologise for this; it was written as exploratory code and
+never cleaned up.
+
+The run-duration table and the total-compute figure come from
+`scripts/thesis/20-algorithms/spotcheck.jl` in RunRSLBench.jl. It is a REPL
+scratchpad, not a script to run top to bottom: load
+`scripts/thesis/20-algorithms/analyse_hpo.jl` first (for `groupby_*`), then
+evaluate the parts you need. The duration table was also run in
+AnalyseRSLBench.jl on `loadfinals()`. The CPU-years figure (≈2.5) is
+`Dates.value(sum(df.duration)) / 1000 / 60 / 60 / 24 / 365` evaluated on the
+HPO `df`; that expression is not in any file.
+
 ### Prior sensitivity checks
 
 By looking at whether wider priors change plots enough that interpretation would change.
