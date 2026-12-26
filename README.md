@@ -33,7 +33,7 @@ The datasets, DGP specifications and intermediate results behind the reported re
 
 - The datasets are Apache Arrow files. The DGP specifications are JSONs.
 - The `fpaths__…jls` and `mach_stdz__…jls` files next to the datasets are Julia `Serialization` files. They are loader metadata, not data: `loaddatapaths` and `loadstdz` deserialize them. If they ever fail to deserialize, they can be rebuilt from the Arrow files and the DGP JSONs.
-- The data record also holds `git archive` tarballs of the four unregistered dependencies that `Manifest.toml` pins (FractionalStrat.jl, LandscapeSimple.jl, MLFlowUtils.jl, and the MLFlowClient.jl fork), in case their repositories disappear. Their names carry the `git-tree-sha1` from `Manifest.toml`; the data record's README explains them.
+- The data record also holds `git archive` tarballs of the four unregistered dependencies that `Manifest.toml` pins (FractionalStrat.jl, LandscapeSimple.jl, MLFlowUtils.jl, and the MLFlowClient.jl fork), in case their repositories disappear. Their names carry the `git-tree-sha1` from `Manifest.toml`. It also holds tarballs of the four of my own repositories that the Nix dev shells use as flake inputs (`xcsf`, which provides XCSF, plus `suprb`, `imodels`, and `overlays`), named after the commit `flake.lock` pins; they can replace a missing input via `nix develop --override-input`. The README in the data record's `dependency-tarballs/` folder explains both.
 
 
 ### Provenance caveats
